@@ -34,8 +34,8 @@ struct UserPathTests {
         setup.pickFolder()
         setup.folderName = folderName
         for _ in 0..<2 { await setup.next() }
+        // All of them can be opened, so this goes on to the sheet.
         await setup.askForFolders()
-        await setup.next()
         let key = try #require(setup.sheet, "\(setup.problem ?? "")").key
         await setup.next()
         let groups = key.text.split(separator: "-").map(String.init)

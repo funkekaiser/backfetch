@@ -19,11 +19,17 @@ struct LinedGroup<Content: View>: View {
 struct GroupLine<Control: View>: View {
     var title: String
     var detail: String?
+    /// Lower, where a window has much to show.
+    var isDense: Bool
     @ViewBuilder var control: Control
 
-    init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
+    init(
+        _ title: String, detail: String? = nil, isDense: Bool = false,
+        @ViewBuilder control: () -> Control = { EmptyView() }
+    ) {
         self.title = title
         self.detail = detail
+        self.isDense = isDense
         self.control = control()
     }
 
@@ -32,8 +38,8 @@ struct GroupLine<Control: View>: View {
             LineText(title, detail: detail).frame(maxWidth: .infinity, alignment: .leading)
             control.layoutPriority(1)
         }
-        .padding(.horizontal, 16).padding(.vertical, detail == nil ? 8 : 10)
-        .frame(minHeight: 44)
+        .padding(.horizontal, 16).padding(.vertical, isDense ? 6 : detail == nil ? 8 : 10)
+        .frame(minHeight: isDense ? 36 : 44)
         // Or a parent could make several lines as low as one.
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -64,6 +70,7 @@ struct Notes: View {
     var texts: [LocalizedStringKey]
 
     init(_ texts: LocalizedStringKey...) { self.texts = texts }
+    init(_ texts: [LocalizedStringKey]) { self.texts = texts }
 
     var body: some View {
         Lined(inset: 0) {

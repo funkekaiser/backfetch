@@ -67,6 +67,8 @@ final class SetupModel {
     private(set) var sheet: RecoverySheet?
     /// The numbers of the groups to type in.
     private(set) var groups: [Int] = []
+    /// The other groups of the key, by their number. They show where the missing ones belong.
+    private(set) var shownGroups: [Int: String] = [:]
     /// What was typed, by the number of the group.
     var typed: [Int: String] = [:]
     /// Whether the first step opens backups that exist, to restore from them, instead of beginning new ones.
@@ -161,6 +163,7 @@ final class SetupModel {
                     jobProblem = self.mac.words(for: error)
                 }
                 self.typed = [:]
+                self.shownGroups = [:]
                 self.step = .done
             }
             guard step == .done else { return }
@@ -210,6 +213,7 @@ final class SetupModel {
     func cancel() {
         stop()
         sheet = nil
+        shownGroups = [:]
         typed = [:]
         // Changing it would also clear a message from the last step.
         if !typedKey.isEmpty { typedKey = "" }
@@ -304,9 +308,11 @@ final class SetupModel {
         }
     }
 
-    /// Lets macOS ask about every folder, or looks again.
+    /// Lets macOS ask about every folder, or looks again. If all can be opened, setup goes on by itself.
     func askForFolders() async {
         await perform { self.access = try await self.backend.askForFolders(self.scope) }
+        // Only after a check. Whoever goes back to this step stays there until they go on.
+        if problem == nil, !Task.isCancelled, canContinue { await enterNextStep() }
     }
 
     /// The folders that still stand in the way of a complete backup.
@@ -347,6 +353,11 @@ final class SetupModel {
             let sheet = try await self.backend.recoverySheet(forSetup: true)
             try Task.checkCancellation()
             self.sheet = sheet
+            self.shownGroups = [:]
+            for (index, group) in sheet.key.groups.enumerated()
+            where !self.groups.contains(index + 1) {
+                self.shownGroups[index + 1] = group
+            }
             self.step = .sheet
         }
     }

@@ -95,7 +95,6 @@ struct RealProgramTests {
         for _ in 0..<2 { await setup.next() }
         await setup.askForFolders()
         #expect(setup.access?.isEmpty == false && setup.blocked.isEmpty)
-        await setup.next()
         let groups = try #require(setup.sheet).key.text.split(separator: "-").map(String.init)
         await setup.next()
         for number in setup.groups { setup.typed[number] = groups[number - 1] }

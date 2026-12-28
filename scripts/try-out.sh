@@ -2,34 +2,43 @@
 # Tries out Backfetch with made-up files, but with the real Keychain and the real launchd. For use before a
 # release, see docs/try-out.md.
 #
-#   scripts/try-out.sh start    makes the files and a backup disk and opens the app. Again: connects the disk and
+#   scripts/try-out.sh start    makes the files and two backup disks and opens the app. Again: connects the disks and
 #                               opens the app, if they are not there
 #   scripts/try-out.sh clean    removes everything, also after a failure
 #
-# Everything is in build/try-out, under names that the normal app does not have. The backup disk is only in
-# memory, because setup refuses a disk image on the disk of the home folder. It is gone after a restart.
+# Everything is in build/try-out, under names that the normal app does not have. The backup disks are only in
+# memory, because setup refuses a disk image on the disk of the home folder. They are gone after a restart.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd -P)
 FILES=$ROOT/build/try-out
 APP=$FILES/Backfetch.app
 PROGRAM=$APP/Contents/MacOS/Backfetch
-# The disk image is on a disk in memory, so that ejecting the backup disk does not delete it.
-MEMORY=$FILES/memory
-IMAGE=$MEMORY/disk.dmg
-DISK_NAME="Backfetch Test Disk"
+# The names of the backup disks. The second one is for a second place.
+DISKS=("Backfetch Test Disk" "Backfetch Second Disk")
+# Each disk image is on a disk in memory of its own, so that ejecting the backup disk does not delete it, and because
+# setup refuses two places on the same disk.
+MEMORIES=("$FILES/memory" "$FILES/memory-2")
 # As in Sources/Backfetch/Live.swift.
 NAME=app.backfetch.try-out
-JOB=gui/$(id -u)/$NAME.job
+JOBS=("gui/$(id -u)/$NAME.job" "gui/$(id -u)/$NAME.job.second")
 
 fail() { echo "STOP: $*" >&2; exit 1; }
 
-is_loaded() { launchctl print "$JOB" >/dev/null 2>&1; }
+is_loaded() {
+  local job
+  for job in "${JOBS[@]}"; do
+    if launchctl print "$job" >/dev/null 2>&1; then return 0; fi
+  done
+  return 1
+}
 
 has_key() { security find-generic-password -s "$NAME" >/dev/null 2>&1; }
 
 # The device of the disk in memory, or nothing.
-memory_device() { mount | MOUNTED=" on $MEMORY (" awk 'index($0, ENVIRON["MOUNTED"]) { print $1 }'; }
+memory_device() {  # memory_device <folder where it is mounted>
+  mount | MOUNTED=" on $1 (" awk 'index($0, ENVIRON["MOUNTED"]) { print $1 }'
+}
 
 # Both in one step fails, because macOS says that the disk is busy. It can still be so for a moment afterwards.
 remove_memory() {  # remove_memory <device>
@@ -45,8 +54,8 @@ remove_memory() {  # remove_memory <device>
 
 # The device of the backup disk, or nothing if it is not connected. Reads to the end: hdiutil fails if it cannot
 # write everything.
-disk_device() {
-  hdiutil info | IMAGE="$IMAGE" awk '
+disk_device() {  # disk_device <folder with its image>
+  hdiutil info | IMAGE="$1/disk.dmg" awk '
     /^image-path/ { sub(/^image-path *: /, ""); mine = ($0 == ENVIRON["IMAGE"]) }
     mine && /^\/dev\// { print $1; mine = 0 }'
 }
@@ -107,20 +116,21 @@ make_home() {
   mkfile -n 120g "$home/Movies/Long film.dat"
 }
 
-make_disk() {
+make_disk() {  # make_disk <name> <folder for its image>
   local device
-  mkdir "$MEMORY"
+  mkdir "$2"
   # 400 MB, in blocks of 512 bytes.
   device=$(hdiutil attach -nomount ram://819200 | awk '{ print $1 }')
   if ! { newfs_hfs -v "Backfetch Memory" "$device" >/dev/null \
-    && mount -t hfs -o nobrowse "$device" "$MEMORY"; }; then
+    && mount -t hfs -o nobrowse "$device" "$2"; }; then
     remove_memory "$device" || true
     fail "The disk in memory could not be made."
   fi
-  hdiutil create -quiet -size 300m -fs HFS+ -volname "$DISK_NAME" "$IMAGE"
+  hdiutil create -quiet -size 300m -fs HFS+ -volname "$1" "$2/disk.dmg"
 }
 
 start() {
+  local number memory
   if [ ! -e "$FILES" ]; then
     if is_loaded || has_key; then
       fail "Another try-out was not cleaned up. Run \"scripts/try-out.sh clean\", in the folder where it was started."
@@ -131,49 +141,56 @@ start() {
     touch "$FILES/made-by-try-out"
     make_app
     make_home
-    make_disk
+    for number in "${!DISKS[@]}"; do make_disk "${DISKS[number]}" "${MEMORIES[number]}"; done
     touch "$FILES/is-ready"
   fi
   [ -f "$FILES/is-ready" ] || fail "The last start did not get to its end. Run \"clean\", then start again."
-  [ -f "$IMAGE" ] || fail "The backup disk is gone, because the Mac was restarted. Run \"clean\", then start again."
-
-  if [ -z "$(disk_device)" ]; then hdiutil attach -quiet -noautoopen "$IMAGE"; fi
+  for memory in "${MEMORIES[@]}"; do
+    [ -f "$memory/disk.dmg" ] \
+      || fail "A backup disk is gone, because the Mac was restarted. Run \"clean\", then start again."
+    if [ -z "$(disk_device "$memory")" ]; then hdiutil attach -quiet -noautoopen "$memory/disk.dmg"; fi
+  done
   # If the app is open already, this shows its menu.
   open --env BACKFETCH_TEST_FOLDER="$FILES" --env BACKFETCH_TEST_REAL_SERVICES=1 "$APP"
   open -g "$FILES/home"
   cat <<TEXT
 Backfetch is open: look for the dog in the menu bar.
 Made-up home folder: $FILES/home
-Backup disk:         $DISK_NAME, in the sidebar of Finder
+Backup disk:         ${DISKS[0]}, in the sidebar of Finder
+For a second place:  ${DISKS[1]}
 TEXT
 }
 
 clean() {
-  local device second
+  local device second job memory
   [ ! -L "$FILES" ] || fail "$FILES is a link. Nothing was removed."
   if [ -e "$FILES" ] && [ ! -f "$FILES/made-by-try-out" ]; then
     fail "$FILES was not made by \"start\". Nothing was removed."
   fi
   # First politely, so that a running backup can end properly. The app goes too, or it would install the job again.
   end_ours TERM 60 || true
-  launchctl bootout "$JOB" 2>/dev/null || true
+  for job in "${JOBS[@]}"; do launchctl bootout "$job" 2>/dev/null || true; done
   for ((second = 0; second < 70; second++)); do
     is_loaded || break
     sleep 1
   done
-  ! is_loaded || fail "The job $JOB is still there. Run \"clean\" again."
+  ! is_loaded || fail "A job of $NAME is still there. Run \"clean\" again."
   end_ours KILL 10 || fail "Backfetch could not be ended. Run \"clean\" again."
 
   # One entry at a time, until there is none.
   while security delete-generic-password -s "$NAME" >/dev/null 2>&1; do :; done
   ! has_key || fail "The entry $NAME is still in the Keychain. Remove it with the app Keychain Access."
 
-  device=$(disk_device)
-  if [ -n "$device" ]; then
-    hdiutil detach -quiet -force "$device" || fail "The backup disk could not be disconnected. Run \"clean\" again."
-  fi
-  device=$(memory_device)
-  if [ -n "$device" ]; then remove_memory "$device" || fail "The disk in memory could not be removed. Run: hdiutil detach $device"; fi
+  for memory in "${MEMORIES[@]}"; do
+    device=$(disk_device "$memory")
+    if [ -n "$device" ]; then
+      hdiutil detach -quiet -force "$device" || fail "A backup disk could not be disconnected. Run \"clean\" again."
+    fi
+    device=$(memory_device "$memory")
+    if [ -n "$device" ]; then
+      remove_memory "$device" || fail "The disk in memory could not be removed. Run: hdiutil detach $device"
+    fi
+  done
   defaults delete "$NAME.Backfetch" >/dev/null 2>&1 || true
   # macOS makes it for the pictures of the windows.
   rm -rf "$(getconf DARWIN_USER_CACHE_DIR)$NAME.Backfetch"

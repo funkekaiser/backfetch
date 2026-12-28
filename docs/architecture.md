@@ -86,8 +86,8 @@ made-up data of `--demo`, so none can touch the real settings. They also refuse 
 or contains the real home folder.
 
 `scripts/try-out.sh` runs a debug build in such a folder with the real Keychain and launchd, to
-[try everything by hand](try-out.md). Its job and its key have names of their own. The file for launchd stays in the
-folder, so launchd forgets the job at logout.
+[try everything by hand](try-out.md). Its jobs and its keys have names of their own. The files for launchd stay in
+the folder, so launchd forgets the jobs at logout.
 
 One function in Core, `shown`, turns full paths into "iCloud Drive/…" or "~/…", in the windows, notifications and
 Terminal. It is applied last, to the finished text. Saved paths and those given to restic stay as they are.

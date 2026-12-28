@@ -1,17 +1,17 @@
 # Trying out Backfetch with made-up files
 
-About 15 minutes, before each release. It runs a development build with the real Keychain and the real launchd, so
-backups also start every hour and when the disk is connected. The files, the backup disk and the recovery key are
+About 20 minutes, before each release. It runs a development build with the real Keychain and the real launchd, so
+backups also start every hour and when the disk is connected. The files, the backup disks and the recovery key are
 made up. Your own files cannot get into the backup, and a Backfetch that you use yourself is not touched: the
-try-out has other names for its job and its key.
+try-out has other names for its jobs and its keys.
 
 ```sh
 scripts/try-out.sh start    # makes everything in build/try-out and opens the app
 scripts/try-out.sh clean    # removes everything, also after a failure
 ```
 
-Open the app only with `start`. The backup disk is only in memory, so it is gone after a restart: then run `clean`
-and begin again. If macOS asks for a permission, note what it asked.
+Open the app only with `start`. The backup disks are only in memory, 800 MB in all, so they are gone after a restart: then
+run `clean` and begin again. If macOS asks for a permission, note what it asked.
 
 1. **Set up.** Choose "Backfetch Test Disk" from the sidebar. First try the made-up home folder: it is refused. Type
    one of the three groups wrong once: that is refused too.
@@ -26,7 +26,11 @@ and begin again. If macOS asks for a permission, note what it asked.
    and eject the disk with "Force Eject" meanwhile: the backup has failed because the disk was disconnected, and the next one
    works.
 6. **Wait for the full hour.** If the last backup is at least 55 minutes old, there is a new one.
-7. **As on a new Mac.** Write down the recovery key and copy the folder `Backfetch` from the backup disk to another
+7. **A second place.** Add one in the settings. "Backfetch Test Disk" is refused, "Backfetch Second Disk" works. The
+   recovery key is the same. Both places are in the menu, each with its own button. Eject one disk and back up to both:
+   one waits, and the other goes on. Restore the shopping list from the second place. Then "Stop Using…": the second
+   place is gone from the menu, and its folder on the disk is still there.
+8. **As on a new Mac.** Write down the recovery key and copy the folder `Backfetch` from the backup disk to another
    place. Run `clean`, then `start`, and choose in setup to restore from an existing backup: the copy. Delete the copy
    afterwards, and run `clean`.
 

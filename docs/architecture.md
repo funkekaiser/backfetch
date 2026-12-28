@@ -19,7 +19,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 |---|---|---|
 | `BackfetchCore` | config and status types, the `Backend` protocol, the `Situation` and its words, what is backed up, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, one backup from start to end | print, or know about a user interface |
-| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. So far only the frame, in which each part says that it is not built | contain backup logic |
+| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. The windows are built against `Backend` and so far only have the made-up data of `Demo` | contain backup logic |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -43,12 +43,16 @@ backup is running is decided by the lock alone, which readers ask about but neve
 
 | Part | Task |
 |---|---|
-| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. Planned: `Live` does it, `Demo` has made-up data and exists only in development builds |
+| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `Live` (planned) does it, `Demo` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
 | `LaunchJob` (planned) | the only place that calls `launchctl` |
 
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
 seconds while a backup runs or the menu is open, otherwise every 10.
+
+In `Window/`, `Models/` decides what is shown and is tested with a made-up `Backend` and a made-up `Mac`, the
+protocol for panels, printing, notifications and login. `Views/` only draws. `make screenshots` draws every
+window with made-up data, light and dark, without opening one.
 
 ## One backup
 
@@ -102,6 +106,9 @@ A stop works during every step. The scan and restic end at once. The short steps
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
 | "My files" excludes the other folders in `~/Library` one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
 | The home folder is the source, not each folder in it | restic reports a source that disappears as missing, and files directly in the home folder come and go |
+| The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |
+| The dog is drawn from paths in the code | sharp in every size, in the colour of the menu bar, and no image files to keep in sync |
+| When the last notification came is not saved | after a restart of the app, a problem that is still there is worth another one |
 | State in files instead of messages between programs (planned) | a backup must not depend on the app, and a file can still be read after a crash |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |

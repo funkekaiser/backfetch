@@ -11,7 +11,7 @@ background cannot read those by default and leave them out: about 16,000 files (
 |---|---|
 | 1. Prove that restic can back up iCloud-only files | done, results in [icloud-findings.md](icloud-findings.md); a failing download is untested |
 | 2. The layer around restic | the libraries exist; no program uses them yet |
-| 3. Menu bar app, also usable from Terminal | designed, not started |
+| 3. Menu bar app, also usable from Terminal | in progress: the windows exist, but only with made-up data. The background job, setup and Terminal are not connected to them yet |
 
 ## Phase 2: the layer around restic
 
@@ -243,7 +243,7 @@ says that they are not included. A default that is incomplete every time is rule
 - User, server, bucket and host names, keys and passwords are never in it. Unknown messages from restic are
   only counted: they can contain anything. Tests check this with made-up names.
 
-## Phase 3: small menu bar app (planned)
+## Phase 3: small menu bar app (in progress)
 
 **One program, `Backfetch.app`,** is the menu bar app, the background job and the Terminal command, so only
 one needs the key and the folder permissions ([architecture.md](architecture.md#one-program-planned)).
@@ -290,6 +290,7 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
   see all versions of a file. Preview, then restore into a new folder. Show progress.
 - **Demo mode, from the start:** made-up sample data. It never reads the user's files, settings or Keychain,
   and never starts a backup. Only development builds contain it. The website's screenshots use it.
+  `swift run Backfetch --demo` shows it, `make screenshots` draws every window into files.
 
 ### Clean-up when space runs out (planned)
 

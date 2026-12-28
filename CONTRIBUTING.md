@@ -15,6 +15,9 @@ plays the SFTP and S3 server in the tests; without it, those tests are skipped.
 make hooks    # once per clone: checks before each commit and push
 make gate     # everything a commit on main must pass
 make help     # all targets
+
+swift run Backfetch --demo    # the app with made-up data; it touches none of your files
+make screenshots              # every window as a picture, in build/screenshots
 ```
 
 Read [docs/plan.md](docs/plan.md) for the goals and [docs/architecture.md](docs/architecture.md)

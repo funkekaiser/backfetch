@@ -1,7 +1,7 @@
 /// Writes paths so that restic's patterns match exactly them.
 public enum ResticPattern {
     /// A pattern that matches this path and nothing else.
-    static func escape(_ path: String) -> String {
+    public static func escape(_ path: String) -> String {
         // By scalars, because Swift sees "*" and a following accent as one other character.
         var result = String.UnicodeScalarView()
         for scalar in path.unicodeScalars {

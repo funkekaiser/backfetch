@@ -9,10 +9,11 @@ import Testing
 final class Scratch: Sendable {
     let url: URL
 
-    init() throws {
+    init(isOnStartupDisk: Bool = false) throws {
         // scripts/test.sh makes a disk in memory for them.
         let disk = ProcessInfo.processInfo.environment["TEST_DISK"].map { URL(filePath: $0) }
-        url = (disk ?? FileManager.default.temporaryDirectory)
+        let parent = isOnStartupDisk ? nil : disk
+        url = (parent ?? FileManager.default.temporaryDirectory)
             .appending(path: "backfetch-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }

@@ -56,8 +56,9 @@ tagging changes it.
 - A folder that the scan cannot read completely is left out of it too.
 - The snapshot's time is when the scan began, so that no change falls in between. It is in UTC, like the
   hours, days and months that are kept.
-- If the clock was wrong and the parent's time is in the future, every local file is read once. A file that
-  was changed while the clock was behind can be missed.
+- A snapshot with a date in the future is never the parent, because the clock was wrong. If there is no other,
+  everything is read once, and iCloud-only files are downloaded again. A file that was changed while the clock
+  was behind can be missed.
 
 ### Rules that protect data
 

@@ -91,12 +91,12 @@ struct SnapshotTests {
                 snapshot("other Mac", hoursAgo: 1, tags: complete, host: "other")) == nil)
     }
 
-    @Test func aSnapshotFromTheFutureIsOnlyTheLastResort() {
+    @Test func aSnapshotFromTheFutureIsNeverTheParent() {
         #expect(
             parent(
                 snapshot("future", hoursAgo: -9000, tags: complete),
                 snapshot("good", hoursAgo: 5, tags: complete)) == "good")
-        #expect(parent(snapshot("future", hoursAgo: -9000, tags: complete)) == "future")
+        #expect(parent(snapshot("future", hoursAgo: -9000, tags: complete)) == nil)
     }
 
     // MARK: - Reduced parents

@@ -67,13 +67,11 @@ public struct Snapshot: Equatable, Sendable {
     /// It may be incomplete: restic reads in full what is missing from it. With an older parent, one file
     /// that can never be read would make every backup download the same new iCloud-only files again.
     ///
-    /// Snapshots of other hosts do not count. A date in the future means that the clock was wrong
-    /// at some point. Such a snapshot is only used if there is no other, or it would stay the parent for
-    /// years.
+    /// Snapshots of other hosts do not count, nor those with a date in the future, because the clock was wrong.
+    /// If there are no others, everything is read once.
     public static func parent(from snapshots: [Snapshot], host: String, now: Date) -> Snapshot? {
-        let ours = snapshots.filter { $0.isOurs && $0.host == host }
-        let past = ours.filter { $0.time <= now }
-        return (past.isEmpty ? ours : past).max { $0.time < $1.time }
+        snapshots.filter { $0.isOurs && $0.host == host && $0.time <= now }
+            .max { $0.time < $1.time }
     }
 
     /// Reduced copies of a parent that a crash left behind. Nothing is lost with them, because the

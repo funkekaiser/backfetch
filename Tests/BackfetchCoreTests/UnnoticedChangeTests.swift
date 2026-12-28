@@ -3,15 +3,14 @@ import Testing
 
 @testable import BackfetchCore
 
-/// The parent was made between 1000 and 2000, and now it is 5000.
+/// The parent was made between 1000 and 2000.
 struct UnnoticedChangeTests {
     private func isPossible(
         modified: Int, changed: Int, nanoseconds: Int = 0, start: Double = 1000, end: Double? = 2000
     ) -> Bool {
         UnnoticedChange(
             parentStart: Date(timeIntervalSince1970: start),
-            parentEnd: end.map(Date.init(timeIntervalSince1970:)),
-            now: Date(timeIntervalSince1970: 5000)
+            parentEnd: end.map(Date.init(timeIntervalSince1970:))
         ).isPossible(
             modified: .init(seconds: modified, nanoseconds: nanoseconds),
             changed: .init(seconds: changed, nanoseconds: nanoseconds))
@@ -41,12 +40,6 @@ struct UnnoticedChangeTests {
         #expect(isPossible(modified: 3000, changed: 2500))
         #expect(isPossible(modified: 3000, changed: 3500))
         #expect(isPossible(modified: 9000, changed: 3000))
-    }
-
-    @Test func wrongClocks() {
-        #expect(isPossible(modified: 10, changed: 9000))
-        // The parent was made in the future, so nothing can be compared with it.
-        #expect(isPossible(modified: 10, changed: 10, start: 9000, end: 9100))
     }
 
     @Test func aFractionOfASecondIsRoundedToTheSafeSide() {

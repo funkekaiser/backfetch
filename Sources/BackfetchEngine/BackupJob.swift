@@ -250,7 +250,7 @@ public struct BackupJob: Sendable {
         let scan = try ICloudScan(
             sources: configuration.sources, exclusions: configuration.exclusions,
             change: parent.map {
-                UnnoticedChange(parentStart: $0.time, parentEnd: $0.end, now: start)
+                UnnoticedChange(parentStart: $0.time, parentEnd: $0.end)
             }, system: iCloud, limit: folderLimit, shouldStop: stop.now)
         // Must come after the scan and before restic starts, which inherits it.
         try DownloadPolicy.allowDownloads()

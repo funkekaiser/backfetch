@@ -214,7 +214,7 @@ struct ICloudScanTests {
 
     /// Everything that was created from now on, whatever its time says.
     private var sinceNow: UnnoticedChange {
-        UnnoticedChange(parentStart: .now, parentEnd: nil, now: .now)
+        UnnoticedChange(parentStart: .now, parentEnd: nil)
     }
 
     @Test func aFolderStandsForItsFilesOnlyIfAllOfThemAreMeant() throws {

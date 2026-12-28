@@ -14,13 +14,10 @@ public struct UnnoticedChange: Sendable {
     /// a usable snapshot have missed since then is therefore found as well.
     ///
     /// - Parameters:
-    ///   - parentStart: when the backup that made the parent began to look at files. If that is in the
-    ///     future, the clock was wrong, and every file counts.
+    ///   - parentStart: when the backup that made the parent began to look at files. Not in the future.
     ///   - parentEnd: when it ended, if known.
-    public init(parentStart: Date, parentEnd: Date?, now: Date) {
-        start =
-            parentStart > now
-            ? .init(seconds: .min, nanoseconds: 0) : .init(roundingDown: parentStart)
+    public init(parentStart: Date, parentEnd: Date?) {
+        start = .init(roundingDown: parentStart)
         end = .init(roundingDown: (parentEnd ?? .distantFuture) + 1)
     }
 

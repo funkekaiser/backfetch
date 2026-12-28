@@ -173,6 +173,23 @@
             }
         }
 
+        /// Of the made-up backups, the second is incomplete.
+        static func versions(of path: String, in snapshots: [Snapshot]) -> FileVersions {
+            let found = [(0, 482_000), (1, 479_500), (5, 466_200), (6, 466_100), (11, 120_800)]
+            return FileVersions(
+                versions: found.compactMap { index, size in
+                    guard snapshots.indices.contains(index) else { return nil }
+                    let snapshot = snapshots[index]
+                    // Large enough to be named as possibly unusable.
+                    let isImage = path.hasSuffix(".img")
+                    return FileVersion(
+                        file: .init(
+                            path: path, kind: .file, size: Int64(size) * (isImage ? 20_000 : 1),
+                            modified: snapshot.time - Double(index * 7_000 + 1_900)),
+                        snapshot: snapshot)
+                }, unsearched: 0)
+        }
+
         static func restoreProgress(_ done: Double) -> RestoreProgress {
             RestoreProgress(
                 filesDone: Int(412 * done), totalFiles: 412, bytesDone: Int64(1_830_000_000 * done),

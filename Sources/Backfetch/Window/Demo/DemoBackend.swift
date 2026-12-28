@@ -134,6 +134,17 @@
             DemoData.files(in: folder, now: clock())
         }
 
+        func versions(
+            of path: String, in snapshots: [Snapshot],
+            onProgress: @escaping @Sendable (SearchProgress) -> Void
+        ) async throws -> FileVersions {
+            for done in stride(from: 0, through: snapshots.count, by: 4) {
+                onProgress(SearchProgress(done: done, total: snapshots.count))
+                try await Task.sleep(for: delay)
+            }
+            return DemoData.versions(of: path, in: snapshots)
+        }
+
         func restore(
             _ paths: [String], from snapshotID: String, into folder: URL,
             onProgress: @escaping @Sendable (RestoreProgress) -> Void

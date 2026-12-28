@@ -28,6 +28,8 @@ final class RestoreModel {
     private(set) var problem: String?
     /// Why some backups are missing from the list.
     private(set) var listProblem: String?
+    /// All versions of one file, if the user has asked for them. Only set from outside for pictures.
+    var versions: VersionsModel?
 
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let backups: any StoredBackups
@@ -122,6 +124,32 @@ final class RestoreModel {
         return (path as NSString).lastPathComponent
     }
 
+    // MARK: Versions
+
+    /// The one selected file, if it is one.
+    private var selectedFile: BackedUpItem? {
+        guard selected.count == 1 else { return nil }
+        return items?.first { selected.contains($0.path) && $0.kind == .file }
+    }
+
+    var canShowVersions: Bool { !isRunning && selectedFile != nil }
+
+    func showVersions() {
+        guard canShowVersions, let selectedFile, let snapshots else { return }
+        versions = VersionsModel(path: selectedFile.path, backups: backups, snapshots: snapshots) {
+            [mac, home] in shown(mac.words(for: $0), home: home)
+        }
+    }
+
+    /// Goes back to the backups. A search that is still running ends.
+    func closeVersions() { versions = nil }
+
+    /// Asks where to, and restores the version that the user has chosen.
+    func pickPlaceAndRestoreVersion() {
+        guard !isRunning, let version = versions?.version else { return }
+        pickPlaceAndRestore([version.file.path], from: version.snapshot)
+    }
+
     // MARK: Restoring
 
     /// What would be restored: the selected items, or the whole folder on the screen.
@@ -133,12 +161,16 @@ final class RestoreModel {
 
     /// Asks where to, and begins.
     func pickPlaceAndRestore() {
-        guard canRestore, let snapshot,
+        guard canRestore, let snapshot else { return }
+        pickPlaceAndRestore(toRestore, from: snapshot)
+    }
+
+    private func pickPlaceAndRestore(_ paths: [String], from snapshot: Snapshot) {
+        guard
             let place = mac.pickFolder(
                 message: "Backfetch makes a new folder there. It never changes files that exist.",
                 button: "Restore Here")
         else { return }
-        let paths = toRestore
         restoring = Task { await restore(paths, from: snapshot, into: place) }
     }
 
@@ -172,8 +204,8 @@ final class RestoreModel {
     }
 
     /// Whether files can be missing although everything in the backup was restored. No other backup can be
-    /// opened before the result is closed.
-    var isFromIncompleteBackup: Bool { snapshot?.isComplete == false }
+    /// opened before the result is closed. A single version of a file is not missing anything.
+    var isFromIncompleteBackup: Bool { versions == nil && snapshot?.isComplete == false }
 
     /// Shows what was restored. It can be many folders deep in the new one.
     func showInFinder(_ folder: URL) {

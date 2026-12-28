@@ -4,7 +4,7 @@ import Foundation
 /// Looking into backups. Without locks, so that nothing is left behind and a backup is never in the way.
 extension Repository {
     /// In seconds. Enough for a slow server, because the user can cancel.
-    private static let browsingLimit: TimeInterval = 30 * 60
+    static let browsingLimit: TimeInterval = 30 * 60
 
     /// What is directly in a folder of a snapshot, sorted by name.
     func files(in snapshotID: String, folder: String) throws -> [BackedUpItem] {

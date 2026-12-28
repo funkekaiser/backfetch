@@ -8,7 +8,12 @@ struct RestoreView: View {
     var body: some View {
         Group {
             switch model.work {
-            case .none: browser
+            case .none:
+                if let versions = model.versions {
+                    VersionsView(model: versions, restore: model)
+                } else {
+                    browser
+                }
             case .running(let progress): running(progress)
             case .done(let result, let folder): done(result, folder)
             case .stopped(let folder): stopped(folder)
@@ -103,6 +108,8 @@ struct RestoreView: View {
                 Text("Files come back into a new folder. Nothing is overwritten.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
+                Button("Show All Versions", action: model.showVersions)
+                    .disabled(!model.canShowVersions)
                 Button(restoreTitle, action: model.pickPlaceAndRestore)
                     .buttonStyle(.borderedProminent).disabled(!model.canRestore)
             }
@@ -234,6 +241,9 @@ struct RestoreView: View {
                     ProblemText(
                         "But this backup is incomplete. If something is missing, look in another one."
                     )
+                }
+                if model.versions?.version?.mayBeUnusable == true {
+                    ProblemText(VersionsView.mayBeUnusable)
                 }
             case .incomplete(let missed, let reason):
                 Text("Some files are missing").font(.heading).accessibilityAddTraits(.isHeader)

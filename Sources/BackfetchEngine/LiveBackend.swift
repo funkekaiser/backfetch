@@ -185,6 +185,14 @@ public struct LiveBackend: Backend {
         try await ownBackups.files(in: snapshotID, folder: folder)
     }
 
+    /// See ``StoredBackups/versions(of:in:onProgress:)``.
+    public func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) async throws -> FileVersions {
+        try await ownBackups.versions(of: path, in: snapshots, onProgress: onProgress)
+    }
+
     /// See ``StoredBackups/restore(_:from:into:onProgress:)``.
     public func restore(
         _ paths: [String], from snapshotID: String, into folder: URL,

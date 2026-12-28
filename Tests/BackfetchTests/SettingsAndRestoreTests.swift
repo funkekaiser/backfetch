@@ -203,6 +203,56 @@ struct RestoreModelTests {
         #expect(model.isFromIncompleteBackup)
     }
 
+    @Test func restoresOneOfAllVersionsOfAFile() async throws {
+        let model = await model()
+        let file = "\(mac.home)/Shopping list.txt"
+        #expect(!model.canShowVersions)
+        model.selected = ["\(mac.home)/Music"]
+        #expect(!model.canShowVersions)
+        model.selected = ["\(mac.home)/Music", file]
+        #expect(!model.canShowVersions)
+        model.selected = [file]
+        model.showVersions()
+        let versions = try #require(model.versions)
+        await versions.load()
+        #expect(versions.version == nil)
+        model.pickPlaceAndRestoreVersion()
+        #expect(model.work == .none)
+
+        versions.selected = "demo-1"
+        model.pickPlaceAndRestoreVersion()
+        while model.isRunning || model.work == .none { await Task.yield() }
+        guard case .done(.complete, let folder) = model.work else {
+            Issue.record("\(model.work)")
+            return
+        }
+        #expect(await backend.calls == [.restore([file], "demo-1", folder)])
+        // The backup is incomplete, but the file is not missing.
+        #expect(!model.isFromIncompleteBackup)
+        model.closeResult()
+        #expect(model.versions === versions)
+        model.closeVersions()
+        #expect(model.versions == nil && model.selected == [file])
+    }
+
+    @Test func aFailedSearchForVersionsCanBeRepeated() async throws {
+        let model = await model()
+        model.selected = ["\(mac.home)/Shopping list.txt"]
+        await backend.set(isFailing: true)
+        model.showVersions()
+        let versions = try #require(model.versions)
+        await versions.load()
+        #expect(versions.search == .failed("It did not work."))
+        await backend.set(isFailing: false)
+        versions.tryAgain()
+        await versions.load()
+        guard case .done(let found) = versions.search else {
+            Issue.record("\(versions.search)")
+            return
+        }
+        #expect(found.versions.map(\.snapshot.id).first == "demo-0")
+    }
+
     @Test func anIncompleteRestoreIsNotCalledComplete() async throws {
         let model = await model()
         let result = RestoreResult.incomplete(missed: [], reason: "Something is missing.")

@@ -122,6 +122,19 @@ public protocol StoredBackups: Sendable {
     ///   - folder: a full path as in the backup, `/` for the top.
     func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem]
 
+    /// Searches backups for all versions of a file. Each different one is in the result once.
+    ///
+    /// Writes nothing, not even a lock, so it can run during a backup.
+    ///
+    /// - Parameters:
+    ///   - path: a full path as in the backup. Not found where the file had another name or place.
+    ///   - snapshots: from ``snapshots()``.
+    ///   - onProgress: never called twice at the same time.
+    func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) async throws -> FileVersions
+
     /// Restores files and folders into a new folder, and never changes anything that exists.
     ///
     /// They keep their full path in it. Throws if nothing was restored. If something is missing, the result

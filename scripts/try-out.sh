@@ -192,6 +192,8 @@ clean() {
     fi
   done
   defaults delete "$NAME.Backfetch" >/dev/null 2>&1 || true
+  # An empty file stays behind otherwise.
+  rm -f "$HOME/Library/Preferences/$NAME.Backfetch.plist"
   # macOS makes it for the pictures of the windows.
   rm -rf "$(getconf DARWIN_USER_CACHE_DIR)$NAME.Backfetch"
   # Never goes on to another disk.

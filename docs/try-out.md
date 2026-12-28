@@ -1,0 +1,33 @@
+# Trying out Backfetch with made-up files
+
+About 15 minutes, before each release. It runs a development build with the real Keychain and the real launchd, so
+backups also start every hour and when the disk is connected. The files, the backup disk and the recovery key are
+made up. Your own files cannot get into the backup, and a Backfetch that you use yourself is not touched: the
+try-out has other names for its job and its key.
+
+```sh
+scripts/try-out.sh start    # makes everything in build/try-out and opens the app
+scripts/try-out.sh clean    # removes everything, also after a failure
+```
+
+Open the app only with `start`. The backup disk is only in memory, so it is gone after a restart: then run `clean`
+and begin again. If macOS asks for a permission, note what it asked.
+
+1. **Set up.** Choose "Backfetch Test Disk" from the sidebar. First try the made-up home folder: it is refused. Type
+   one of the three groups wrong once: that is refused too.
+2. **Stop.** The first backup takes about a minute. Click the dog and then "Stop". It ends within seconds, and the
+   dog does not ask for attention.
+3. **Back up now.** It counts to about 129 GB, because one film only pretends to be big, and ends with "Backed up".
+   Once more: only a few seconds.
+4. **Restore.** Delete `Desktop/Shopping list.txt` in the made-up home folder and restore it into the made-up
+   `Desktop`. Do not restore `Movies` or the whole home folder: the film would then really take 129 GB.
+5. **Pull the disk.** Eject it in Finder and click "Back Up Now": it waits for the disk. `start` connects the disk
+   again, and the next backup works. Then touch the film (`touch "build/try-out/home/Movies/Long film.dat"`), back up,
+   and eject the disk with "Force Eject" meanwhile: the backup has failed, and the next one works.
+6. **Wait for the full hour.** If the last backup is at least 55 minutes old, there is a new one.
+7. **As on a new Mac.** Write down the recovery key and copy the folder `Backfetch` from the backup disk to another
+   place. Run `clean`, then `start`, and choose in setup to restore from an existing backup: the copy. Delete the copy
+   afterwards, and run `clean`.
+
+**What this does not show:** real iCloud files, the questions of macOS about your folders, Full Disk Access, Touch ID,
+notifications, opening at login, servers and cloud storage, a full disk, and how long real backups take.

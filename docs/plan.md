@@ -15,7 +15,8 @@ should know about are in the [README](../README.md#what-it-does-not-cover).
 
 It is proven that restic can back up iCloud-only files. The libraries, the background job, the Terminal
 commands, setup, the windows with a demo mode, and restoring from an existing backup on a new Mac work
-together, tested with stand-ins for launchd and the Keychain. This document describes the goal. What is still to
+together, tested with stand-ins for launchd and the Keychain, and without the
+windows also with the real ones and [made-up files](try-out.md). This document describes the goal. What is still to
 be built, in this order:
 
 1. **The size limit for servers in setup and in the settings.** The clean-up already follows one.

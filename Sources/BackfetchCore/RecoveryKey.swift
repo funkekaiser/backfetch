@@ -3,16 +3,17 @@
 ///
 /// Deliberately not `Codable`, and it prints as a placeholder, to keep it out of files and logs.
 public struct RecoveryKey: Equatable, Sendable, CustomStringConvertible {
-    /// The key as shown to the user, for example `abcd-efgh-…`. Exactly this text, including the
+    /// The key as shown to the user, for example `abcde-fghjk-…`. Exactly this text, including the
     /// dashes, is the restic password.
     public let text: String
 
     /// Without i, l, o, 0 and 1, which are easy to mix up.
     static let alphabet = Array("abcdefghjkmnpqrstuvwxyz23456789")
-    private static let length = 32
-    private static let groupLength = 4
+    private static let length = 40
+    /// How many characters are between two dashes.
+    public static let groupLength = 5
 
-    /// Makes a new random key, worth about 158 bits.
+    /// Makes a new random key, worth about 198 bits.
     public static func random() -> RecoveryKey {
         // On Apple systems this is the secure random source of the system (arc4random).
         var generator = SystemRandomNumberGenerator()

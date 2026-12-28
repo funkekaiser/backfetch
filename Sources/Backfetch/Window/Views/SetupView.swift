@@ -433,7 +433,7 @@ private struct CheckStep: View {
 
     var body: some View {
         Text(
-            "The recovery key on your sheet has \(RecoveryKey.groupCount) groups of four characters. Type in these three. This makes sure that the sheet is there and can be read."
+            "The recovery key on your sheet has \(RecoveryKey.groupCount) groups of \(RecoveryKey.groupLength) characters. Type in these three. This makes sure that the sheet is there and can be read."
         )
         .fixedSize(horizontal: false, vertical: true)
         Grid(alignment: .leadingFirstTextBaseline, verticalSpacing: 12) {

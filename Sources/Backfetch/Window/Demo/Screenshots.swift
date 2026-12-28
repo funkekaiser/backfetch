@@ -144,7 +144,7 @@
                 .map(
                     String.init)
             for number in model.groups { model.typed[number] = groups[number - 1] }
-            model.typed[model.groups[0]] = "abcd"
+            model.typed[model.groups[0]] = "abcde"
             await model.next()
             try await save(model, "5-check")
             model.typed[model.groups[0]] = groups[model.groups[0] - 1]

@@ -14,11 +14,6 @@
             try await restore(into: folder)
             try await versions(into: folder)
             try await save(DogSheet(), "dog", into: folder)
-            for hasFile in [true, false] {
-                try await save(
-                    ComponentSheet(hasFile: hasFile), "components-\(hasFile ? "disk" : "check")",
-                    title: AppWindow.setup.title, into: folder)
-            }
             let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
                 picture(of: SheetPage.view(for: sheet, width: 495)),
@@ -188,6 +183,35 @@
             await refused.askForFolders()
             try await save(refused, "3-everything-refused")
 
+            let waiting = SetupModel(
+                backend: DemoBackend(
+                    scene: .notSetUp, delay: .zero, answerDelay: .seconds(600)), mac: mac)
+            waiting.pickFolder()
+            await waiting.next()
+            await waiting.next()
+            waiting.start { await $0.askForFolders() }
+            try await save(waiting, "3-folders-asking")
+            waiting.cancel()
+
+            let deep = "\(mac.home)/Documents/\(String(repeating: "A long folder name/", count: 6))"
+            let many = SetupModel(
+                backend: DemoBackend(
+                    scene: .backupsOff, delay: .zero,
+                    access: (1...4).map { .init(path: "\(deep)\($0)", answer: .refused) }),
+                mac: mac)
+            many.pickFolder()
+            await many.next()
+            await many.next()
+            await many.askForFolders()
+            try await save(many, "3-folders-long")
+            for blocked in many.blocked { many.leaveOut(blocked) }
+            await many.next()
+            let shown = many.sheet?.key.groups ?? []
+            await many.next()
+            for number in many.groups { many.typed[number] = shown[number - 1] }
+            await many.next()
+            try await save(many, "6-done-problem")
+
             let longPath = DemoMac()
             longPath.folder = URL(
                 filePath:
@@ -251,6 +275,25 @@
                     first: AppModel(backend: first, mac: mac),
                     second: AppModel(place: .second, backend: backend, mac: mac))
                 await places.refresh()
+                func saveMenu(_ places: Places, _ name: String) async throws {
+                    let menu = MenuView(
+                        places: places, open: { _, _ in }, showSheet: {}, quit: {})
+                    try await Self.save(menu, "second-menu-\(name)", into: folder)
+                }
+                if scene == .complete {
+                    let off = DemoBackend(scene: .turnedOff)
+                    let places = Places(
+                        first: AppModel(backend: off, mac: mac),
+                        second: AppModel(
+                            place: .second,
+                            backend: DemoBackend(
+                                scene: .complete, configuration: try DemoData.configuration(),
+                                first: off), mac: mac))
+                    await places.refresh()
+                    try await saveMenu(places, "turned-off-same-name")
+                } else {
+                    try await saveMenu(places, scene.rawValue)
+                }
                 let settings = SettingsModel(backend: first, mac: mac)
                 let second = SettingsModel(backend: backend, mac: mac)
                 await settings.load()

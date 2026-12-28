@@ -99,7 +99,7 @@ struct SetupView: View {
         }
         Spacer(minLength: 0)
         if model.isBusy {
-            ProgressView().controlSize(.small).accessibilityLabel("Please wait")
+            Spinner().accessibilityLabel("Please wait")
         }
         if model.canStop {
             Button("Cancel", action: model.stop)
@@ -195,8 +195,7 @@ private struct DestinationStep: View {
         .textStyle(.body)
         LinedGroup {
             HStack(spacing: 12) {
-                Image(systemName: "externaldrive.fill").font(.system(size: 18))
-                    .foregroundStyle(Palette.accent).accessibilityHidden(true)
+                DiskSymbol()
                 Group {
                     if let place = model.place {
                         Text(

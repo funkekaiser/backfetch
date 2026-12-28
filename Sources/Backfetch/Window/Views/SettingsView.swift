@@ -25,7 +25,7 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     Text("Please answer the questions of macOS about your folders.")
                         .textStyle(.body).frame(maxWidth: .infinity, alignment: .leading)
-                    ProgressView().controlSize(.small).accessibilityLabel("Please wait")
+                    Spinner().accessibilityLabel("Please wait")
                     Button("Cancel", action: model.stopAsking).buttonStyle(.small)
                 }
                 .padding(.horizontal, 28).padding(.vertical, 12)
@@ -33,9 +33,10 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) { sections }
                     .padding(EdgeInsets(top: 12, leading: 28, bottom: 28, trailing: 28))
+                    // Not the scroll view, so that everything can be read meanwhile.
+                    .disabled(model.isBusy || second?.isBusy == true)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .disabled(model.isBusy || second?.isBusy == true)
         }
         .inWindowFrame(title: AppWindow.settings.title)
         .frame(width: 580)

@@ -98,7 +98,7 @@ struct VersionsView: View {
                 .textStyle(.body).monospacedDigit()
             } else {
                 HStack(spacing: 10) {
-                    ProgressView().controlSize(.small).accessibilityLabel("Search progress")
+                    Spinner().accessibilityLabel("Search progress")
                     Text("Getting ready").textStyle(.body)
                 }
             }

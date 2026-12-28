@@ -15,16 +15,23 @@
         private let clock: @Sendable () -> Date
         /// How long the slow calls take.
         private let delay: Duration
+        /// What macOS says about the folders.
+        private let access: [FolderAccess]
+        /// How long it takes to ask about them, if not as long as everything else.
+        private let answerDelay: Duration?
         /// Only for the second place: the first one, for what both share.
         private let first: DemoBackend?
         private var wasTurnedOff = false
 
         init(
             scene: DemoScene, configuration: Configuration? = nil, delay: Duration = .seconds(1),
+            access: [FolderAccess] = DemoData.access, answerDelay: Duration? = nil,
             first: DemoBackend? = nil, clock: @escaping @Sendable () -> Date = { Date() }
         ) {
             self.first = first
             self.delay = delay
+            self.access = access
+            self.answerDelay = answerDelay
             self.scene = scene
             self.configuration = configuration
             self.clock = clock
@@ -105,8 +112,8 @@
         }
 
         func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
-            try await Task.sleep(for: delay)
-            return DemoData.access
+            try await Task.sleep(for: answerDelay ?? delay)
+            return access
         }
 
         func filesSize(_ selection: Selection) async throws -> Int64 {
@@ -133,6 +140,9 @@
                 destination: try destination ?? DemoData.destination(),
                 repositoryID: "demo", host: "demo", selection: selection)
             configuration?.sizeLimit = sizeLimit
+            if scene == .backupsOff {
+                throw HourlyBackupsOff(reason: "\(LaunchProblem.notTurnedOn(5))")
+            }
             scene = .firstBackup
             start = clock()
         }

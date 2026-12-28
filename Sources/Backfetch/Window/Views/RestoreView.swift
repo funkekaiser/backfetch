@@ -62,7 +62,7 @@ struct RestoreView: View {
 
     private func waiting(_ text: LocalizedStringKey) -> some View {
         HStack(spacing: 10) {
-            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Spinner().accessibilityHidden(true)
             Text(text).textStyle(.body)
         }
     }

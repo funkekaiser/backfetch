@@ -58,7 +58,7 @@ struct SizeLimitView: View {
             HStack(spacing: 10) {
                 Spacer()
                 if model.isMeasuring {
-                    ProgressView().controlSize(.small).accessibilityLabel("Please wait")
+                    Spinner().accessibilityLabel("Please wait")
                 }
                 Button("Cancel", action: model.closeSizeLimit)
                     .buttonStyle(.secondary).keyboardShortcut(.cancelAction)

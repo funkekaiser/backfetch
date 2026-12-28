@@ -54,7 +54,7 @@ struct TurnOffView: View {
                 color: Palette.text)
             HStack(spacing: 10) {
                 if app.switching != nil {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Spinner().accessibilityHidden(true)
                     Text("Turning off. This can take a minute.").textStyle(.small)
                         .foregroundStyle(Palette.secondaryText)
                 }

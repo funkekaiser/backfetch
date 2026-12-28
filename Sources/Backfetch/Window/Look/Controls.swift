@@ -364,7 +364,7 @@ struct MenuChoice<Value: Hashable>: View {
             HStack(spacing: 8) {
                 Text(chosen)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold)).frame(width: 12)
             }
             .padding(.trailing, -4)
         }

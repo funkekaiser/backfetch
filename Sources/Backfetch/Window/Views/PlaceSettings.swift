@@ -108,7 +108,7 @@ struct RemovePlaceView: View {
                 color: Palette.text)
             HStack(spacing: 10) {
                 if app.switching != nil {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Spinner().accessibilityHidden(true)
                     Text("This can take a minute.").textStyle(.small)
                         .foregroundStyle(Palette.secondaryText)
                 }
@@ -180,7 +180,7 @@ struct KeysView: View {
             HStack(spacing: 10) {
                 Spacer()
                 if model.isBusy {
-                    ProgressView().controlSize(.small).accessibilityLabel("Trying the key")
+                    Spinner().accessibilityLabel("Trying the key")
                 }
                 Button("Cancel", action: model.forgetKeys)
                     .buttonStyle(.secondary).keyboardShortcut(.cancelAction)

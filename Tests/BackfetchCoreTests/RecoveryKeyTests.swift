@@ -95,7 +95,7 @@ struct RecoveryKeyTests {
         for _ in 0..<100 {
             let groups = RecoveryKey.randomGroups()
             #expect(Set(groups).count == 3 && groups == groups.sorted())
-            #expect(groups.allSatisfy((1...8).contains))
+            #expect(groups.allSatisfy { (1...8).contains($0) })
         }
     }
 

@@ -95,7 +95,7 @@ extension BackupJobTests {
             // The oldest go first, and nothing else goes.
             let kept = old.filter(now.contains)
             #expect(kept == Array(old.suffix(kept.count)))
-            #expect(recent.allSatisfy(now.contains))
+            #expect(recent.allSatisfy { now.contains($0) })
             #expect(status.tidyUpProblem == nil)
             if status.lastAttempt?.outcome != full { break }
             #expect(try count("check") == checks + 1)

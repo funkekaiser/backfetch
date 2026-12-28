@@ -267,6 +267,8 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
 
 ### Setup and recovery key
 
+The engine part is built ([architecture.md](architecture.md#setup)), the windows are not.
+
 - **Steps:** destination → "My files" or "Everything" → permissions, checked by trying a read → print the
   recovery sheet and confirm the key → first backup.
 - **The first complete backup finishes the setup.** Until then the app says that there is none yet, names

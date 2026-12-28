@@ -340,7 +340,7 @@ Conclusions from [the tests](restic-findings.md#macos-permissions-and-keychain):
 
 1. A test app for permissions and the Keychain: done.
 2. Libraries: progress, the folder check, backups go on if the status is unreadable, a locked repository
-   stays due, and a restore first removes stale locks.
+   stays due, and a restore first removes stale locks: done.
 3. The app bundle, the background job, and `backup`, `stop` and `status` in Terminal.
 4. Setup, and typing in the key again.
 5. Menu, demo mode, missed files, simple restore, notifications for problems. Now it can be used, next to an

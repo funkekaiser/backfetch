@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decides whether the helper should back up when it wakes, about once an hour.
+/// Decides whether the background job should back up when it starts, about once an hour.
 public struct Schedule: Sendable {
     /// Slightly under an hour, so that waking a little early does not skip a turn.
     private static let normalInterval: TimeInterval = 55 * 60

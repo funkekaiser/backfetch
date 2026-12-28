@@ -1,6 +1,6 @@
 import Foundation
 
-/// Makes sure that the helper and the command line never back up at the same time, and notices
+/// Makes sure that two backups never run at the same time, and notices
 /// when an earlier run was cut short.
 public enum BackupLock {
     /// Another backup is running.

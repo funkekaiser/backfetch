@@ -2,7 +2,7 @@ import BackfetchCore
 import Darwin
 import Foundation
 
-/// One backup from start to end. This is what the helper and the command line run.
+/// One backup from start to end. This is what the background job runs.
 public struct BackupJob: Sendable {
     /// Our folder with the configuration, the status and the lock.
     public var store: JSONStore

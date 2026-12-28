@@ -17,7 +17,8 @@ public struct SSHSetup: Sendable {
         let key = folder.appending(path: Destination.SFTP.keyFile)
         if !FileManager.default.fileExists(atPath: key.path) { try makeKey(at: key) }
         // -P "" keeps ssh-keygen from asking in the terminal for a passphrase.
-        let result = try Tool.run("ssh-keygen", ["-y", "-P", "", "-f", key.path], timeout: 30)
+        let result = try Tool.run(
+            URL(filePath: "/usr/bin/ssh-keygen"), ["-y", "-P", "", "-f", key.path], timeout: 30)
         guard result.code == 0 else {
             throw SSHProblem(
                 "The SSH key of Backfetch cannot be read. ssh-keygen: \(result.errors)")
@@ -36,7 +37,8 @@ public struct SSHSetup: Sendable {
     public static func scanHostKey(host: String, port: Int) throws -> SSHHostKey {
         try Destination.SFTP.check(host: host, port: port)
         let result = try Tool.run(
-            "ssh-keyscan", ["-T", "10", "-t", "ed25519,ecdsa,rsa", "-p", "\(port)", host],
+            URL(filePath: "/usr/bin/ssh-keyscan"),
+            ["-T", "10", "-t", "ed25519,ecdsa,rsa", "-p", "\(port)", host],
             timeout: 30)
         guard let key = SSHHostKey.best(inScan: result.output) else {
             throw SSHProblem(
@@ -55,7 +57,8 @@ public struct SSHSetup: Sendable {
         defer { try? FileManager.default.removeItem(at: temporary) }
         let new = temporary.appending(path: "key")
         let result = try Tool.run(
-            "ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "backfetch", "-f", new.path],
+            URL(filePath: "/usr/bin/ssh-keygen"),
+            ["-q", "-t", "ed25519", "-N", "", "-C", "backfetch", "-f", new.path],
             timeout: 30)
         guard result.code == 0 else {
             throw SSHProblem("The SSH key could not be made. ssh-keygen: \(result.errors)")
@@ -73,37 +76,4 @@ public struct SSHProblem: Error, Equatable, CustomStringConvertible {
     public var description: String
 
     init(_ description: String) { self.description = description }
-}
-
-/// Runs the small programs that come with macOS and print little.
-private enum Tool {
-    struct Result {
-        var code: Int32
-        var output: String
-        var errors: String
-    }
-
-    static func run(_ name: String, _ arguments: [String], timeout: TimeInterval) throws -> Result {
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/\(name)")
-        process.arguments = arguments
-        process.environment = [:]
-        process.standardInput = FileHandle.nullDevice
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        try process.run()
-        // Also ends the reading below if the program hangs.
-        let stop = DispatchWorkItem { process.terminate() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop)
-        defer { stop.cancel() }
-        let outputData = try output.fileHandleForReading.readToEnd() ?? Data()
-        let errorData = try errors.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
-        return Result(
-            code: process.terminationStatus,
-            output: String(decoding: outputData, as: UTF8.self),
-            errors: String(decoding: errorData, as: UTF8.self))
-    }
 }

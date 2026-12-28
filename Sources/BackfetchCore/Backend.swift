@@ -20,8 +20,9 @@ public protocol Backend: StoredBackups {
     /// happens. Backups that are stored already stay.
     func stop() async throws
 
-    /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved.
-    /// The app calls this each time it opens. Does nothing before setup is finished.
+    /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved,
+    /// and applies the setting for opening at login. The app calls this each time it opens. Does nothing before
+    /// setup is finished.
     func repairBackgroundJob() async throws
 
     // MARK: Setup
@@ -34,7 +35,8 @@ public protocol Backend: StoredBackups {
     /// into the ``Destination/SFTP``: whoever is in between could have answered.
     func sshKeys(host: String, port: Int) async throws -> SSHKeys
 
-    /// Checks that the destination can be used, makes the recovery key and creates an empty repository.
+    /// Checks that the destination can be used, makes the recovery key and creates an empty repository. If the
+    /// folder does not exist, but the one around it does, this creates it.
     ///
     /// Never changes a backup that is there already, but refuses that place. The one exception is the empty
     /// repository of a setup that was broken off, which is used again with its key. Throws if setup is
@@ -82,6 +84,9 @@ public protocol Backend: StoredBackups {
 
     /// Changes what is backed up, from the next backup on. What is left out now stays in older backups.
     func change(_ selection: Selection) async throws
+
+    /// Turns on or off that the app opens at login. The backups run in either case.
+    func setOpensAtLogin(_ isOn: Bool) async throws
 
     // MARK: Restoring
     // The backups of this Mac are in `StoredBackups`.

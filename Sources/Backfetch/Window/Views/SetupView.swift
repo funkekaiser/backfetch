@@ -47,7 +47,8 @@ struct SetupView: View {
         case .folders: "Let Backfetch open your folders"
         case .sheet: "Print your recovery sheet"
         case .check: "Do you have the sheet?"
-        case .done: "Your first backup is starting"
+        case .done:
+            model.problem == nil ? "Your first backup is starting" : "Backfetch is set up"
         }
     }
 
@@ -58,7 +59,7 @@ struct SetupView: View {
         case .folders: FoldersStep(model: model)
         case .sheet: SheetStep(model: model)
         case .check: CheckStep(model: model)
-        case .done: DoneStep()
+        case .done: if model.problem == nil { DoneStep() }
         }
     }
 
@@ -68,6 +69,9 @@ struct SetupView: View {
             Spacer()
             if model.isBusy {
                 ProgressView().controlSize(.small).accessibilityLabel("Please wait")
+            }
+            if model.canStop {
+                Button("Cancel", action: model.stop).keyboardShortcut(.cancelAction)
             }
             if model.step == .done {
                 Button("Done", action: close).isDefaultButton()
@@ -107,23 +111,28 @@ private struct DestinationStep: View {
 
     @ViewBuilder private var disk: some View {
         Text(
-            "Choose a folder on a disk that you connect to this Mac, for example with USB."
+            "Choose a disk that you connect to this Mac, for example with USB. Backfetch makes a folder of its own on it."
         )
         .fixedSize(horizontal: false, vertical: true)
         GroupBox {
             HStack(spacing: 12) {
                 Image(systemName: "externaldrive").font(.title2).foregroundStyle(Palette.plumText)
                     .accessibilityHidden(true)
-                if let folder = model.folder {
-                    Text((folder.path(percentEncoded: false) as NSString).standardizingPath)
+                if let place = model.place {
+                    Text((place.path(percentEncoded: false) as NSString).standardizingPath)
                         .lineLimit(2).truncationMode(.middle)
                 } else {
-                    Text("No folder chosen yet").foregroundStyle(.secondary)
+                    Text("No disk chosen yet").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Choose Folder…", action: model.pickFolder)
+                Button("Choose Disk…", action: model.pickFolder)
             }
             .padding(8)
+        }
+        if model.place != nil {
+            Grid(alignment: .leadingFirstTextBaseline) {
+                field("Name of the folder", "Backfetch", $model.folderName)
+            }
         }
         Point("lock", "Your backups are encrypted. Nobody can read them without your recovery key.")
         Point("folder", "Other files on the disk are not touched.")
@@ -195,20 +204,7 @@ private struct FilesStep: View {
 
     var body: some View {
         Picker("What should be backed up?", selection: $model.scope) {
-            choice(
-                "My files (recommended)",
-                """
-                Your whole home folder: Desktop, Documents, Pictures, all of iCloud Drive and more. Not \
-                included are Mail, Messages, Safari and other data that apps keep for themselves.
-                """
-            ).tag(Selection.Scope.myFiles)
-            choice(
-                "Everything",
-                """
-                Also Mail, Messages, Safari and the data of all apps. For this, macOS wants you to give \
-                Backfetch “Full Disk Access”.
-                """
-            ).tag(Selection.Scope.everything)
+            ForEach(Selection.Scope.allCases, id: \.self) { choice($0).tag($0) }
         }
         .pickerStyle(.radioGroup).labelsHidden()
         Point(
@@ -221,10 +217,12 @@ private struct FilesStep: View {
         )
     }
 
-    private func choice(_ title: String, _ text: String) -> some View {
+    private func choice(_ scope: Selection.Scope) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.smallHeading)
-            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(scope == .myFiles ? "\(scope.title) (recommended)" : scope.title)
+                .font(.smallHeading)
+            Text(scope.explanation).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
         }
         .padding(.bottom, 8)
     }
@@ -236,7 +234,10 @@ private struct FoldersStep: View {
     var body: some View {
         if model.scope == .everything { fullDiskAccess } else { explanation }
         if model.isBusy {
-            Text("Please answer the questions of macOS. They appear one after the other.")
+            Text(
+                "Please answer the questions of macOS. They appear one after the other. If you cancel, you can start again here."
+            )
+            .fixedSize(horizontal: false, vertical: true)
         } else if let access = model.access {
             answers(access)
         }
@@ -405,7 +406,7 @@ private struct CheckStep: View {
 private struct DoneStep: View {
     var body: some View {
         Text(
-            "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. If it is interrupted, it goes on later."
+            "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. If it is interrupted, Backfetch tries again within an hour."
         )
         .fixedSize(horizontal: false, vertical: true)
         Point("clock", "After that, Backfetch backs up every hour by itself.")
@@ -413,7 +414,6 @@ private struct DoneStep: View {
             "pawprint",
             "The dog in the menu bar shows how things are. It asks for you if something is wrong.")
         Point("doc.text", "Keep the recovery sheet somewhere other than on this Mac.")
-        Point("internaldrive", "When space on the backup disk runs out, the oldest backups go.")
         Point("folder.badge.minus", "You can leave out folders at any time, in Settings.")
     }
 }

@@ -74,8 +74,11 @@ public struct LiveBackend: Backend {
     /// See ``Backend/repairBackgroundJob()``.
     public func repairBackgroundJob() async throws {
         try await onOwnThread { _ in
-            guard try setup.finishedSettings() != nil else { return }
+            guard let settings = try setup.finishedSettings() else { return }
+            // The backups do not depend on whether this works.
+            let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
             try launchJob.repair(store: store)
+            try login.get()
         }
     }
 
@@ -103,8 +106,13 @@ public struct LiveBackend: Backend {
     public func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {
         try await setup.finishSetup(keyGroups: keyGroups, selection: selection)
         try await onOwnThread { _ in
-            // Also starts the first backup, because one is due.
-            do { try launchJob.install() } catch { throw HourlyBackupsOff(reason: "\(error)") }
+            do {
+                try launchJob.setOpensAtLogin(true)
+                // Also starts the first backup, because one is due.
+                try launchJob.install()
+            } catch {
+                throw HourlyBackupsOff(reason: "\(error)")
+            }
         }
     }
 
@@ -123,10 +131,20 @@ public struct LiveBackend: Backend {
     /// See ``Backend/change(_:)``.
     public func change(_ selection: Selection) async throws {
         guard let old = try await settings() else { throw NotSetUp() }
-        try store.write(
-            Configuration(
-                destination: old.destination, repositoryID: old.repositoryID, host: old.host,
-                selection: selection), to: FileName.config)
+        var new = Configuration(
+            destination: old.destination, repositoryID: old.repositoryID, host: old.host,
+            selection: selection)
+        new.opensAtLogin = old.opensAtLogin
+        try store.write(new, to: FileName.config)
+    }
+
+    /// See ``Backend/setOpensAtLogin(_:)``.
+    public func setOpensAtLogin(_ isOn: Bool) async throws {
+        guard var settings = try await settings() else { throw NotSetUp() }
+        // First what can be refused. If the settings are not saved, the next repair puts it back.
+        try launchJob.setOpensAtLogin(isOn)
+        settings.opensAtLogin = isOn
+        try store.write(settings, to: FileName.config)
     }
 
     // MARK: - Restoring

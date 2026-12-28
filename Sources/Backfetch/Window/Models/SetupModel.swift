@@ -31,7 +31,10 @@ final class SetupModel {
     // MARK: What the user enters
 
     var kind = Kind.disk { didSet { problem = nil } }
-    private(set) var folder: URL?
+    /// The disk that the user has chosen, or a folder on it.
+    private(set) var place: URL?
+    /// The new folder in that place.
+    var folderName = "Backfetch" { didSet { problem = nil } }
     var server = ServerForm() {
         // What was confirmed was the key of another server.
         didSet { if server.address != oldValue.address { sshKeys = nil } }
@@ -53,11 +56,14 @@ final class SetupModel {
 
     @ObservationIgnored private let backend: any Backend
     @ObservationIgnored private let mac: any Mac
-    @ObservationIgnored private let onFinish: () async -> Void
+    @ObservationIgnored private let onFinish: (String?) async -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    /// - Parameter onFinish: called when the first backup has been started.
-    init(backend: any Backend, mac: any Mac, onFinish: @escaping () async -> Void = {}) {
+    /// - Parameter onFinish: called when setup is finished, with the reason if macOS has not started the first
+    ///   backup.
+    init(
+        backend: any Backend, mac: any Mac, onFinish: @escaping (String?) async -> Void = { _ in }
+    ) {
         self.backend = backend
         self.mac = mac
         self.onFinish = onFinish
@@ -71,7 +77,7 @@ final class SetupModel {
         switch step {
         case .destination:
             switch kind {
-            case .disk: return folder != nil
+            case .disk: return place != nil && !trimmed(folderName).isEmpty
             case .server: return isServerConfirmed && server.isFilled
             case .s3: return s3.isFilled
             }
@@ -107,12 +113,21 @@ final class SetupModel {
             step = .check
         case .check:
             let typed = typed.filter { groups.contains($0.key) }
+            var jobProblem: String?
             await perform {
-                try await self.backend.finishSetup(keyGroups: typed, selection: self.selection)
+                do {
+                    try await self.backend.finishSetup(keyGroups: typed, selection: self.selection)
+                } catch let error as HourlyBackupsOff {
+                    // Setup is finished all the same, and cannot be done again.
+                    jobProblem = words(for: error)
+                }
                 self.typed = [:]
                 self.step = .done
             }
-            if step == .done { await finish() }
+            guard step == .done else { return }
+            problem = jobProblem
+            await onFinish(jobProblem)
+            await mac.askToNotify()
         case .done: break
         }
     }
@@ -125,14 +140,22 @@ final class SetupModel {
         if before == .sheet { await showSheet() } else { step = before }
     }
 
-    /// Runs one of the calls here so that ``cancel()`` can end it.
+    /// Runs one of the calls here so that it can be ended.
     func start(_ action: @escaping @MainActor (SetupModel) async -> Void) {
         work = Task { await action(self) }
     }
 
+    /// The last step takes only a moment, and what became of it must not get lost.
+    var canStop: Bool { isBusy && step != .check }
+
+    /// Ends what is going on, and stays at this step.
+    func stop() {
+        if canStop { work?.cancel() }
+    }
+
     /// Ends what is going on and forgets the key. Setup can begin again later.
     func cancel() {
-        work?.cancel()
+        stop()
         sheet = nil
         typed = [:]
     }
@@ -153,11 +176,20 @@ final class SetupModel {
     func pickFolder() {
         guard
             let url = mac.pickFolder(
-                message: "Choose a folder on your backup disk. A new, empty one is best.",
+                message: "Choose your backup disk, or a folder on it.",
                 button: "Choose")
         else { return }
-        folder = url
+        place = url
         problem = nil
+    }
+
+    /// The full path of the folder for the backups.
+    var folder: URL? {
+        place?.appending(path: trimmed(folderName), directoryHint: .isDirectory)
+    }
+
+    private struct NotAName: Error, CustomStringConvertible {
+        var description: String { "Choose a name for the folder without “/”." }
     }
 
     /// Asks the server for its key and shows ours.
@@ -178,6 +210,8 @@ final class SetupModel {
         switch kind {
         case .disk:
             guard let folder else { throw CancellationError() }
+            let name = trimmed(folderName)
+            guard !name.contains("/"), ![".", ".."].contains(name) else { throw NotAName() }
             return .folder(folder)
         case .server:
             guard let sshKeys else { throw CancellationError() }
@@ -204,9 +238,7 @@ final class SetupModel {
     }
 
     /// The folders that still stand in the way of a complete backup.
-    var blocked: [FolderAccess] {
-        (access ?? []).filter { $0.answer != .allowed && !selection.leftOut.contains($0.path) }
-    }
+    var blocked: [FolderAccess] { selection.blocked(in: access ?? []) }
 
     func leaveOut(_ folder: FolderAccess) {
         do {
@@ -241,20 +273,6 @@ final class SetupModel {
     func copyKey() {
         guard let sheet else { return }
         mac.copy(sheet.key.text, isSecret: true)
-    }
-
-    // MARK: End
-
-    private func finish() async {
-        do {
-            try mac.setOpensAtLogin(true)
-        } catch {
-            problem =
-                "Backfetch could not be set to open at login: \(words(for: error)) "
-                + "You can try again in Settings."
-        }
-        await mac.askToNotify()
-        await onFinish()
     }
 }
 

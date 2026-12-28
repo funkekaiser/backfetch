@@ -45,8 +45,10 @@ struct LaunchJobTests {
         try NSDictionary(contentsOf: job.folder.appending(path: "\(label).plist"), error: ())
     }
 
-    @Test func installingWritesBothFilesAndLoadsTheJob() throws {
+    @Test func installingLoadsTheJobAndOpeningAtLoginIsOnlyAFile() throws {
         try job.install()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: job.folder.path).count == 1)
+        try job.setOpensAtLogin(true)
         #expect(
             try plist("app.backfetch.job") == [
                 "Label": "app.backfetch.job",
@@ -79,10 +81,30 @@ struct LaunchJobTests {
         // launchd no longer knows the job.
         try FileManager.default.removeItem(at: scratch.url.appending(path: "loaded"))
         #expect(try moved.repair(store: store))
-        for label in ["app.backfetch.job", "app.backfetch.login"] {
-            try scratch.write("", to: "Library/LaunchAgents/\(label).plist")
-            #expect(try moved.repair(store: store))
+        try scratch.write("", to: "Library/LaunchAgents/app.backfetch.job.plist")
+        #expect(try moved.repair(store: store))
+    }
+
+    @Test func openingAtLoginCanBeTurnedOnAndOff() throws {
+        var job = job
+        let file = job.folder.appending(path: "app.backfetch.login.plist").path
+        func number() throws -> Int {
+            try #require(
+                FileManager.default.attributesOfItem(atPath: file)[.systemFileNumber] as? Int)
         }
+        try job.setOpensAtLogin(false)
+        try job.setOpensAtLogin(true)
+        let first = try number()
+        // Not written again without a reason.
+        try job.setOpensAtLogin(true)
+        #expect(try number() == first)
+        job.program = URL(filePath: "/Users/Shared/Backfetch.app/Contents/MacOS/Backfetch")
+        try job.setOpensAtLogin(true)
+        #expect(try number() != first)
+        #expect(try Data(contentsOf: URL(filePath: file)) == job.loginPlist())
+        try job.setOpensAtLogin(false)
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(calls().isEmpty)
     }
 
     /// To install the job again would end the backup.
@@ -112,6 +134,7 @@ struct LaunchJobTests {
 
     @Test func removingLeavesNothingBehind() throws {
         try job.install()
+        try job.setOpensAtLogin(true)
         try job.remove()
         #expect(try FileManager.default.contentsOfDirectory(atPath: job.folder.path).isEmpty)
         #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "loaded")))
@@ -138,6 +161,7 @@ struct LaunchJobTests {
                 "/private/var/folders/x/AppTranslocation/1/d/Backfetch.app/Contents/MacOS/Backfetch"
         )
         #expect(throws: LaunchProblem.notMoved) { try other.install() }
+        #expect(throws: LaunchProblem.notMoved) { try other.setOpensAtLogin(true) }
         other.program = URL(filePath: "/work/.build/debug/Backfetch")
         #expect(throws: LaunchProblem.noApp) { try other.install() }
         #expect(calls().isEmpty && !FileManager.default.fileExists(atPath: job.folder.path))

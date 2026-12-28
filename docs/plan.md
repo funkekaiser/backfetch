@@ -11,7 +11,7 @@ background cannot read those by default and leave them out: about 16,000 files (
 |---|---|
 | 1. Prove that restic can back up iCloud-only files | done, results in [icloud-findings.md](icloud-findings.md); a failing download is untested |
 | 2. The layer around restic | the libraries exist |
-| 3. Menu bar app, also usable from Terminal | in progress: the background job, the Terminal commands, setup and the windows exist |
+| 3. Menu bar app, also usable from Terminal | in progress: the background job, the Terminal commands, setup and the windows work together, tested with stand-ins for launchd and the Keychain. The clean-up when space runs out is missing |
 
 ## Phase 2: the layer around restic
 
@@ -251,10 +251,11 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
 
 ### When a backup runs
 
-Built. The end of setup turns it on, and the app is to repair it each time it opens.
+Built. The end of setup turns it on, and the app repairs it each time it opens.
 
 - **macOS (launchd) starts every backup:** hourly, at login, when a disk is connected, and for "Back up
-  now". None depends on the app being open. The app itself opens at login.
+  now". None depends on the app being open. The app itself opens at login, unless that is turned off in the
+  settings.
 - On battery, once a day is enough. An incomplete backup counts like a complete one. After a failed one, the
   next try follows an hour later, on battery only if the last snapshot is a day old.
 - "Stop" ends the job within 60 seconds. There is no second try within one run.
@@ -270,7 +271,7 @@ Built. The end of setup turns it on, and the app is to repair it each time it op
 
 ### Setup and recovery key
 
-The engine part is built ([architecture.md](architecture.md#setup)), the windows are not.
+Built ([architecture.md](architecture.md#setup)).
 
 - **Steps:** destination → "My files" or "Everything" → permissions, checked by trying a read → print the
   recovery sheet and confirm the key → first backup.
@@ -290,7 +291,7 @@ The engine part is built ([architecture.md](architecture.md#setup)), the windows
 - **The menu bar icon is a dog.** It sleeps when all is backed up, runs during a backup, and sits with an empty
   mouth when something needs attention. Always also in words, and still with "Reduce motion".
 - **Menu:** last result in plain words, progress, "Back up now", "Stop", "Show missed files", "Restore…",
-  "Settings…", "Copy report for support" (shows the text first).
+  "Settings…", and "Copy Message" if something is wrong.
 - **Restore:** first a simple one, then a timeline to browse folders as they were, find deleted files, or
   see all versions of a file. Preview, then restore into a new folder. Show progress.
 - **Demo mode, from the start:** made-up sample data. It never reads the user's files, settings or Keychain,

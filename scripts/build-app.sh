@@ -19,7 +19,7 @@ mkdir -p "$APP/Contents/"{MacOS,Helpers,Resources/Licences}
 cp packaging/Info.plist "$APP/Contents/"
 cp "$BIN/Backfetch" "$APP/Contents/MacOS/"
 cp vendor/restic/restic "$APP/Contents/Helpers/"
-cp packaging/backfetch "$APP/Contents/Resources/"
+cp packaging/backfetch art/AppIcon.icns "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/Licences/Backfetch.txt"
 cp packaging/restic-LICENSE.txt "$APP/Contents/Resources/Licences/restic.txt"
 cp .build/checkouts/swift-argument-parser/LICENSE.txt \

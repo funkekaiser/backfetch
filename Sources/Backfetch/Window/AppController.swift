@@ -48,12 +48,14 @@ final class AppController: NSObject, NSApplicationDelegate {
             followModel()
             model.watch()
             if model.state == .known(.notSetUp) { open(.setup) }
+            await model.repairJob()
         }
     }
 
     /// Opening the app again, for example in Finder, shows the menu.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if model.state == .known(.notSetUp) { open(.setup) } else { showMenu() }
+        if model.needsSetup { open(.setup) } else { showMenu() }
+        Task { await model.repairJob() }
         return false
     }
 
@@ -134,8 +136,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         switch kind {
         case .setup:
             let setup = SetupModel(backend: backend, mac: mac) { [model] in
-                await model.refresh()
-                model.watch()
+                await model.setupFinished(jobProblem: $0)
             }
             self.setup = setup
             return AnyView(

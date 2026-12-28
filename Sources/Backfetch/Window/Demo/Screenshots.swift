@@ -39,6 +39,7 @@
             func model(_ scene: DemoScene, mac: DemoMac = DemoMac()) async -> AppModel {
                 let model = AppModel(backend: DemoBackend(scene: scene), mac: mac)
                 await model.refresh()
+                await model.repairJob()
                 return model
             }
             func save(
@@ -123,6 +124,13 @@
             model.typed[model.groups[0]] = groups[model.groups[0] - 1]
             await model.next()
             try await save(model, "6-done")
+
+            let asking = SetupModel(
+                backend: DemoBackend(scene: .notSetUp, delay: .seconds(600)), mac: mac)
+            asking.pickFolder()
+            asking.start { await $0.next() }
+            try await save(asking, "1-waiting")
+            asking.cancel()
         }
 
         private static func settings(into folder: URL) async throws {
@@ -132,6 +140,9 @@
             try await window(SettingsView(model: model), .settings, "settings", into: folder)
             try await save(
                 NeverBackedUpView(model: model, close: {}), "settings-never", into: folder)
+            await model.setScope(.everything)
+            try await window(
+                SettingsView(model: model), .settings, "settings-everything", into: folder)
             await model.showSheet()
             if let sheet = model.sheet {
                 try await save(

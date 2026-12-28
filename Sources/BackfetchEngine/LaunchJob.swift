@@ -31,15 +31,12 @@ public struct LaunchJob: Sendable {
         self.launchctl = launchctl
     }
 
-    /// Turns on the hourly backups and lets the app open at login. The job starts at once, and backs up if that
-    /// is due. Would end a backup that is running, so see ``repair(store:)``.
+    /// Turns on the hourly backups. The job starts at once, and backs up if that is due. Would end a backup that
+    /// is running, so see ``repair(store:)``.
     public func install() throws {
         try checkProgram()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Not loaded now, because the app is open already. launchd reads it at the next login.
-        try loginPlist().write(to: file(Self.loginLabel), options: .atomic)
         try unload(Self.jobLabel)
-        try jobPlist().write(to: file(Self.jobLabel), options: .atomic)
+        try save(jobPlist(), Self.jobLabel)
         let code = try run("bootstrap", domain, file(Self.jobLabel).path)
         guard code == 0 else { throw LaunchProblem.notTurnedOn(code) }
     }
@@ -54,6 +51,19 @@ public struct LaunchJob: Sendable {
         if try BackupLock.isHeld(in: store) { return false }
         try install()
         return true
+    }
+
+    /// Turns on or off that the app opens at login. The hourly backups do not depend on it.
+    ///
+    /// Only changes the file, because the app is open already. launchd reads it at the next login.
+    public func setOpensAtLogin(_ isOn: Bool) throws {
+        guard isOn else { return try removeFile(Self.loginLabel) }
+        try checkProgram()
+        let plist = try loginPlist()
+        // macOS can tell the user about each new file.
+        if (try? Data(contentsOf: file(Self.loginLabel))) != plist {
+            try save(plist, Self.loginLabel)
+        }
     }
 
     /// Starts the job now. If it is running already, nothing happens.
@@ -74,17 +84,14 @@ public struct LaunchJob: Sendable {
     public func remove() throws {
         for label in [Self.jobLabel, Self.loginLabel] {
             // First the file. If the rest fails, it is off at the latest after the next login.
-            guard unlink(file(label).path) == 0 || errno == ENOENT else {
-                throw POSIXFailure("unlink")
-            }
+            try removeFile(label)
             try unload(label)
         }
     }
 
     private func isIntact() throws -> Bool {
         // A file that cannot be read is not what it should be either.
-        let files = [Self.jobLabel, Self.loginLabel].map { try? Data(contentsOf: file($0)) }
-        guard files == [try jobPlist(), try loginPlist()] else { return false }
+        guard try (try? Data(contentsOf: file(Self.jobLabel))) == jobPlist() else { return false }
         return try isLoaded(Self.jobLabel)
     }
 
@@ -99,6 +106,21 @@ public struct LaunchJob: Sendable {
     // MARK: - Files
 
     private func file(_ label: String) -> URL { folder.appending(path: "\(label).plist") }
+
+    private func save(_ plist: Data, _ label: String) throws {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try plist.write(to: file(label), options: .atomic)
+        } catch {
+            throw LaunchProblem.notSaved(error.localizedDescription)
+        }
+    }
+
+    private func removeFile(_ label: String) throws {
+        guard unlink(file(label).path) == 0 || errno == ENOENT else {
+            throw LaunchProblem.notSaved(String(cString: strerror(errno)))
+        }
+    }
 
     func jobPlist() throws -> Data {
         try Self.plist(
@@ -157,15 +179,10 @@ public struct LaunchJob: Sendable {
     }
 
     private func run(_ arguments: String...) throws -> Int32 {
-        let process = Process()
-        process.executableURL = launchctl
-        process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        return process.terminationStatus
+        try Tool.run(
+            launchctl, arguments, environment: ProcessInfo.processInfo.environment,
+            timeout: Double(Self.exitTimeOut + 30)
+        ).code
     }
 }
 
@@ -179,6 +196,8 @@ public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
     case notStarted(Int32)
     /// The backup goes on.
     case notStopped(Int32)
+    /// A file for launchd could not be changed, and why.
+    case notSaved(String)
     /// The program is not in an app.
     case noApp
     /// The app runs from a temporary place.
@@ -197,6 +216,9 @@ public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
             "macOS did not start the backup (launchctl \(code)). Open Backfetch and try again."
         case .notStopped(let code):
             "macOS did not stop the backup (launchctl \(code)). Try again."
+        case .notSaved(let reason):
+            "Backfetch could not change the folder LaunchAgents in your Library folder, which macOS needs to "
+                + "start the backups and to open Backfetch at login: \(reason)"
         case .noApp:
             "This program is not in Backfetch.app, so macOS cannot start the backups with it."
         case .notMoved:

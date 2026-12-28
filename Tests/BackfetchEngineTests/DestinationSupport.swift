@@ -116,7 +116,9 @@ final class DestinationTestServer {
 
     deinit {
         process.terminate()
-        process.waitUntilExit()
+        // Not `waitUntilExit`, which sometimes misses the end and then waits for ever.
+        let limit = ContinuousClock.now + .seconds(10)
+        while process.isRunning, ContinuousClock.now < limit { usleep(20_000) }
     }
 
     /// Waits until the program has written something that matches, and returns the first group.

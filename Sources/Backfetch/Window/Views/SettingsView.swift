@@ -14,9 +14,17 @@ struct SettingsView: View {
                 ProblemText(problem).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.vertical, 14)
             }
-            form
+            if model.isAskingForFolders {
+                HStack {
+                    Text("Please answer the questions of macOS about your folders.")
+                    Spacer()
+                    ProgressView().controlSize(.small).accessibilityLabel("Please wait")
+                    Button("Cancel", action: model.stopAsking)
+                }
+                .padding(.horizontal, 20).padding(.vertical, 14)
+            }
+            form.disabled(model.isBusy)
         }
-        .disabled(model.isBusy)
         .frame(width: 540, height: 610)
         .tint(Palette.plum)
         // SwiftUI can run this again while the window is open, and that would remove a problem from it.
@@ -39,6 +47,22 @@ struct SettingsView: View {
 
     private var form: some View {
         Form {
+            Section("What is backed up") {
+                Picker(
+                    "Back up",
+                    selection: Binding(
+                        get: { model.scope }, set: { new in Task { await model.setScope(new) } })
+                ) {
+                    ForEach(Selection.Scope.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text(model.scope.explanation).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.scope == .everything {
+                    LabeledContent("Full Disk Access") {
+                        Button("Open System Settings", action: model.mac.openFullDiskAccess)
+                    }
+                }
+            }
             Section {
                 list
             } header: {
@@ -46,7 +70,7 @@ struct SettingsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(
-                        "Backfetch backs up \(scope), except for what is in this list. A change counts from the next backup on. Older backups keep what is in them."
+                        "What is in this list is not backed up. A change counts from the next backup on. Older backups keep what is in them."
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     Button("What is never backed up?") { isShowingNeverBackedUp = true }
@@ -71,7 +95,9 @@ struct SettingsView: View {
             }
             Section {
                 Toggle(
-                    isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) })
+                    isOn: Binding(
+                        get: { model.opensAtLogin },
+                        set: { new in Task { await model.setOpensAtLogin(new) } })
                 ) {
                     Text("Open at login")
                     Text("So that Backfetch can warn you. Backups also run without it.")
@@ -79,13 +105,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var scope: String {
-        switch model.settings?.selection?.scope {
-        case .everything: "your whole home folder"
-        case .myFiles, nil: "your files"
-        }
     }
 
     private var list: some View {
@@ -149,6 +168,32 @@ struct SettingsView: View {
     }
 }
 
+extension Selection.Scope {
+    /// As the user sees it.
+    var title: String {
+        switch self {
+        case .myFiles: "My files"
+        case .everything: "Everything"
+        }
+    }
+
+    /// What is in it.
+    var explanation: String {
+        switch self {
+        case .myFiles:
+            """
+            Your whole home folder: Desktop, Documents, Pictures, all of iCloud Drive and more. Not included \
+            are Mail, Messages, Safari and other data that apps keep for themselves.
+            """
+        case .everything:
+            """
+            Your whole home folder, also with Mail, Messages, Safari and the data of all apps. For this, macOS \
+            wants you to give Backfetch “Full Disk Access”.
+            """
+        }
+    }
+}
+
 /// The built-in exclusions and the gaps.
 struct NeverBackedUpView: View {
     var model: SettingsModel
@@ -166,7 +211,7 @@ struct NeverBackedUpView: View {
                     Point(
                         "photo", "Photos that are only in iCloud. Photos on this Mac are backed up."
                     )
-                    if model.settings?.selection?.scope != .everything {
+                    if model.scope != .everything {
                         Point(
                             "envelope",
                             "Mail, Messages, Safari and other data that apps keep in the Library folder."

@@ -37,6 +37,50 @@ struct SettingsModelTests {
         #expect(model.leftOut == before && model.problem == "It did not work.")
     }
 
+    @Test func switchesBetweenMyFilesAndEverything() async throws {
+        await backend.set(try DemoData.configuration())
+        let model = SettingsModel(backend: backend, mac: mac)
+        await model.load()
+        let leftOut = model.leftOut
+        #expect(model.scope == .myFiles)
+        // In a folder that is left out, so it does not matter.
+        let ignored = FolderAccess(path: "\(leftOut[0])/a", answer: .refused)
+        await backend.set(access: [ignored])
+        await model.setScope(.everything)
+        #expect(model.scope == .everything && model.leftOut == leftOut && model.problem == nil)
+        #expect(await backend.configuration?.selection?.scope == .everything)
+        #expect(await backend.calls.last == .askForFolders)
+
+        await backend.set(
+            access: [ignored, .init(path: "\(mac.home)/Documents", answer: .refused)])
+        await model.setScope(.myFiles)
+        #expect(model.scope == .myFiles)
+        #expect(model.problem?.contains("“~/Documents”") == true)
+
+        await backend.set(isWaitingForAnswer: true)
+        let change = Task { await model.setScope(.everything) }
+        while !model.isAskingForFolders { await Task.yield() }
+        while await backend.calls.count < 6 { await Task.yield() }
+        model.stopAsking()
+        await change.value
+        #expect(model.scope == .everything && model.problem == nil && !model.isBusy)
+    }
+
+    @Test func aChoiceThatIsNotSavedIsNotShown() async throws {
+        await backend.set(try DemoData.configuration())
+        await backend.set(isFailing: true)
+        let model = SettingsModel(backend: backend, mac: mac)
+        await model.load()
+        await model.setScope(.everything)
+        #expect(model.scope == .myFiles && model.problem == "It did not work.")
+        await model.setOpensAtLogin(false)
+        #expect(model.opensAtLogin && model.problem == "It did not work.")
+        await backend.set(isFailing: false)
+        await model.setOpensAtLogin(false)
+        #expect(!model.opensAtLogin && model.problem == nil)
+        #expect(await backend.configuration?.opensAtLogin == false)
+    }
+
     @Test func pastedKeysMayHaveSpacesAround() async throws {
         let storage = try Destination.S3(
             endpoint: "https://s3.example.com", bucket: "backup", prefix: nil, region: "eu")

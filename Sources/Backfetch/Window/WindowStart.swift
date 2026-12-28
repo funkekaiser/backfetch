@@ -8,18 +8,23 @@ enum WindowStart {
     static func run() -> Never {
         #if DEBUG
             Demo.runIfAsked(arguments: CommandLine.arguments)
-        #endif
-        guard let backend = liveBackend() else {
-            fputs(
-                "The Backfetch app is not finished. A development build shows made-up data with --demo.\n",
-                stderr)
+            fputs("A development build only has windows with made-up data: --demo.\n", stderr)
             exit(EXIT_FAILURE)
-        }
-        run(backend: backend, mac: RealMac())
+        #else
+            do {
+                let backend = try Live.backend()
+                run(backend: backend, mac: RealMac(home: backend.home))
+            } catch {
+                // Without its folder it can do nothing, not even show how things are.
+                let alert = NSAlert()
+                alert.messageText = "Backfetch cannot start"
+                alert.informativeText = words(for: error)
+                NSApplication.shared.activate()
+                alert.runModal()
+                exit(EXIT_FAILURE)
+            }
+        #endif
     }
-
-    /// The backend that makes real backups. Not built yet.
-    private static func liveBackend() -> (any Backend)? { nil }
 
     static func run(backend: any Backend, mac: any Mac) -> Never {
         let app = NSApplication.shared

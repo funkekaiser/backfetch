@@ -1,15 +1,15 @@
 import AppKit
 import BackfetchCore
-import ServiceManagement
 import UserNotifications
 
 /// The Mac that the app runs on.
 @MainActor
 final class RealMac: NSObject, Mac {
-    let home = NSHomeDirectory()
+    let home: String
     var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    override init() {
+    init(home: String) {
+        self.home = home
         super.init()
         UNUserNotificationCenter.current().delegate = self
     }
@@ -80,19 +80,6 @@ final class RealMac: NSObject, Mac {
         if isSecret {
             // Clipboard managers do not keep what has this mark (nspasteboard.org).
             board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
-        }
-    }
-
-    // MARK: Login
-
-    var opensAtLogin: Bool { SMAppService.mainApp.status == .enabled }
-
-    func setOpensAtLogin(_ isOn: Bool) throws {
-        guard isOn != opensAtLogin else { return }
-        if isOn {
-            try SMAppService.mainApp.register()
-        } else {
-            try SMAppService.mainApp.unregister()
         }
     }
 

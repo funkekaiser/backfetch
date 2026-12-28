@@ -55,11 +55,10 @@
     final class DemoMac: Mac {
         let home = DemoData.home
         var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-        private(set) var opensAtLogin = true
         var allowsNotifications = true
 
         func pickFolder(message: String, button: String) -> URL? {
-            URL(filePath: "/Volumes/Backup Disk/Backfetch", directoryHint: .isDirectory)
+            URL(filePath: "/Volumes/Backup Disk", directoryHint: .isDirectory)
         }
         func pickItems(message: String, button: String) -> [URL] {
             [URL(filePath: "\(home)/Projects", directoryHint: .isDirectory)]
@@ -69,7 +68,6 @@
         func openNotificationSettings() {}
         func print(_ sheet: RecoverySheet) -> Bool { true }
         func copy(_ text: String, isSecret: Bool) {}
-        func setOpensAtLogin(_ isOn: Bool) { opensAtLogin = isOn }
         func mayNotify() async -> Bool { allowsNotifications }
         func askToNotify() async {}
         func notify(_ notice: Notice) async {}

@@ -24,7 +24,7 @@ struct MenuView: View {
         .tint(Palette.plum)
     }
 
-    private var isSetUp: Bool { model.state != .known(.notSetUp) }
+    private var isSetUp: Bool { !model.needsSetup }
 
     @ViewBuilder private var menu: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -54,6 +54,11 @@ struct MenuView: View {
         VStack(spacing: 0) {
             if model.hasMissedFiles {
                 row("Show Missed Files…", "exclamationmark.circle") { open(.missedFiles) }
+            }
+            if model.needsAttention && isSetUp || model.problem != nil {
+                row(
+                    model.hasCopied ? "Copied" : "Copy Message", "doc.on.doc",
+                    action: model.copyMessage)
             }
             if isSetUp {
                 row("Restore…", "arrow.uturn.backward") { open(.restore) }

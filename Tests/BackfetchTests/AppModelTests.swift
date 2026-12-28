@@ -112,10 +112,16 @@ struct AppModelTests {
         await backend.set(.running(nil, stopped))
         await model.refresh()
         #expect(mac.notices.count == told)
+        // Another problem is not kept back until then.
+        await backend.failToRead()
+        await model.refresh()
+        #expect(mac.notices.count == told + 1)
+        await backend.set(.running(nil, stopped))
+        await model.refresh()
         // What comes of the new backup is news.
         await backend.set(.idle(.after(old, (now, .failed(reason: "The disk is broken.")))))
         await model.refresh()
-        #expect(mac.notices.count == told + 1)
+        #expect(mac.notices.count == told + 2)
     }
 
     /// The hourly repair tries again, and until then it is not hidden.

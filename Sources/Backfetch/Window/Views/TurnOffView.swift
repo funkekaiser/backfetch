@@ -49,7 +49,7 @@ struct TurnOffView: View {
             )
             Point(
                 "trash",
-                "If you want to delete the app, turn it off first. Then quit it in its menu and move it from the Applications folder to the Trash. Keep your recovery sheet: you can restore your files with it on any Mac."
+                "If you want to delete the app, turn it off first. Then quit it in its menu and move it from the Applications folder to the Trash. Keep your recovery sheet: it says how to restore your files on any Mac."
             )
             HStack {
                 if app.switching != nil {

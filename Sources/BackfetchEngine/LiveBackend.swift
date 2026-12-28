@@ -58,15 +58,16 @@ public struct LiveBackend: Backend {
         // Before the status, which the job saves before it lets go of the lock. The other way round, the end of
         // a backup in between would go unnoticed.
         let isRunning = try BackupLock.isHeld(in: store)
+        if settings.isTurnedOff == true, !isRunning {
+            return .turnedOff(try? store.read(Status.self, from: FileName.status) ?? Status())
+        }
         let status: Status
         do {
             status = try store.read(Status.self, from: FileName.status) ?? Status()
         } catch let error as UnreadableFile {
             throw UnreadableStatus(reason: "\(error)")
         }
-        guard isRunning else {
-            return settings.isTurnedOff == true ? .turnedOff(status) : .idle(status)
-        }
+        guard isRunning else { return .idle(status) }
         // It is only for showing, and gone at the end of a backup.
         let progress = try? store.read(BackupProgress.self, from: FileName.progress)
         return .running(progress, status)
@@ -139,9 +140,10 @@ public struct LiveBackend: Backend {
         try await onOwnThread { _ in
             try Self.changingJob.withLock { _ in
                 guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+                // First, so that the app opens and does the rest if this is cut short after the next line.
+                let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
                 settings.isTurnedOff = nil
                 try store.write(settings, to: FileName.config)
-                let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
                 try startBackup()
                 try login.get()
             }

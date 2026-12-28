@@ -54,6 +54,9 @@ struct SituationTests {
         #expect(Situation.turnedOff(damaged).isDamaged)
         #expect(Situation.turnedOff(damaged).words(now: now).contains(Status.damageWarning))
         #expect(Situation.turnedOff(Status()).words(now: now).contains("no complete backup"))
+        // Not known is not the same as none.
+        let unknown = Situation.turnedOff(nil).words(now: now)
+        #expect(unknown.contains("cannot read") && !unknown.contains("no complete backup"))
     }
 
     @Test(

@@ -169,17 +169,21 @@ extension Status {
             + "The next try is \(wait > 0 ? "in " + Self.duration(wait) : "with the next backup")."
     }
 
-    /// What matters while Backfetch is turned off.
-    func turnedOffSummary(now: Date) -> String {
+    /// What matters while Backfetch is turned off. The status is nil if it cannot be read.
+    static func summary(turnedOff status: Status?, now: Date) -> String {
         var sentences = [
             "No backups are being made, because you turned Backfetch off. Your stored backups stay where they are."
         ]
-        if let lastComplete {
+        guard let status else {
+            sentences.append("Backfetch cannot read how the last backup went.")
+            return sentences.joined(separator: " ")
+        }
+        if let lastComplete = status.lastComplete {
             sentences.append("Last complete backup: \(Self.age(of: lastComplete, now: now)).")
         } else {
             sentences.append("There is no complete backup yet.")
         }
-        if damage != nil { sentences.append(Self.damageWarning) }
+        if status.damage != nil { sentences.append(Self.damageWarning) }
         return sentences.joined(separator: " ")
     }
 

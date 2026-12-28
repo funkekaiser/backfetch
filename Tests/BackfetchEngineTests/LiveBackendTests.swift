@@ -225,6 +225,11 @@ struct LiveBackendTests {
         #expect(try files().isEmpty)
         try test.save(before)
         try await backend.turnOff()
+        // Or nothing would offer to turn it on again.
+        let intact = try Data(contentsOf: test.store.folder.appending(path: FileName.status))
+        try Data("{".utf8).write(to: test.store.folder.appending(path: FileName.status))
+        #expect(try await backend.situation() == .turnedOff(nil))
+        try intact.write(to: test.store.folder.appending(path: FileName.status))
 
         try await backend.turnOn()
         #expect(try files() == both && isRequested)

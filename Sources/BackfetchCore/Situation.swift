@@ -10,16 +10,17 @@ public enum Situation: Equatable, Sendable {
     case idle(Status)
     /// The same, but the only problem is that the user has stopped the last backup. Only the app knows that.
     case stopped(Status)
-    /// The user has turned Backfetch off, so there are no backups. That is no problem.
-    case turnedOff(Status)
+    /// The user has turned Backfetch off, so there are no backups. That is no problem. Without a status if that
+    /// cannot be read, so that Backfetch can still be turned on again.
+    case turnedOff(Status?)
 
     /// Whether the last check has found damage.
     public var isDamaged: Bool {
         switch self {
         case .notSetUp: false
-        case .running(_, let status), .idle(let status), .stopped(let status),
-            .turnedOff(let status):
+        case .running(_, let status), .idle(let status), .stopped(let status):
             status.damage != nil
+        case .turnedOff(let status): status?.damage != nil
         }
     }
 
@@ -97,7 +98,7 @@ public enum Situation: Equatable, Sendable {
         case .stopped(let status):
             "You stopped the last backup. The next one starts within an hour."
                 + (status.tidyUpSummary(now: now).map { " " + $0 } ?? "")
-        case .turnedOff(let status): status.turnedOffSummary(now: now)
+        case .turnedOff(let status): Status.summary(turnedOff: status, now: now)
         }
     }
 

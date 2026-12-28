@@ -52,6 +52,9 @@ Look for the damage. This changes nothing:
 restic check
 ```
 
+If it finds errors on a server or in cloud storage, enter it once more, because a broken connection can look like
+damage. Then go by the last result:
+
 - **"no errors were found":** nothing is damaged now. Perhaps the connection was the problem. Go to step 7.
 - **A line with `restic repair snapshots --forget` and a long ID:** the entry of one backup is unreadable, and this backup
   is lost. Enter exactly this line, *with* the ID, to remove the entry. Otherwise the next steps do not work.

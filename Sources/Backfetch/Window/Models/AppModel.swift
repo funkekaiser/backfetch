@@ -147,7 +147,9 @@ final class AppModel {
             notices = NoticeSchedule()
             return
         }
-        let isQuiet = wasStopped || attemptWhenTurnedOn != nil && jobProblem == nil
+        // A state that cannot be read, or damaged settings, are news all the same.
+        let isOldNews = attemptWhenTurnedOn != nil && jobProblem == nil && state.status != nil
+        let isQuiet = wasStopped || isOldNews
         if !isQuiet, var notice = notices.notice(for: shown, jobProblem: jobProblem, now: now) {
             notice.text = mac.short(notice.text)
             await mac.notify(notice)
@@ -460,8 +462,9 @@ extension AppModel.State {
     var status: Status? {
         switch self {
         case .known(.idle(let status)), .known(.running(_, let status)),
-            .known(.stopped(let status)), .known(.turnedOff(let status)):
+            .known(.stopped(let status)):
             status
+        case .known(.turnedOff(let status)): status
         case .loading, .unreadable, .damagedSettings, .known(.notSetUp): nil
         }
     }

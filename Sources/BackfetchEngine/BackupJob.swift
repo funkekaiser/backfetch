@@ -201,7 +201,8 @@ public struct BackupJob: Sendable {
                 try save(status, with: attempt)
             }
             status.tidyUpProblem = nil
-        } catch RepositoryError.restic(.stopped, _) {
+        } catch RepositoryError.restic(.stopped, _), RepositoryError.restic(.locked, _) {
+            // Locked means that something else uses the repository, such as a restore.
             return
         } catch RepositoryError.damaged(let detail) {
             status.damage = detail

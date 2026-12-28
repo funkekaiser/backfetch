@@ -203,6 +203,28 @@ extension BackupJobTests {
         #expect(try repository.snapshots().map(\.isComplete) == [true])
     }
 
+    /// With a real restore, which is slowed down.
+    @Test func aRestoreThatIsRunningPutsOffTheTidyUp() throws {
+        let repository = try setUp()
+        try scratch.writeRandomFile("source/big", megabytes: 2)
+        _ = try job.run()
+        try makeTidyUpDue()
+        let before = try store.read(Status.self, from: FileName.status)
+        let id = try #require(try repository.snapshots().first).id
+        let restore = try scratch.startSlowRestic([
+            "restore", id, "--target", scratch.path(of: "restored"),
+        ])
+        defer {
+            restore.send(SIGKILL)
+            _ = restore.waitForExit(seconds: 10)
+        }
+        let status = try job.run()
+        #expect(!restore.waitForExit(seconds: 0))
+        #expect(status.lastAttempt?.outcome == complete)
+        #expect(status.tidyUpProblem == nil && status.damage == nil)
+        #expect(status.cleanChecks == before?.cleanChecks && status.isTidyUpDue(now: .now))
+    }
+
     /// Keeps a copy of our files as they are during the check, and goes on from there.
     @Test func aShutdownDuringTheTidyUpDoesNotLoseTheBackup() throws {
         try setUp()

@@ -13,14 +13,14 @@ struct ConfigurationTests {
     }
 
     @Test func acceptsSeparateSources() throws {
-        try configuration(sources: ["/a/b", "/a/bc"], exclusions: ["/a/b/c", "x"]).validate()
+        try configuration(sources: ["/a/b", "/a/bc"], exclusions: ["/a/b/c"]).validate()
     }
 
     @Test(
         arguments: [
             ([], []), (["relative"], []), (["/a/../b"], []),
             // Each source would be empty in a backup that restic calls a success.
-            (["/a/build/project"], ["build"]), (["/a/b"], ["/a"]), (["/a/b"], ["/*/b"]),
+            (["/a/build/project"], ["/a/build"]), (["/a/b"], ["/a"]), (["/a/b"], ["/*/b"]),
             (["/a", "/a/b"], []), (["/a", "/a"], []), (["/", "/a"], []),
         ] as [([String], [String])])
     func refusesWhatWouldBackUpLessThanExpected(sources: [String], exclusions: [String]) throws {
@@ -51,7 +51,7 @@ struct ConfigurationTests {
     }
 
     @Test func survivesBeingSaved() throws {
-        let original = try configuration(sources: ["/a"], exclusions: ["/a/*/b", "x"])
+        let original = try configuration(sources: ["/a"], exclusions: ["/a/*/b"])
         let data = try JSONEncoder().encode(original)
         #expect(try JSONDecoder().decode(Configuration.self, from: data) == original)
     }

@@ -259,7 +259,9 @@ struct BackupJobTests {
     /// Files that were iCloud-only are evicted once restic is done with them. All others are left
     /// alone, also those in a folder that the scan could not look into.
     @Test func evictsOnlyWhatIsKnownToHaveBeenICloudOnly() throws {
-        try setUp(exclusions: [try #require(Exclusion(rawValue: "skipped"))])
+        try setUp(exclusions: [
+            try #require(Exclusion(rawValue: scratch.path(of: "source/skipped")))
+        ])
         try scratch.createICloudOnlyFile("source/cloud.txt")
         try scratch.createICloudOnlyFile("source/skipped")
         try scratch.write("inside", to: "source/folder/sub/inside.txt")

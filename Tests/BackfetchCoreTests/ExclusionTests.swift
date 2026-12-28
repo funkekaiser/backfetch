@@ -24,13 +24,8 @@ struct ExclusionTests {
         ("/a/*", "/a/", false),
         ("/a/*.txt", "/a/b.txt", false),
         ("/a/*.txt", "/a/*.txt", true),
-        ("name", "/a/name", true),
-        ("name", "/name/b", true),
-        ("name", "/a/names", false),
-        ("name", "/a/my name", false),
-        ("*", "/a/b", false),
-        ("\u{fc}", "/a/\u{fc}", true),
-        ("\u{fc}", "/a/u\u{308}", false),
+        ("/a/\u{fc}", "/a/\u{fc}", true),
+        ("/a/\u{fc}", "/a/u\u{308}", false),
     ])
     func matches(rule: String, path: String, expected: Bool) throws {
         #expect(try exclusion(rule).matches(path) == expected)
@@ -38,7 +33,7 @@ struct ExclusionTests {
 
     /// Each of these could leave out far more than the person meant.
     @Test(arguments: [
-        "", "/", "a/b", "/a//b", "/a/", "/a/../b", "/a/.", ".", "..", "/a\0/b", "a\0",
+        "", "/", "a", "*", "a/b", "/a//b", "/a/", "/a/../b", "/a/.", ".", "..", "/a\0/b",
     ])
     func refusesAmbiguousText(text: String) throws {
         #expect(Exclusion(rawValue: text) == nil)
@@ -58,9 +53,7 @@ struct ExclusionTests {
     @Test(arguments: [
         ("/a b/*/$c", "/a b/*/$c"),
         ("/*.x/[a]?\\", "/\\*.x/\\[a]\\?\\\\"),
-        ("*", "\\*"),
-        ("**", "\\*\\*"),
-        ("!keep", "\\!keep"),
+        ("/**", "/\\*\\*"),
     ])
     func escapesForRestic(rule: String, pattern: String) throws {
         #expect(try exclusion(rule).resticArguments == ["--exclude", pattern])

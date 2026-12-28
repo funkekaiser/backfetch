@@ -18,7 +18,6 @@ struct ExclusionAgreementTests {
         ("a[bc]d", ["abd", "acd"]),
         ("a[", ["a"]),
         ("s*r", ["star", "sr"]),
-        ("*", ["anything"]),
         ("**", ["anything else"]),
         ("q?k", ["quk"]),
         ("back\\slash", ["backslash"]),
@@ -47,18 +46,11 @@ struct ExclusionAgreementTests {
             "outside/source/skipped", "outside/kept",
         ]
         for name in Self.names {
-            // Names apply everywhere, so they need an ending of their own.
-            rules.append(name.excluded + "~")
-            var folders = [("name/deep", "~")]
-            // In a path, a component that is just "*" is the wildcard.
-            if name.excluded != "*" {
-                rules.append(scratch.path(of: "tree/path/\(name.excluded)"))
-                rules.append(scratch.path(of: "tree/any/*/\(name.excluded)"))
-                folders += [("path", ""), ("any/one", "")]
-            }
-            for (folder, end) in folders {
-                files.append("tree/\(folder)/\(name.excluded)\(end)/skipped")
-                files += name.kept.map { "tree/\(folder)/\($0)\(end)/kept" }
+            rules.append(scratch.path(of: "tree/path/\(name.excluded)"))
+            rules.append(scratch.path(of: "tree/any/*/\(name.excluded)"))
+            for folder in ["path", "any/one"] {
+                files.append("tree/\(folder)/\(name.excluded)/skipped")
+                files += name.kept.map { "tree/\(folder)/\($0)/kept" }
             }
         }
         for file in Set(files) { try scratch.createICloudOnlyFile(file) }

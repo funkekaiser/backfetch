@@ -225,7 +225,7 @@ struct ICloudScanTests {
         try scratch.write("local", to: "source/beside/folder/g")
         try scratch.write("inside", to: "source/beside/cloud/h")
         try scratch.setICloudOnly("source/beside/cloud", true)
-        let exclusion = try #require(Exclusion(rawValue: "skipped"))
+        let exclusion = try #require(Exclusion(rawValue: scratch.path(of: "source/all/skipped")))
         let scan = try scratch.scan(["source"], exclusions: [exclusion], change: sinceNow)
         #expect(
             Set(scan.unnoticed)

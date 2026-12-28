@@ -157,6 +157,9 @@ extension Status {
         failedSizeLimit = nil
     }
 
+    /// The reason of a failed attempt that the user or a shutdown has stopped. Nobody knows which of the two it was.
+    public static let stoppedBackup = "It was stopped before it was finished."
+
     /// The ``tidyUpProblem`` if the user or a shutdown has stopped it.
     public static let stoppedTidyUp = "The last clean-up was stopped before it finished."
     /// The same if that happens again and again. Then nobody would hear of damage or a full server.
@@ -280,6 +283,8 @@ extension Status {
             return "The last backup is incomplete (\(age)). "
                 + (missed.isEmpty
                     ? "Something may be missing." : "Not backed up properly: \(names)\(others).")
+        case .failed(Self.stoppedBackup):
+            return "The last backup was stopped before it was finished (\(age))."
         case .failed(let reason):
             return "The last backup failed (\(age)): \(sentence(reason))"
         case .waitingForDisk:

@@ -125,10 +125,14 @@ struct UserPathTests {
         app.restoreWindowClosed()
 
         try program.attachDisk()
+        // As launchd does then. The last backup is only seconds old, and nobody has asked for another one.
+        try backend.launchJob.start()
+        try await waitForJob()
+        #expect(app.title == "Backed up")
         try await backUp()
         #expect(app.title == "Backed up")
         await app.restore.load()
-        #expect(app.restore.snapshots?.count == 2 && app.restore.problem == nil)
+        #expect(app.restore.snapshots?.count == 3 && app.restore.problem == nil)
 
         let folder = program.disk.appending(path: "Backfetch")
         try FileManager.default.moveItem(at: folder, to: program.disk.appending(path: "old"))

@@ -37,7 +37,8 @@ them apart.
 launchd passes on. A test fails if a second place starts a backup.
 
 The job starts every hour, at login and when a disk is connected. It backs up if there is a request or if
-`Schedule` says that it is time, and otherwise ends at once. On mains power it keeps the Mac awake
+`Schedule` says that it is time, and otherwise ends at once. It is also time if the last try was waiting for its disk
+or has failed, so connecting the disk is enough. On mains power it keeps the Mac awake
 meanwhile. After a stop it ends within 60 seconds, whatever hangs.
 
 **The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the

@@ -206,6 +206,17 @@ struct StatusTests {
         }
     }
 
+    @Test func aStoppedBackupIsNotCalledFailed() {
+        let words = "The last backup was stopped before it was finished (2 hours ago)."
+        let stopped = Status.Outcome.failed(reason: Status.stoppedBackup)
+        let all = "\(words) Last complete backup: 5 hours ago."
+        let complete = Status.Outcome.complete(vanished: [])
+        #expect(status((5, complete), (2, stopped)).summary(now: now) == all)
+        #expect(
+            status((5, complete), (2, stopped), (1, .waitingForDisk)).summary(now: now)
+                == "Connect the backup disk to go on. \(all)")
+    }
+
     @Test func aRaisedSizeLimitIsTriedWithTheNextBackup() {
         var status = status((1, .complete(vanished: [])))
         status.planTidyUp(now: now, problem: "too little space", inDays: 1, sizeLimit: 100)

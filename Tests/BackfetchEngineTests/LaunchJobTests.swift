@@ -70,6 +70,27 @@ struct LaunchJobTests {
             ])
     }
 
+    /// Otherwise a try-out would replace or stop the backups of the normal app.
+    @Test func aTryOutHasNamesOfItsOwnAndPassesItsFolderOn() throws {
+        var job = job
+        job.name = "app.backfetch.other"
+        job.environment = ["FOLDER": "/made up"]
+        try job.install()
+        try job.start()
+        try job.stop()
+        try job.setOpensAtLogin(true)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: job.folder.path).sorted()
+                == ["app.backfetch.other.job.plist", "app.backfetch.other.login.plist"])
+        let plist = try plist("app.backfetch.other.job")
+        #expect(plist["Label"] as? String == "app.backfetch.other.job")
+        #expect(plist["EnvironmentVariables"] as? [String: String] == job.environment)
+        #expect(
+            plist["AssociatedBundleIdentifiers"] as? [String] == ["app.backfetch.other.Backfetch"])
+        let calls = calls()
+        #expect(calls.count == 5 && calls.allSatisfy { $0.contains("/app.backfetch.other.job") })
+    }
+
     @Test func repairsOnlyWhatIsWrong() throws {
         #expect(try job.repair(store: store))
         #expect(try !job.repair(store: store))

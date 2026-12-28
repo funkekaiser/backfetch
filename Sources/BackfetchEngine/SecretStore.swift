@@ -32,14 +32,15 @@ public struct SecretExists: Error, Equatable, CustomStringConvertible {
 /// macOS wants to ask, for example because the keychain is locked, the call fails instead.
 public struct KeychainStore: SecretStore {
     /// Groups our entries in the keychain.
-    static let service = "app.backfetch"
+    let service: String
 
-    /// Creates the store. Does not open the keychain yet.
-    public init() {}
+    /// Creates the store. Does not open the keychain yet. A try-out has a service of its own, so that it never
+    /// touches the keys of the normal app.
+    public init(service: String = "app.backfetch") { self.service = service }
 
     /// Looks up a secret.
     public func secret(for account: String) throws -> String? {
-        var query = Self.query(for: account)
+        var query = query(for: account)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -51,7 +52,7 @@ public struct KeychainStore: SecretStore {
 
     /// Saves a new secret.
     public func add(_ secret: String, for account: String) throws {
-        var item = Self.query(for: account)
+        var item = query(for: account)
         item[kSecAttrLabel] = "Backfetch"
         item[kSecValueData] = Data(secret.utf8)
         let status = try Self.withoutPrompts { SecItemAdd(item as CFDictionary, nil) }
@@ -61,7 +62,7 @@ public struct KeychainStore: SecretStore {
 
     /// Removes a secret.
     public func remove(_ account: String) throws {
-        let query = Self.query(for: account)
+        let query = query(for: account)
         let status = try Self.withoutPrompts { SecItemDelete(query as CFDictionary) }
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainFailure(status: status)
@@ -70,7 +71,7 @@ public struct KeychainStore: SecretStore {
 
     /// Without `kSecUseDataProtectionKeychain` and `kSecAttrSynchronizable` this means the login
     /// keychain. The newer data protection keychain needs a provisioning profile.
-    static func query(for account: String) -> [CFString: Any] {
+    func query(for account: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,

@@ -61,8 +61,13 @@ awake: if this Mac has no free space, the job cannot even save that it has faile
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
 contains the texts for the questions of macOS and the entitlement for the photo library. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
-for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, and their windows
-only have the made-up data of `--demo`, so none can touch the real settings.
+for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, except for the
+made-up data of `--demo`, so none can touch the real settings. They also refuse a folder whose `home` is a link, or is
+or contains the real home folder.
+
+`scripts/try-out.sh` runs a debug build in such a folder with the real Keychain and launchd, to
+[try everything by hand](try-out.md). Its job and its key have names of their own. The file for launchd stays in the
+folder, so launchd forgets the job at logout.
 
 One function in Core, `shown`, turns full paths into "iCloud Drive/…" or "~/…", in the windows, notifications and
 Terminal. It is applied last, to the finished text. Saved paths and those given to restic stay as they are.

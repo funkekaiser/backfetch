@@ -18,6 +18,7 @@ make app      # builds build/Backfetch.app
 make help     # all targets
 
 swift run Backfetch --demo    # the app with made-up data; it touches none of your files
+scripts/try-out.sh start      # the app with made-up files and real backups, see docs/try-out.md
 make screenshots              # every window as a picture, in build/screenshots
 ```
 

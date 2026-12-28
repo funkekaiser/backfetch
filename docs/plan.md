@@ -218,9 +218,9 @@ The libraries take any list of folders and exclusions. The app offers two choice
 - macOS can refuse a folder deep inside an allowed one. So the scan before each backup, which visits every
   folder anyway, names each one that it cannot read.
 
-**Open:** which of these folders can be read without Full Disk Access, above all `~/Music/Music`, the photo
-library and the iCloud folders of other apps? If some cannot, either setup asks for Full Disk Access, or it
-says that they are not included. A default that is incomplete every time is ruled out.
+**"My files" needs no Full Disk Access:** in [a test](restic-findings.md#macos-permissions-and-keychain), every
+folder except the Trash could be opened, also the photo library and the iCloud folders of other apps. Reading
+the files in them is still to be tested.
 
 ### Terminal commands and help (planned)
 
@@ -327,19 +327,18 @@ whether less than 2% is enough.
 
 Conclusions from [the tests](restic-findings.md#macos-permissions-and-keychain):
 
+- One program is enough: started by launchd, it reads the Keychain item that the app has saved, has the same
+  folder permissions and shows no Dock icon. A stop or kill also ends the program that it has started.
 - Setup asks for every folder, and the job first checks each one with a time limit, because macOS can ask
-  again later and waits without end.
+  again later and waits without end. The question stays on the screen when the job has given up.
+- The photo library needs an entitlement and a text for the question.
 - The released app needs a paid developer account, or every update would lock it out of the Keychain. Without
   one, the key has to be typed in again after each build.
 - During development, a plist in `~/Library/LaunchAgents` starts the job, not `SMAppService`.
 
-**Open:** when launchd starts the program, can it read its Keychain item, does a stop or kill end restic too,
-and is there no Dock icon? If it cannot read the key, the job becomes a program of its own in the app, the
-only one that opens the Keychain. The rest of the design stays.
-
 ### Order of work
 
-1. A small app to answer the open questions about permissions and the Keychain.
+1. A test app for permissions and the Keychain: done.
 2. Libraries: progress, the folder check, backups go on if the status is unreadable, a locked repository
    stays due, and a restore first removes stale locks.
 3. The app bundle, the background job, and `backup`, `stop` and `status` in Terminal.

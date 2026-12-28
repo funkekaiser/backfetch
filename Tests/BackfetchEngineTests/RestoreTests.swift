@@ -120,6 +120,38 @@ struct RestoreTests {
         try repository.check(part: "1/1")
     }
 
+    /// The power can fail during a check, which locks the repository for all others.
+    @Test func restoresAlthoughAnInterruptedCheckHasLeftItsLock() throws {
+        try Data((0..<2_000_000).map { _ in UInt8.random(in: 0...255) })
+            .write(to: URL(filePath: source + "/big"))
+        let id = try backUp()
+        let check = try scratch.startSlowRestic(["check", "--read-data"])
+        check.send(SIGKILL)
+        #expect(check.waitForExit(seconds: 10))
+        let locks = scratch.url.appending(path: "repo/locks").path
+        try #require(try FileManager.default.contentsOfDirectory(atPath: locks).count == 1)
+        #expect(try repository.restore([source], from: id, into: target) == .complete)
+    }
+
+    /// Only locks of programs that have ended are removed.
+    @Test func doesNotRestoreDuringACheck() throws {
+        try Data((0..<2_000_000).map { _ in UInt8.random(in: 0...255) })
+            .write(to: URL(filePath: source + "/big"))
+        let id = try backUp()
+        let check = try scratch.startSlowRestic(["check", "--read-data"])
+        defer {
+            check.send(SIGKILL)
+            _ = check.waitForExit(seconds: 10)
+        }
+        #expect {
+            try repository.restore([source], from: id, into: target)
+        } throws: {
+            guard case .restic(.locked, _) = $0 as? RepositoryError else { return false }
+            return true
+        }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
     // MARK: - Never overwriting
 
     @Test func refusesAFolderThatExists() throws {

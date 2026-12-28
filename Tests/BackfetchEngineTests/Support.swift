@@ -106,6 +106,23 @@ final class Scratch: Sendable {
         return files
     }
 
+    /// Starts a restic command that takes many minutes, and returns once it has locked the repository. The
+    /// repository has to contain some data. End it with a signal.
+    func startSlowRestic(_ arguments: [String]) throws -> ChildProcess {
+        let restic = restic()
+        let process = try ChildProcess(
+            executable: restic.executable.path,
+            arguments: ["--repo", restic.repository, "--no-cache", "--limit-download", "1"]
+                + arguments,
+            environment: ["RESTIC_PASSWORD": restic.password, "HOME": url.path],
+            workingDirectory: nil)
+        let locks = url.appending(path: "repo/locks").path
+        while try FileManager.default.contentsOfDirectory(atPath: locks).isEmpty {
+            try #require(!process.waitForExit(seconds: 0.05), "restic ended too early")
+        }
+        return process
+    }
+
     /// For a script: what `restic check` writes when it finds damage.
     static let reportDamage = #"""
         printf '%s\n' '{"message_type":"error","message":"pack bfdec03a: does not exist\n"}'

@@ -3,7 +3,8 @@
 Tested 2026-12-27 with restic 0.20.0 on macOS 27.3.1, using scratch data and localhost servers.
 Each finding was tested, then repeated separately. What was not tested is marked "Untested".
 The exceptions, tested once on 2026-12-28: `rewrite`, the time that `ls` takes, damaged snapshots
-without a cache, what `check` reads, `repair`, and everything under "Space".
+without a cache, what `check` reads, `repair`, everything under "Space", and the background job in
+the same program as the app.
 
 ## Results that look better than they are
 
@@ -138,8 +139,9 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 
 ## macOS permissions and Keychain
 
-Tested on macOS 27.3.1 with small apps signed with a self-signed certificate. The background job was a
-separate program in the app, here called helper. Untested: the same with one single program.
+Tested on macOS 27.3.1 with small apps signed with a self-signed certificate.
+
+**With a background job that is a separate program** in the app, here called helper:
 
 - **Full Disk Access** for the app also covers the helper and restic. All three keep it after an update.
 - **The normal folder permissions** cover both too, for Desktop, Documents, Downloads and iCloud Drive: one
@@ -153,3 +155,17 @@ separate program in the app, here called helper. Untested: the same with one sin
 - **Keychain items** cannot be shared without prompts. App, helper and command line could each read only
   their own, and after an update not even that. Untested: `SMAppService` and Keychain with a paid developer
   account. Both have to be tested again with one before the first release.
+
+**With one program,** started normally as the app and by launchd as the job:
+
+- **Keychain:** the job reads the item that the app has saved, without a question. After an update, neither can
+  read it (error -25293). Removing it and adding it again works for both.
+- **Folders:** without Full Disk Access, app and job could open every folder of "My files", about 180,000,
+  including iCloud Drive, the iCloud folders of other apps, Music and the photo library. Only `~/.Trash` was
+  refused. The questions came once, in the app's name, and none came from the job. The permissions survive
+  an update. The photo library needs the hardened runtime entitlement for Photos and a text for the
+  question. Untested: reading files in these folders.
+- **An unanswered question:** the job can give up after a time limit and end. The question stays on the screen.
+- **Stop and kill through `launchctl`** also ended a child process of the job, which stood in for restic, and
+  the lock was free at once. `F_GETLK` shows whether the job holds the lock, without taking it.
+- The job shows no Dock icon and does not keep the app from opening.

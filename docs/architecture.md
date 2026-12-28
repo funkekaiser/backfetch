@@ -59,7 +59,8 @@ awake: if this Mac has no free space, the job cannot even save that it has faile
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
-contains the texts for the questions of macOS and the entitlement for the photo library. Tests run the real program in a temporary folder,
+contains the texts for the questions of macOS, the entitlement for the photo library and the licences of all libraries
+in restic. `make app` fails if those do not belong to the restic that goes into the app. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
 for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, and their windows
 only have the made-up data of `--demo`, so none can touch the real settings.
@@ -215,6 +216,9 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | restic is started with `posix_spawn` | `Foundation.Process` changes the Unicode form of names such as "ü" in arguments, so exclusions would not match |
 | restic gets a fixed `PATH` with only the folders of macOS | a program named `ssh` in another folder could otherwise run with our access to files |
 | Development tools: Xcode's `swift format`, and `shellcheck` | one formatter that is also the linter, nothing to keep in sync |
+| The version is only in the Git tag. `Info.plist` has 0.0.0, which the app shows as "development version" | two places would contradict each other sooner or later |
+| Releases are a zip file for Apple and Intel processors in one | macOS 15 runs on both, and restic exists for both. A disk image would have to be signed and notarised as well |
+| The list of libraries in restic is read from its binary | it cannot be out of date, and it has checksums for the downloads of the licences |
 | Warnings are errors, Swift 6 language mode | the compiler finds data races |
 
 Add a row when a choice would otherwise puzzle the next reader, and for every library.

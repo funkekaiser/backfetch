@@ -53,7 +53,8 @@ runs with access to all of the user's files, though, so it has to pass this test
   no processes; engine tests run the real restic. Test parsers on real, captured output with
   neutral paths, in `Tests/*/Fixtures/`.
 - If you change how backups are labelled or removed, also run `make stress` for a while. It prints the
-  seed and the history of what it finds; `make stress FIRST=<seed> SEEDS=1` repeats it.
+  seed and the history of what it finds; `make stress FIRST=<seed> SEEDS=1` repeats it. GitHub runs it
+  every week with new seeds, which are in its log.
 - Fix a bug by first writing the test that shows it.
 - Tests with real iCloud files use only `~/Documents/Backfetch Test/` and clean up after themselves.
 
@@ -71,4 +72,6 @@ or secrets; `make lint` checks for the obvious ones.
    0.20.0.
 3. Put the version and the four SHA-256 values into `scripts/fetch-restic.sh`: two from
    `SHA256SUMS`, and two computed from the unpacked files.
-4. Run `make restic`, `make gate` and `make spike`. Capture new fixtures if the output changed.
+4. Run `make licences`, which collects the licences of the libraries in the new restic, and look at the changes
+   in `packaging/restic-libraries.txt`. Compare `packaging/restic-LICENSE.txt` with the one of restic.
+5. Run `make restic`, `make gate` and `make spike`. Capture new fixtures if the output changed.

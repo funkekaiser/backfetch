@@ -20,7 +20,8 @@ struct LiveBackendTests {
             cacheDirectory: test.job.cacheDirectory,
             launchJob: LaunchJob(
                 program: URL(filePath: "/Applications/Backfetch.app/Contents/MacOS/Backfetch"),
-                folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl))
+                folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
+            home: test.source)
     }
 
     private var isRequested: Bool {
@@ -51,11 +52,76 @@ struct LiveBackendTests {
         #expect(try await backend.situation() == .running(nil, status))
     }
 
-    @Test(arguments: [FileName.config, FileName.status])
-    func aDamagedFileIsAnErrorAndNotAnEmptyOne(name: String) async throws {
+    @Test func aDamagedFileIsAnErrorAndNotAnEmptyOne() async throws {
         try test.setUp()
-        try Data("damaged".utf8).write(to: test.store.folder.appending(path: name))
+        try Data("damaged".utf8).write(to: test.store.folder.appending(path: FileName.status))
         await #expect(throws: UnreadableFile.self) { try await backend.situation() }
+        try Data("damaged".utf8).write(to: test.store.folder.appending(path: FileName.config))
+        await #expect(throws: DamagedSettings()) { try await backend.situation() }
+        await #expect(throws: DamagedSettings()) { try await backend.backUpNow() }
+    }
+
+    /// Migration Assistant copies them. The Mac has no backup of its own then.
+    @Test func settingsFromAnotherMacCountAsNotSetUp() async throws {
+        try test.setUp()
+        var copied = try test.configuration()
+        copied.host = "another Mac"
+        try test.save(copied)
+        #expect(try await backend.situation() == .notSetUp)
+        #expect(try await backend.settings() == nil)
+        await #expect(throws: NotSetUp.self) { try await backend.backUpNow() }
+        await #expect(throws: NotSetUp.self) { try await backend.change(Selection()) }
+        await #expect(throws: NotSetUp.self) { try await backend.snapshots() }
+        try await backend.repairBackgroundJob()
+        #expect(!FileManager.default.fileExists(atPath: backend.launchJob.folder.path))
+    }
+
+    // MARK: - Setup
+
+    /// The settings are saved by then, so setup cannot be done again.
+    @Test func ifTheJobCannotBeInstalledTheNextStartOfTheAppRepairsIt() async throws {
+        let fixture = try SetupFixture()
+        let scratch = fixture.scratch
+        let isBroken = scratch.path(of: "broken")
+        // Knows the job once it was installed.
+        let launchctl = try scratch.fakeRestic(
+            """
+            cd '\(scratch.url.path)'; echo $1 >>calls
+            case $1 in
+              print) [ -f loaded ] || exit 113 ;;
+              bootstrap) [ ! -f broken ] || exit 5; touch loaded ;;
+            esac
+            """
+        ).executable
+        try scratch.write("", to: "broken")
+        func openApp() -> LiveBackend {
+            LiveBackend(
+                store: fixture.store, secrets: fixture.secrets, restic: scratch.restic().executable,
+                cacheDirectory: scratch.url.appending(path: "cache"),
+                launchJob: LaunchJob(
+                    program: URL(filePath: "/Applications/Backfetch.app/Contents/MacOS/Backfetch"),
+                    folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
+                home: scratch.path(of: "home"))
+        }
+        let backend = openApp()
+        try await backend.prepare(.folder(fixture.disk))
+        #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "calls")))
+        await #expect(
+            throws: HourlyBackupsOff(reason: LaunchProblem.notTurnedOn(5).description)
+        ) {
+            try await backend.finishSetup(keyGroups: fixture.groups(), selection: Selection())
+        }
+        #expect(try await backend.situation() == .idle(Status()))
+
+        await #expect(throws: LaunchProblem.notTurnedOn(5)) {
+            try await openApp().repairBackgroundJob()
+        }
+        try FileManager.default.removeItem(atPath: isBroken)
+        try await openApp().repairBackgroundJob()
+        #expect(try scratch.calls(of: "bootstrap") == 3)
+        // Nothing left to repair.
+        try await openApp().repairBackgroundJob()
+        #expect(try scratch.calls(of: "bootstrap") == 3)
     }
 
     /// A backup that starts while somebody asks must get the lock.

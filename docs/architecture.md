@@ -48,7 +48,7 @@ backup is running is decided by the lock alone, which readers ask about but neve
 
 | Part | Task |
 |---|---|
-| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it, so far without setup. Planned: `Demo` has made-up data and exists only in development builds |
+| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. Planned: `Demo` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
 | `LaunchJob` | installs, starts, stops, repairs and removes the job, and lets the app open at login. The only place that calls `launchctl`. While a backup runs, it repairs nothing |
 
@@ -58,7 +58,8 @@ seconds while a backup runs or the menu is open, otherwise every 10.
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
-for that, and `make app` fails if it finds it.
+for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, so none can
+touch the real settings.
 
 ## One backup
 
@@ -67,7 +68,8 @@ This is built.
 1. Take the lock, so that two backups never run at the same time. Refuse settings from another Mac or
    account. A status that cannot be read is renamed and kept, and the backup goes on with an empty one,
    which takes over known damage if that part can be read. Settings that cannot be read are an error.
-2. Find the destination and open the repository. A disconnected disk ends here as "waiting".
+2. Turn the choice of the user into sources and exclusions, with the names that are in `~/Library` now. If it
+   cannot be listed, the backup has failed. Find the destination and open the repository. A disconnected disk ends here as "waiting".
    Open each source on a thread of its own. If one does not answer within 60 seconds, for example because
    macOS is asking the user about it, the backup has failed and names it. A refusal is an answer: the backup
    goes on, is incomplete and names the folder. Remove stale locks and choose the newest readable
@@ -108,9 +110,15 @@ The engine part is built (`Setup`), the windows for it are not. The steps are th
 3. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
 4. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, remove an old status
    and save the settings. Nothing else saves the first settings, and without them no backup runs.
+5. **Turn on the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
+   finished, and `Backend.repairBackgroundJob` tries again when the app opens.
 
 If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
 its own and is used again. Any other stays untouched and is refused.
+
+**Setup can be done again** in two cases. Settings from another Mac or account count as none. Damaged settings are
+shown as a problem until the new setup is finished, and are then kept under another name. In both cases the
+existing backup stays as it is, and the new one needs a folder of its own.
 
 **Typing the keys in again** replaces the saved ones only after the new ones have opened the repository of the
 settings. Entries that macOS no longer lets us read are removed and added again.

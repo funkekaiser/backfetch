@@ -44,6 +44,47 @@ struct RealProgramTests {
         #expect(absent.code != 0 && absent.output.contains("Not in this snapshot"))
     }
 
+    /// From nothing to restored files, with the settings that setup saves.
+    @Test func setUpBackUpAndRestore() async throws {
+        let program = try RealProgram(isSetUp: false)
+        let home = program.folder.appending(path: "home")
+        let files = [
+            "Documents/Köln [1].txt", ".ssh/config",
+            "Library/Mobile Documents/com~apple~CloudDocs/a.txt",
+            "Library/Mobile Documents/iCloud~md~obsidian/b.txt", "Library/Mail/left out",
+        ]
+        for file in files { try program.write("content of \(file)", to: "../home/\(file)") }
+        try FileManager.default.createDirectory(
+            at: program.folder.appending(path: "disk"), withIntermediateDirectories: false)
+        #expect(try program.run("cli", "status").output.contains("not set up"))
+
+        // As the windows do it.
+        let backend = try program.backend()
+        try await backend.prepare(.folder(program.folder.appending(path: "disk")))
+        let access = try await backend.askForFolders(.myFiles)
+        #expect(!access.isEmpty && access.allSatisfy { $0.answer == .allowed })
+        let groups = try await backend.recoverySheet().key.text.split(separator: "-")
+        #expect(try program.run("cli", "status").output.contains("not set up"))
+        let typed = RecoveryKey.randomGroups().map { ($0, String(groups[$0 - 1])) }
+        try await backend.finishSetup(
+            keyGroups: Dictionary(uniqueKeysWithValues: typed), selection: Selection())
+
+        // Nobody asked for the first backup.
+        try program.waitForJob()
+        #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try await backend.situation() == .idle(#require(try program.status())))
+        #expect(try program.run("cli", "status").output.contains("was complete"))
+        #expect(try await backend.snapshots().map(\.isComplete) == [true])
+
+        #expect(try program.run("cli", "restore", home.path, "--into", "restored").code == 0)
+        // Everything else has to be the same.
+        try FileManager.default.removeItem(at: home.appending(path: "Library/Mail"))
+        #expect(
+            FileManager.default.contentsEqual(
+                atPath: home.path,
+                andPath: program.folder.appending(path: "restored" + home.path).path))
+    }
+
     @Test func theJobOnlyBacksUpIfItIsTime() throws {
         #expect(try program.run("run").code == 0)
         #expect(try program.run("run").code == 0)
@@ -170,6 +211,16 @@ struct RealProgramTests {
         let outputs = try jobs.map { try String(contentsOf: $0.output, encoding: .utf8) }
         #expect(outputs.contains(""))
         #expect(outputs.allSatisfy { ["", "Another backup is already running.\n"].contains($0) })
+    }
+
+    @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {
+        for arguments in [["run"], ["cli", "status"]] {
+            let (process, output) = try program.start(arguments, hasTestFolder: false)
+            process.waitUntilExit()
+            #expect(process.terminationStatus != 0)
+            #expect(
+                try String(contentsOf: output, encoding: .utf8).contains("development build"))
+        }
     }
 
     /// Any other way would do without the time limit after a stop, and would need permissions of its own.

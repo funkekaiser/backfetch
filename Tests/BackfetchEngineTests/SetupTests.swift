@@ -322,6 +322,43 @@ struct SetupTests {
         #expect(settings.repositoryID != copied.repositoryID)
     }
 
+    @Test func afterDamagedSettingsSetupCanBeDoneAgain() async throws {
+        try await finish()
+        var restic = scratch.restic(password: try fixture.savedKey.text)
+        restic.repository = fixture.disk.path
+        try scratch.write("x", to: "source/file")
+        #expect(
+            try restic.run(["backup", scratch.path(of: "source")], onLine: { _ in }).code == 0)
+        let key = try fixture.savedKey
+        let before = try fixture.diskContents()
+        let damaged = Data("damaged".utf8)
+        try damaged.write(to: fixture.store.folder.appending(path: FileName.config))
+
+        #expect(throws: DamagedSettings()) { try self.fixture.setup().finishedSettings() }
+        await #expect(throws: RepositoryError.alreadyExists) {
+            try await self.fixture.setup().prepare(.folder(self.fixture.disk))
+        }
+        let other = scratch.url.appending(path: "other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        // Broken off once.
+        try await fixture.setup().prepare(.folder(other))
+        #expect(throws: DamagedSettings()) { try self.fixture.setup().finishedSettings() }
+        let setup = fixture.setup()
+        try await setup.prepare(.folder(other))
+        #expect(try await setup.recoverySheet().key == key)
+        try await setup.finishSetup(keyGroups: fixture.groups(), selection: Selection())
+
+        #expect(try setup.finishedSettings() != nil)
+        #expect(try fixture.canOpen())
+        // The old backup, its key and the damaged file are still there.
+        #expect(try fixture.savedKey == key)
+        #expect(try fixture.diskContents() == before)
+        let folder = fixture.store.folder
+        let aside = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            .filter { $0.hasPrefix("\(FileName.config).unreadable-") }
+        #expect(try aside.map { try Data(contentsOf: folder.appending(path: $0)) } == [damaged])
+    }
+
     @Test func refusesAReadOnlyDisk() async throws {
         let disk = try TestDisk(in: scratch.url)
         let mountPoint = scratch.url.appending(path: "mounted")

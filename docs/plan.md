@@ -11,7 +11,7 @@ background cannot read those by default and leave them out: about 16,000 files (
 |---|---|
 | 1. Prove that restic can back up iCloud-only files | done, results in [icloud-findings.md](icloud-findings.md); a failing download is untested |
 | 2. The layer around restic | the libraries exist |
-| 3. Menu bar app, also usable from Terminal | the background job and the first Terminal commands exist; setup and windows do not |
+| 3. Menu bar app, also usable from Terminal | the background job, the Terminal commands and the engine part of setup exist; the windows do not |
 
 ## Phase 2: the layer around restic
 
@@ -204,7 +204,7 @@ restic repair snapshots --forget
 
 ### What is backed up
 
-The rule is built (`Selection`), but the background job does not apply it yet. There are two choices:
+The rule is built (`Selection`). There are two choices:
 
 - *My files (default):* the home folder with hidden files, without `~/Library`, but with all of
   `~/Library/Mobile Documents`. That holds iCloud Drive and, next to it, the iCloud folders of apps.
@@ -250,7 +250,7 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
 
 ### When a backup runs
 
-Built, except that the app installs the job.
+Built. The end of setup turns it on, and the app is to repair it each time it opens.
 
 - **macOS (launchd) starts every backup:** hourly, at login, when a disk is connected, and for "Back up
   now". None depends on the app being open. The app itself opens at login.

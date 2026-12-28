@@ -12,6 +12,8 @@ public struct BackupJob: Sendable {
     public var restic: URL
     /// restic's cache.
     public var cacheDirectory: URL
+    /// The full path of the home folder, for the ``Selection`` in the settings.
+    public var home: String
 
     var iCloud = FileSystem.real
     var eviction = Eviction()
@@ -28,11 +30,14 @@ public struct BackupJob: Sendable {
     var now: @Sendable () -> Date = { .now }
 
     /// Creates a job. Nothing is started yet.
-    public init(store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL) {
+    public init(
+        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String
+    ) {
         self.store = store
         self.secrets = secrets
         self.restic = restic
         self.cacheDirectory = cacheDirectory
+        self.home = home
     }
 
     /// Makes a backup, now and then tidies up, and saves the status. Blocks the calling thread.
@@ -142,6 +147,7 @@ public struct BackupJob: Sendable {
         // Before anything else: restic would remove the lock of a backup that runs on another Mac with the
         // same name, or in another account, and `prune` would then delete what it has just saved.
         guard try configuration.host == ThisMac.id() else { throw SettingsFromElsewhere() }
+        let configuration = try applyingSelection(of: configuration, stop: stop)
         try configuration.validate()
         var connection = Connection(
             store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
@@ -185,6 +191,26 @@ public struct BackupJob: Sendable {
             try repository.confirm(snapshotID: id)
         }
         return backup
+    }
+
+    /// The sources and exclusions for this backup. They change with what is in `~/Library`.
+    private func applyingSelection(
+        of configuration: Configuration, stop: StopRequest
+    ) throws -> Configuration {
+        // Settings with fixed sources.
+        if configuration.selection == nil { return configuration }
+        let library = "\(home)/Library"
+        // First, because nothing can end the listing below if the folder does not answer.
+        try FolderCheck.run([library], system: iCloud, limit: folderLimit, shouldStop: stop.now)
+        let names: [String]
+        do {
+            names = try DownloadPolicy.withoutDownloads {
+                try FileManager.default.contentsOfDirectory(atPath: library)
+            }
+        } catch {
+            throw UnreadableLibrary(path: library, reason: error.localizedDescription)
+        }
+        return try configuration.applyingSelection(home: home, library: names)
     }
 
     /// Labels the snapshot and tidies up if that is due, also if the backup disk was too full for a snapshot.
@@ -390,6 +416,18 @@ public struct ReadOnlyDestination: Error, CustomStringConvertible {
     public var description: String {
         "Nothing can be saved to the backup disk, because macOS can only read it. It may be "
             + "write-protected or damaged."
+    }
+}
+
+/// Without the names in `~/Library`, we do not know what to leave out.
+struct UnreadableLibrary: Error, CustomStringConvertible {
+    var path: String
+    var reason: String
+
+    /// For the user.
+    var description: String {
+        "Nothing was backed up, because Backfetch cannot look into “\(path)”: \(reason) Allow it in "
+            + "System Settings under Privacy & Security, or restart the Mac."
     }
 }
 

@@ -2,6 +2,7 @@ import BackfetchCore
 import Foundation
 import Testing
 
+@testable import Backfetch
 @testable import BackfetchEngine
 
 /// The real program in a temporary folder, with a stand-in for launchd, a password that everybody knows, and the
@@ -20,8 +21,8 @@ final class RealProgram: Sendable {
     private static let program = Bundle(for: RealProgram.self).bundleURL
         .deletingLastPathComponent().appending(path: "Backfetch")
 
-    /// Does what setup does.
-    init() throws {
+    /// - Parameter isSetUp: whether to do in short what setup does. It then backs up `source`.
+    init(isSetUp: Bool = true) throws {
         let files = FileManager.default
         folder = files.temporaryDirectory.appending(path: "backfetch-test-\(UUID().uuidString)")
         source = folder.appending(path: "source")
@@ -43,7 +44,9 @@ final class RealProgram: Sendable {
             at: folder.appending(path: "Backfetch.app/Contents/MacOS/Backfetch"),
             withDestinationURL: Self.program)
         try writeScript(Self.launchd, to: "launchctl")
+        if !isSetUp { return }
         try write("one", to: "one.txt")
+        try backend().secrets.add("test-password", for: SecretName.recoveryKey)
         try store.write(
             Configuration(
                 destination: .folder(
@@ -57,9 +60,14 @@ final class RealProgram: Sendable {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    /// What the app works with, put together as in the program itself.
+    func backend() throws -> LiveBackend { try TestSurroundings(folder: folder).backend() }
+
     /// Does what we need of launchd: one job at most, in a process group of its own.
     private static let launchd = #"""
         cd "$(dirname "$0")" || exit 1
+        # The test itself calls this too, and has the real ones.
+        export HOME="$PWD" BACKFETCH_TEST_FOLDER="$PWD"
         is_running() { [ -f pid ] && kill -0 "$(cat pid)" 2>/dev/null; }
         start() {
           is_running && return
@@ -119,15 +127,15 @@ final class RealProgram: Sendable {
 
     /// Starts the program and does not wait for it. The output is stdout and stderr together.
     func start(
-        _ arguments: [String], environment: [String: String] = [:]
+        _ arguments: [String], environment: [String: String] = [:], hasTestFolder: Bool = true
     ) throws -> (process: Process, output: URL) {
         let output = folder.appending(path: "output-\(UUID().uuidString)")
         try Data().write(to: output)
         let process = Process()
         process.executableURL = Self.program
         process.arguments = arguments
-        process.environment = ["HOME": folder.path, "BACKFETCH_TEST_FOLDER": folder.path]
-            .merging(environment) { _, new in new }
+        process.environment = ["HOME": folder.path].merging(environment) { _, new in new }
+        if hasTestFolder { process.environment?["BACKFETCH_TEST_FOLDER"] = folder.path }
         process.currentDirectoryURL = folder
         process.standardInput = FileHandle.nullDevice
         let handle = try FileHandle(forWritingTo: output)

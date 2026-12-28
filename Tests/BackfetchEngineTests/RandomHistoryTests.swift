@@ -168,7 +168,7 @@ private final class RandomHistory {
                 note $code
                 """
             ).executable,
-            cacheDirectory: scratch.url.appending(path: "cache"))
+            cacheDirectory: scratch.url.appending(path: "cache"), home: scratch.path(of: "home"))
         job.iCloud = .standIn
         job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
         job.eviction.evict = { _ in }

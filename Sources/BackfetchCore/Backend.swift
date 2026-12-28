@@ -9,7 +9,8 @@ public protocol Backend: Sendable {
 
     /// How things are right now. Only reads small files of ours, so it can be asked every few seconds.
     ///
-    /// Throws if the settings or the status cannot be read. Show that like a problem, never as "not set up".
+    /// Throws ``DamagedSettings``, or another error if the status cannot be read. Show that like a problem,
+    /// never as "not set up".
     func situation() async throws -> Situation
 
     /// Asks launchd for a backup and returns without waiting for it. If one is running already, nothing happens.
@@ -19,9 +20,13 @@ public protocol Backend: Sendable {
     /// happens. Backups that are stored already stay.
     func stop() async throws
 
+    /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved.
+    /// The app calls this each time it opens. Does nothing before setup is finished.
+    func repairBackgroundJob() async throws
+
     // MARK: Setup
     // In this order. It can be broken off after every step and begun again. No backup starts before
-    // `finishSetup`.
+    // `finishSetup`. After `DamagedSettings`, setup can be done again.
 
     /// Makes the SSH key of Backfetch if there is none, and asks the server for its own key.
     ///
@@ -53,6 +58,8 @@ public protocol Backend: Sendable {
     /// Checks three groups of the recovery key, saves the settings, turns on the hourly backups and starts the
     /// first one.
     ///
+    /// Throws ``HourlyBackupsOff`` if only the last part failed. Setup is finished then and must not be done again.
+    ///
     /// - Parameters:
     ///   - keyGroups: what the user has typed from the printed sheet, by the numbers that
     ///     ``RecoveryKey/randomGroups()`` gave. If one is wrong, this throws ``RecoveryKey/WrongGroups``, and
@@ -69,7 +76,8 @@ public protocol Backend: Sendable {
 
     // MARK: Settings
 
-    /// The settings, or nil if Backfetch is not set up.
+    /// The settings, or nil if Backfetch is not set up on this Mac and in this account. Throws
+    /// ``DamagedSettings``.
     func settings() async throws -> Configuration?
 
     /// Changes what is backed up, from the next backup on. What is left out now stays in older backups.
@@ -174,6 +182,34 @@ public struct FolderAccess: Equatable, Sendable {
     public init(path: String, answer: Answer) {
         self.path = path
         self.answer = answer
+    }
+}
+
+/// The settings cannot be read, so there are no backups until setup is done again.
+public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
+    /// Creates the error.
+    public init() {}
+
+    /// For the user.
+    public var description: String {
+        "The settings of Backfetch are damaged, so nothing is being backed up. Set up Backfetch again and choose "
+            + "a new folder for the backups. Those you have already are not changed, and your recovery "
+            + "sheet still opens them."
+    }
+}
+
+/// Setup is finished, but macOS does not start the backups.
+public struct HourlyBackupsOff: Error, Equatable, CustomStringConvertible {
+    /// Why, for the user.
+    public var reason: String
+
+    /// Creates the error.
+    public init(reason: String) { self.reason = reason }
+
+    /// For the user.
+    public var description: String {
+        "Backfetch is set up, but nothing is being backed up yet. \(reason) Backfetch tries again each time it "
+            + "is opened."
     }
 }
 

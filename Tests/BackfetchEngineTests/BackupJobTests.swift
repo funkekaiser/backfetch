@@ -23,7 +23,7 @@ struct BackupJobTests {
     var job: BackupJob {
         BackupJob(
             store: store, secrets: secrets, restic: scratch.restic().executable,
-            cacheDirectory: scratch.url.appending(path: "cache"))
+            cacheDirectory: scratch.url.appending(path: "cache"), home: source)
     }
 
     /// Does what setup will do, and returns the repository.

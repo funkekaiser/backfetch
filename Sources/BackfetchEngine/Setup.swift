@@ -33,12 +33,13 @@ public final class Setup: Sendable {
     ///   - secrets: where the keys are saved.
     ///   - restic: the restic program.
     ///   - cacheDirectory: restic's cache.
+    ///   - home: the full path of the home folder.
     public convenience init(
-        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL
+        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String
     ) {
         self.init(
             store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
-            home: NSHomeDirectory(), confirmOwner: OwnerCheck.ask)
+            home: home, confirmOwner: OwnerCheck.ask)
     }
 
     /// For tests.
@@ -81,7 +82,7 @@ public final class Setup: Sendable {
     /// See ``Backend/recoverySheet()``.
     public func recoverySheet() async throws -> RecoverySheet {
         let destination: Destination
-        if let settings = try finishedSettings() {
+        if let settings = try usableSettings() {
             try await confirmOwner()
             destination = settings.destination
         } else if let prepared = prepared.withLock({ $0 }) {
@@ -123,7 +124,13 @@ public final class Setup: Sendable {
             try settings.applyingSelection(home: self.home, library: []).validate()
 
             try BackupLock.run(in: self.store, now: .now) { _ in
-                guard try self.finishedSettings() == nil else { throw SetupProblem.alreadySetUp }
+                do {
+                    guard try self.finishedSettings() == nil else {
+                        throw SetupProblem.alreadySetUp
+                    }
+                } catch is DamagedSettings {
+                    try self.store.putAside(FileName.config, now: .now)
+                }
                 // One from another Mac or an earlier setup would say that there are backups. Removed first, so
                 // that the new settings never go with it.
                 try self.store.remove(FileName.status)
@@ -155,7 +162,7 @@ public final class Setup: Sendable {
     private func prepare(
         _ new: NewDestination, shouldStop: @escaping @Sendable () -> String?
     ) throws {
-        guard try finishedSettings() == nil else { throw SetupProblem.alreadySetUp }
+        guard try usableSettings() == nil else { throw SetupProblem.alreadySetUp }
         // If this fails, the setup must not go on with an earlier destination.
         prepared.withLock { $0 = nil }
 
@@ -255,8 +262,14 @@ public final class Setup: Sendable {
             throw RepositoryError.alreadyExists
         }
         // Settings and key can have come along from another Mac, which still uses its repository.
-        let copied = try store.read(Configuration.self, from: FileName.config)
-        guard copied?.repositoryID != id, try repository.snapshots().isEmpty else {
+        let isCopied: Bool
+        do {
+            isCopied = try store.read(Configuration.self, from: FileName.config)?.repositoryID == id
+        } catch is UnreadableFile {
+            // Otherwise a second try of a new setup would refuse the repository of the first.
+            isCopied = false
+        }
+        guard !isCopied, try repository.snapshots().isEmpty else {
             throw RepositoryError.alreadyExists
         }
         return id
@@ -264,12 +277,20 @@ public final class Setup: Sendable {
 
     // MARK: - Settings and keys
 
-    /// The settings, if setup was finished on this Mac and in this account.
-    private func finishedSettings() throws -> Configuration? {
-        guard let settings = try store.read(Configuration.self, from: FileName.config),
-            try settings.host == ThisMac.id()
-        else { return nil }
-        return settings
+    /// The settings, if setup was finished on this Mac and in this account. Throws ``DamagedSettings``.
+    func finishedSettings() throws -> Configuration? {
+        let settings: Configuration?
+        do {
+            settings = try store.read(Configuration.self, from: FileName.config)
+        } catch is UnreadableFile {
+            throw DamagedSettings()
+        }
+        return try settings?.host == ThisMac.id() ? settings : nil
+    }
+
+    /// For the steps of a new setup, which is the way out if the settings are damaged.
+    private func usableSettings() throws -> Configuration? {
+        do { return try finishedSettings() } catch is DamagedSettings { return nil }
     }
 
     private func connection(_ secrets: TypedSecrets) -> Connection {

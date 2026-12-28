@@ -2,7 +2,7 @@
 
 A free, open-source Mac backup app, built on [restic](https://restic.net).
 
-**Not usable yet.** The background job and a few Terminal commands exist, but no setup and no windows.
+**Not usable yet.** The background job, a few Terminal commands and the inner part of setup exist, but no windows.
 Don't trust it with your data.
 
 macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac Storage").

@@ -1,8 +1,8 @@
 import BackfetchCore
 import Foundation
 
-/// Does what ``Backend`` describes, on this Mac: backups, settings and restoring.
-public struct LiveBackend: Sendable {
+/// Does what ``Backend`` describes, on this Mac.
+public struct LiveBackend: Backend {
     /// Our folder with the configuration, the status and the lock.
     public var store: JSONStore
     /// Where the recovery key and the storage keys are.
@@ -13,17 +13,25 @@ public struct LiveBackend: Sendable {
     public var cacheDirectory: URL
     /// Starts and stops the backups.
     public var launchJob: LaunchJob
+    /// The full path of the home folder.
+    public let home: String
+    /// The same one in all copies of this value, because it remembers the destination between two steps.
+    private let setup: Setup
 
     /// Creates a value. Nothing is started yet.
     public init(
         store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
-        launchJob: LaunchJob
+        launchJob: LaunchJob, home: String
     ) {
         self.store = store
         self.secrets = secrets
         self.restic = restic
         self.cacheDirectory = cacheDirectory
         self.launchJob = launchJob
+        self.home = home
+        setup = Setup(
+            store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
+            home: home)
     }
 
     // MARK: - Backups
@@ -44,9 +52,7 @@ public struct LiveBackend: Sendable {
     /// See ``Backend/backUpNow()``.
     public func backUpNow() async throws {
         try await onOwnThread { _ in
-            guard try store.read(Configuration.self, from: FileName.config) != nil else {
-                throw NotSetUp()
-            }
+            guard try setup.finishedSettings() != nil else { throw NotSetUp() }
             if try BackupLock.isHeld(in: store) { return }
             try BackupRequest.make(in: store)
             do {
@@ -65,11 +71,53 @@ public struct LiveBackend: Sendable {
         try await onOwnThread { _ in try launchJob.stop() }
     }
 
+    /// See ``Backend/repairBackgroundJob()``.
+    public func repairBackgroundJob() async throws {
+        try await onOwnThread { _ in
+            guard try setup.finishedSettings() != nil else { return }
+            try launchJob.repair(store: store)
+        }
+    }
+
+    // MARK: - Setup
+
+    /// See ``Backend/sshKeys(host:port:)``.
+    public func sshKeys(host: String, port: Int) async throws -> SSHKeys {
+        try await setup.sshKeys(host: host, port: port)
+    }
+
+    /// See ``Backend/prepare(_:)``.
+    public func prepare(_ destination: NewDestination) async throws {
+        try await setup.prepare(destination)
+    }
+
+    /// See ``Backend/askForFolders(_:)``.
+    public func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
+        try await setup.askForFolders(scope)
+    }
+
+    /// See ``Backend/recoverySheet()``.
+    public func recoverySheet() async throws -> RecoverySheet { try await setup.recoverySheet() }
+
+    /// See ``Backend/finishSetup(keyGroups:selection:)``.
+    public func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {
+        try await setup.finishSetup(keyGroups: keyGroups, selection: selection)
+        try await onOwnThread { _ in
+            // Also starts the first backup, because one is due.
+            do { try launchJob.install() } catch { throw HourlyBackupsOff(reason: "\(error)") }
+        }
+    }
+
+    /// See ``Backend/enterKeysAgain(_:s3Keys:)``.
+    public func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) async throws {
+        try await setup.enterKeysAgain(key, s3Keys: s3Keys)
+    }
+
     // MARK: - Settings
 
     /// See ``Backend/settings()``.
     public func settings() async throws -> Configuration? {
-        try store.read(Configuration.self, from: FileName.config)
+        try setup.finishedSettings()
     }
 
     /// See ``Backend/change(_:)``.
@@ -120,8 +168,7 @@ public struct LiveBackend: Sendable {
         _ body: @escaping @Sendable (Repository) throws -> Result
     ) async throws -> Result {
         try await onOwnThread { shouldStop in
-            guard let configuration = try store.read(Configuration.self, from: FileName.config)
-            else { throw NotSetUp() }
+            guard let configuration = try setup.finishedSettings() else { throw NotSetUp() }
             var connection = Connection(
                 store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
             connection.shouldStop = shouldStop

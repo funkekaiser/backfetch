@@ -71,7 +71,7 @@ extension Scratch {
                 sources: [source], exclusions: []), to: FileName.config)
         let job = BackupJob(
             store: store, secrets: secrets, restic: restic().executable,
-            cacheDirectory: url.appending(path: "cache"))
+            cacheDirectory: url.appending(path: "cache"), home: path(of: "home"))
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
         try write("second, and longer", to: "source/ü.txt")
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))

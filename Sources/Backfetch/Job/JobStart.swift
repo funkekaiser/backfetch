@@ -23,7 +23,7 @@ enum JobStart {
         guard try wasRequested || isDue(backend.store) else { return }
         let job = BackupJob(
             store: backend.store, secrets: backend.secrets, restic: backend.restic,
-            cacheDirectory: backend.cacheDirectory)
+            cacheDirectory: backend.cacheDirectory, home: backend.home)
         try Power.keepingAwake { _ = try job.run(shouldStop: stop.reason) }
     }
 

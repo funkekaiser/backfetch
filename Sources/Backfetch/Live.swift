@@ -6,8 +6,15 @@ enum Live {
     /// What the app and the Terminal commands work with. Creates our folder if it is not there yet.
     static func backend() throws -> LiveBackend {
         #if DEBUG
-            if let test = TestSurroundings.current { return try test.backend() }
+            // Never the real settings, not even by mistake.
+            guard let test = TestSurroundings.current else { throw NoTestFolder() }
+            return try test.backend()
+        #else
+            return try realBackend()
         #endif
+    }
+
+    private static func realBackend() throws -> LiveBackend {
         let app = Bundle.main.bundleURL
         return LiveBackend(
             store: try JSONStore(folder: .applicationSupportDirectory.appending(path: "Backfetch")),
@@ -16,7 +23,8 @@ enum Live {
             cacheDirectory: .cachesDirectory.appending(path: "Backfetch"),
             launchJob: LaunchJob(
                 program: app.appending(path: "Contents/MacOS/Backfetch"),
-                folder: .libraryDirectory.appending(path: "LaunchAgents")))
+                folder: .libraryDirectory.appending(path: "LaunchAgents")),
+            home: NSHomeDirectory())
     }
 
     /// In how many seconds the job has to end after a stop. A little sooner than launchd would kill it.
@@ -31,7 +39,7 @@ enum Live {
 #if DEBUG
     /// Lets tests run the real program in a temporary folder, without the Keychain and launchd. Release builds do
     /// not contain it, and `scripts/build-app.sh` makes sure of that.
-    private struct TestSurroundings {
+    struct TestSurroundings {
         var folder: URL
         var stopLimit: TimeInterval?
 
@@ -45,25 +53,40 @@ enum Live {
         }
 
         func backend() throws -> LiveBackend {
-            LiveBackend(
-                store: try JSONStore(folder: folder.appending(path: "Application Support")),
-                secrets: TestSecrets(), restic: folder.appending(path: "restic"),
+            let store = try JSONStore(folder: folder.appending(path: "Application Support"))
+            return LiveBackend(
+                store: store,
+                secrets: TestSecrets(store: store), restic: folder.appending(path: "restic"),
                 cacheDirectory: folder.appending(path: "cache"),
                 launchJob: LaunchJob(
                     program: folder.appending(path: "Backfetch.app/Contents/MacOS/Backfetch"),
                     folder: folder.appending(path: "LaunchAgents"),
-                    launchctl: folder.appending(path: "launchctl")))
+                    launchctl: folder.appending(path: "launchctl")),
+                home: folder.appending(path: "home").path)
         }
     }
 
-    /// Has only the password of the repositories in tests, and saves nothing.
-    private struct TestSecrets: SecretStore {
-        struct IsReadOnly: Error {}
-
-        func secret(for account: String) -> String? {
-            account == SecretName.recoveryKey ? "test-password" : nil
+    /// A development build was started like the real app.
+    private struct NoTestFolder: Error, CustomStringConvertible {
+        var description: String {
+            "This development build only works with BACKFETCH_TEST_FOLDER. For real backups, use “make app”."
         }
-        func add(_ secret: String, for account: String) throws { throw IsReadOnly() }
-        func remove(_ account: String) throws { throw IsReadOnly() }
+    }
+
+    /// Keeps the made-up keys of a test in files, so that the test and the program have the same ones.
+    private struct TestSecrets: SecretStore {
+        var store: JSONStore
+
+        func secret(for account: String) throws -> String? {
+            try store.read(String.self, from: "test-\(account)")
+        }
+        func add(_ secret: String, for account: String) throws {
+            guard try self.secret(for: account) == nil else { throw SecretExists(account: account) }
+            try store.write(secret, to: "test-\(account)")
+        }
+        func remove(_ account: String) throws {
+            guard try secret(for: account) != nil else { return }
+            try FileManager.default.removeItem(at: store.folder.appending(path: "test-\(account)"))
+        }
     }
 #endif

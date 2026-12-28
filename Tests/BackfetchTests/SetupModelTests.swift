@@ -44,6 +44,21 @@ struct SetupModelTests {
         #expect(model.problem == nil && mac.isAskedToNotify)
     }
 
+    @Test func aSecondPlaceBacksUpTheSameFiles() async throws {
+        let first = TestBackend()
+        let settings = try DemoData.configuration()
+        await first.set(settings)
+        let model = SetupModel(place: .second, backend: backend, first: first, mac: mac)
+        #expect(!model.steps.contains(.files) && !model.steps.contains(.folders))
+        model.kind = .s3
+        model.s3 = S3Form(
+            endpoint: "https://s3.example.com", bucket: "b", region: "r", keyID: "i", secret: "s")
+        await model.next()
+        #expect(model.step == .space)
+        #expect(
+            await backend.calls.last == .filesSize(try #require(settings.selection)))
+    }
+
     /// What is backed up stays as it is then.
     @Test func ifOnlyThePlaceChangesThereAreFewerSteps() async {
         let model = SetupModel(backend: backend, mac: mac, isChange: true)

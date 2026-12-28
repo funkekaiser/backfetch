@@ -223,6 +223,57 @@ struct UserPathTests {
         #expect(settings.leftOut.count == 1)
     }
 
+    @Test func aSecondPlaceIsAddedAndRemovedAgain() async throws {
+        let key = try await setUp()
+        try await Task.detached { [program] in try program.createSecondDisk() }.value
+        let backend = try program.backend(for: .second)
+        let second = AppModel(place: .second, backend: backend, mac: mac)
+        let places = Places(first: app, second: second)
+        await places.refresh()
+        #expect(places.listed.count == 1)
+
+        let setup = SetupModel(
+            place: .second, backend: backend, first: self.backend, mac: mac,
+            onFinish: { await second.setupFinished(jobProblem: $0) })
+        setup.pickFolder()
+        setup.folderName = "Other"
+        await setup.next()
+        // The disk of the first place.
+        #expect(setup.step == .destination && setup.problem != nil)
+        mac.folder = program.secondDisk
+        setup.pickFolder()
+        await setup.next()
+        #expect(setup.step == .sheet && setup.sheet?.key == key, "\(setup.problem ?? "")")
+        #expect(setup.steps == [.destination, .sheet, .check, .done])
+        await setup.next()
+        let groups = key.text.split(separator: "-").map(String.init)
+        for number in setup.groups { setup.typed[number] = groups[number - 1] }
+        await setup.next()
+        #expect(setup.step == .done && setup.problem == nil, "\(setup.problem ?? "")")
+        try await program.waitForJob(.second)
+        second.stopWatching()
+        await places.refresh()
+        #expect(places.listed.map(\.name) == ["Test", "Second"])
+        #expect(places.listed.map(\.title) == ["Backed up", "Backed up"])
+
+        // One disk away does not concern the other.
+        try program.detachDisk()
+        try await backUp()
+        await places.refresh()
+        #expect(places.listed.map(\.title) == ["Waiting for the backup disk", "Backed up"])
+        try program.attachDisk()
+
+        await second.remove()
+        #expect(second.problem == nil && places.listed.count == 1 && app.name == nil)
+        let plist = self.backend.launchJob.folder.appending(path: "app.backfetch.job.second.plist")
+        #expect(!FileManager.default.fileExists(atPath: plist.path))
+        try await backUp()
+        #expect(app.title == "Backed up" && mac.notices.isEmpty)
+        // What was stored there stays, and the sheet still opens it.
+        let old = program.secondDisk.appending(path: "Other")
+        #expect(try await self.backend.openExisting(.folder(old), key: key).snapshots().count == 1)
+    }
+
     @Test func damagedSettingsAreReplacedAndTheOldBackupsAreRestored() async throws {
         let key = try await setUp()
         try Data("damaged".utf8).write(

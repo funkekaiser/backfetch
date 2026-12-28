@@ -61,10 +61,10 @@ final class RealProgram: Sendable {
 
     deinit {
         Place.allCases.forEach(killJob)
-        if let device = device.withLock({ $0 }) {
+        for (disk, device) in devices.withLock({ $0 }) {
             // The folder cannot be removed while the disk is mounted in it. Both in one step often fails, because
             // macOS says that the disk is busy.
-            try? detachDisk()
+            try? detach(disk)
             _ = try? Self.runTool("/usr/bin/hdiutil", "detach", "-force", device)
         }
         try? FileManager.default.removeItem(at: folder)
@@ -74,26 +74,36 @@ final class RealProgram: Sendable {
 
     /// Where it is mounted.
     var disk: URL { folder.appending(path: "disk", directoryHint: .isDirectory) }
-    /// Such as "/dev/disk9", once there is one.
-    private let device = Mutex<String?>(nil)
+    /// The same for the disk of a second place.
+    var secondDisk: URL { folder.appending(path: "disk 2", directoryHint: .isDirectory) }
+    /// Such as "/dev/disk9" for each one that there is.
+    private let devices = Mutex<[URL: String]>([:])
 
     /// Makes one in memory. Setup refuses a disk image that is stored on the disk of the home folder.
-    func createDisk() throws {
+    func createDisk() throws { try create(disk, name: "Test") }
+
+    func createSecondDisk() throws { try create(secondDisk, name: "Second") }
+
+    private func create(_ disk: URL, name: String) throws {
         try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
         // 40 MB, in blocks of 512 bytes.
         let output = try Self.runTool("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
         let new = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
-        device.withLock { $0 = new }
-        try Self.runTool("/sbin/newfs_hfs", "-v", "Test", new)
-        try attachDisk()
+        devices.withLock { $0[disk] = new }
+        try Self.runTool("/sbin/newfs_hfs", "-v", name, new)
+        try attach(disk)
     }
 
-    func attachDisk() throws {
-        let device = try #require(device.withLock { $0 })
+    func attachDisk() throws { try attach(disk) }
+
+    private func attach(_ disk: URL) throws {
+        let device = try #require(devices.withLock { $0[disk] })
         try Self.runTool("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, disk.path)
     }
 
-    func detachDisk() throws { try Self.runTool("/sbin/umount", "-f", disk.path) }
+    func detachDisk() throws { try detach(disk) }
+
+    private func detach(_ disk: URL) throws { try Self.runTool("/sbin/umount", "-f", disk.path) }
 
     @discardableResult
     private static func runTool(_ program: String, _ arguments: String...) throws -> String {

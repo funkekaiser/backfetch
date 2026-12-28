@@ -76,8 +76,10 @@ struct PanelWindow<Content: View, Footer: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) { content }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(EdgeInsets(top: top, leading: 32, bottom: 20, trailing: 32))
+                        .padding(EdgeInsets(top: top, leading: 32, bottom: 0, trailing: 32))
                 }
+                // Not a padding, so that something that is scrolled to does not touch the buttons.
+                .contentMargins(.bottom, 20, for: .scrollContent)
                 .scrollBounceBehavior(.basedOnSize)
                 if Footer.self != EmptyView.self {
                     HStack(spacing: 10) { footer }

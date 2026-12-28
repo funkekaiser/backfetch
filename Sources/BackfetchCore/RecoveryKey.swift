@@ -10,7 +10,8 @@ public struct RecoveryKey: Equatable, Sendable, CustomStringConvertible {
     /// Without i, l, o, 0 and 1, which are easy to mix up.
     static let alphabet = Array("abcdefghjkmnpqrstuvwxyz23456789")
     private static let length = 32
-    private static let groupLength = 4
+    /// How many characters are between two dashes.
+    public static let groupLength = 4
 
     /// Makes a new random key, worth about 158 bits.
     public static func random() -> RecoveryKey {
@@ -63,6 +64,8 @@ public struct RecoveryKey: Equatable, Sendable, CustomStringConvertible {
 
     /// How many groups a key has. They are counted from 1.
     public static let groupCount = length / groupLength
+    /// The parts between the dashes, in the order on the sheet.
+    public var groups: [String] { text.split(separator: "-").map(String.init) }
     /// How many groups the user types in to show that the sheet is there.
     private static let groupsToConfirm = 3
 
@@ -75,7 +78,7 @@ public struct RecoveryKey: Equatable, Sendable, CustomStringConvertible {
     ///
     /// - Parameter typed: what was typed, by the number of the group. Read as leniently as a whole key.
     public func confirm(_ typed: [Int: String]) throws(WrongGroups) {
-        let groups = text.split(separator: "-").map(String.init)
+        let groups = groups
         let wrong = typed.keys.sorted().filter { number in
             !groups.indices.contains(number - 1)
                 || Self.characters(of: typed[number] ?? "") != groups[number - 1]

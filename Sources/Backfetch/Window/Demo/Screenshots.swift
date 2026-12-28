@@ -124,6 +124,15 @@
             try await save(existing, "existing-problem")
             existing.kind = .server
             try await save(existing, "existing-server")
+            existing.server = server.server
+            await existing.connect()
+            existing.isServerConfirmed = true
+            existing.typedKey = "abcd-efgh"
+            // The problem is below the end of the window, which has to scroll to it.
+            try await window(
+                SetupView(model: existing, close: {}), .setup, "setup-existing-server-problem",
+                into: folder
+            ) { await existing.next() }
             existing.kind = .s3
             try await save(existing, "existing-s3")
 
@@ -143,20 +152,36 @@
             await model.askForFolders()
             try await save(model, "3-folders-refused")
             for blocked in model.blocked { model.leaveOut(blocked) }
-            try await save(model, "3-folders-done")
+            try await save(model, "3-folders-left-out")
             await model.next()
             try await save(model, "4-sheet")
             await model.next()
-            let groups = await backend.recoverySheet(forSetup: true).key.text.split(separator: "-")
-                .map(
-                    String.init)
+            try await save(model, "5-check-empty")
+            let groups = await backend.recoverySheet(forSetup: true).key.groups
             for number in model.groups { model.typed[number] = groups[number - 1] }
-            model.typed[model.groups[0]] = "abcd"
+            model.typed[model.groups[0]] = String(
+                repeating: "a", count: RecoveryKey.groupLength)
             await model.next()
             try await save(model, "5-check")
             model.typed[model.groups[0]] = groups[model.groups[0] - 1]
             await model.next()
             try await save(model, "6-done")
+
+            let refused = SetupModel(backend: backend, mac: mac)
+            refused.pickFolder()
+            await refused.next()
+            refused.scope = .everything
+            await refused.next()
+            await refused.askForFolders()
+            try await save(refused, "3-everything-refused")
+
+            let longPath = DemoMac()
+            longPath.folder = URL(
+                filePath:
+                    "/Volumes/Backup Disk/\(String(repeating: "A long folder name/", count: 6))")
+            let long = SetupModel(backend: backend, mac: longPath)
+            long.pickFolder()
+            try await save(long, "1-disk-long")
 
             let change = SetupModel(backend: backend, mac: mac, isChange: true)
             change.pickFolder()
@@ -342,15 +367,18 @@
             var description: String { "The picture “\(name)” could not be drawn." }
         }
 
+        /// - Parameter change: what happens while the window is there.
         private static func window(
-            _ view: some View, _ kind: AppWindow, _ name: String, into folder: URL
+            _ view: some View, _ kind: AppWindow, _ name: String, into folder: URL,
+            change: () async -> Void = {}
         ) async throws {
-            try await save(view, name, title: kind.title, into: folder)
+            try await save(view, name, title: kind.title, into: folder, change: change)
         }
 
         /// Without a title, the view is drawn without a window around it.
         private static func save(
-            _ view: some View, _ name: String, title: String? = nil, into folder: URL
+            _ view: some View, _ name: String, title: String? = nil, into folder: URL,
+            change: () async -> Void = {}
         ) async throws {
             let window =
                 if let title {
@@ -362,6 +390,7 @@
             if title == nil { window.styleMask = .borderless }
             defer { window.contentViewController = nil }
             try await settle(window)
+            await change()
             for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 // Some controls take their colour from the app and not from the window.
                 NSApp.appearance = NSAppearance(named: appearance)

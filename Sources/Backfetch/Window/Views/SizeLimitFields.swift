@@ -4,27 +4,27 @@ import SwiftUI
 struct SizeLimitFields: View {
     @Binding var form: SizeLimitForm
     var isMeasuring: Bool
+    /// The last remark, about later changes.
+    var note: LocalizedStringKey
     /// Adds up the size of the files.
     var measure: () -> Void
 
     var body: some View {
-        HStack {
-            TextField("Size limit in GB", text: $form.gigabytes, prompt: Text(""))
-                .labelsHidden().textFieldStyle(.roundedBorder).font(.title3)
-                .multilineTextAlignment(.trailing)
+        HStack(spacing: 10) {
+            InputField("Size limit in GB", text: $form.gigabytes, alignment: .trailing)
                 .frame(width: 120)
-            Text("GB").font(.title3).accessibilityHidden(true)
+            Text("GB").textStyle(.body).accessibilityHidden(true)
         }
         if isMeasuring {
             Text("Backfetch is adding up the size of your files. This can take a few minutes.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .textStyle(.body).foregroundStyle(Palette.secondaryText)
         } else if let size = form.filesSize {
             Text(
                 "Your files take up \(size.formatted(.byteCount(style: .file))), including those that are only in iCloud. Twice as much is a good limit."
             )
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .textStyle(.body).foregroundStyle(Palette.secondaryText)
         } else {
-            Button("Suggest a Limit", action: measure)
+            Button("Suggest a Limit", action: measure).buttonStyle(.secondary)
         }
         if form.isWrong {
             ProblemText("Enter a whole number of gigabytes, such as 500.")
@@ -33,12 +33,9 @@ struct SizeLimitFields: View {
                 "This is less than your files take up. The backups will probably need more, and Backfetch cannot keep to this limit then."
             )
         }
-        Point(
-            "clock.arrow.circlepath",
-            "When the limit is reached, Backfetch removes the oldest backups.")
-        Point(
-            "externaldrive.badge.icloud",
-            "Choose no more than your server or your storage plan has room for.")
+        Notes(
+            "When the limit is reached, Backfetch removes the oldest backups.",
+            "Choose no more than your server or your storage plan has room for.", note)
     }
 }
 
@@ -55,8 +52,8 @@ struct SizeLimitView: View {
                     get: { model.newSizeLimit ?? SizeLimitForm() },
                     // Not after the page was closed, or it would open again.
                     set: { if model.newSizeLimit != nil { model.newSizeLimit = $0 } }),
-                isMeasuring: model.isMeasuring, measure: model.measureFiles)
-            Point("clock", "A change counts from the next backup on.")
+                isMeasuring: model.isMeasuring, note: "A change counts from the next backup on.",
+                measure: model.measureFiles)
             if let problem = model.problem { ProblemText(problem) }
             HStack {
                 Spacer()

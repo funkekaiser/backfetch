@@ -133,8 +133,9 @@ the key and the folder permissions to a program
 settings controls.
 
 - **Setup:** destination, files, permissions, size limit (not for a disk), printed recovery sheet, first backup. That starts only after
-  the user has typed three random groups of the key from the sheet. The first complete backup finishes the
-  setup.
+  the user has typed three random groups of the key from the sheet. The window shows the other groups, so that it is
+  clear which ones are missing. The first complete backup finishes the setup. When all folders can be opened, setup
+  goes on by itself.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
   provider. Showing the key again needs Touch ID or the Mac password. There is no "change key" button: the
   data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the

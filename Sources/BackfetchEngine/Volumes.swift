@@ -76,7 +76,25 @@ public enum Volumes {
         var info = statfs()
         guard statfs(path, &info) == 0 else { return nil }
         return .init(
-            volume: info.f_fsid.val.0, free: Int64(info.f_bavail) * Int64(info.f_bsize))
+            volume: info.f_fsid.val.0, free: Int64(info.f_bavail) * Int64(info.f_bsize),
+            size: Int64(info.f_blocks) * Int64(info.f_bsize))
+    }
+
+    /// The size of all files in this folder that were written since then. The free space would not tell, because
+    /// other programs change it as well.
+    static func bytesWritten(to folder: String, since start: Date) -> Int64 {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let files = FileManager.default.enumerator(
+            at: URL(filePath: folder), includingPropertiesForKeys: Array(keys))
+        var sum: Int64 = 0
+        while let file = files?.nextObject() as? URL {
+            // A file that is gone by now takes no space.
+            guard let values = try? file.resourceValues(forKeys: keys), let size = values.fileSize,
+                let date = values.contentModificationDate, date >= start
+            else { continue }
+            sum += Int64(size)
+        }
+        return sum
     }
 
     private struct FileSystem {

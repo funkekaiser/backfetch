@@ -38,7 +38,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - restic never returns to a file after reporting it as finished.
 - If an unchanged file can no longer be opened, `backup` says "incomplete metadata" and exits with 3, but
   the snapshot has the contents from the parent.
-- A full disk makes the backup fail with "no space left on device". On APFS there may then be no room for
+- A full disk makes the backup fail with "no space left on device", but sometimes with "unable to save
+  snapshot: … no such file or directory" for a temporary file instead. On APFS there may then be no room for
   the lock that `prune` needs. The message is the same if the disk with `TMPDIR` is full, where restic
   writes temporary files.
 - On a read-only disk, restic tries for up to 15 minutes to create its lock. `--no-lock` avoids that.
@@ -66,8 +67,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 
 - `forget` can drop a complete snapshot and keep a later incomplete one from the same day. With
   `--group-by host,tags`, snapshots with other tags cannot do that.
-- `--keep-…` counts only hours, days and months that have a snapshot. If there are fewer than asked for,
-  the oldest one is kept too, so always with `--keep-monthly unlimited`.
+- `--keep-…` counts only hours, days and weeks that have a snapshot. If there are fewer than asked for,
+  the oldest one is kept too, so always with `--keep-weekly unlimited`.
 - `forget --prune` frees nothing if it removes no snapshot, not even what failed backups left behind.
   `prune` as a command of its own does.
 - Tagging changes the snapshot ID, and `--parent` with an ID that is gone makes the backup fail.
@@ -87,7 +88,9 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   | 20 | 5881 MB | 228.5 MB | 228.5 MB |
 
 - That needs `prune --max-unused 0`. By default restic leaves up to 5% unused, and freed only 76 of the 96 MB.
-- Untested: how long the estimate takes with a large repository and hundreds of snapshots.
+- With 100,000 files of 1.5 KB and one backup a day, 120 files changed in each, one estimate on the internal
+  disk took 0.9 s for 100 backups, 2.7 s for 200 and 4.4 s for 300, and 4.8 s without a cache. Finding the
+  smallest number among 300 takes about 11 of them. Untested: a large repository on a slow disk or a server.
 - `prune` writes the data to keep before it deletes the old. On an almost full disk it failed, and the
   repository stayed intact. Repeated with `--max-repack-size` at half of the free space, it worked: from 41
   to 168 MB free in 9 steps. With `0` it freed only 2 MB. In a small test it needed about 0.1% of the

@@ -30,10 +30,14 @@ You will be able to leave out folders. Other disks and folders outside your home
 - **It is a backup, not an archive.** Files that you delete on the Mac stay in the backups that are kept,
   but most backups are removed over time. Don't delete the only copy of something because it is in the
   backup.
-- **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 168 hours
-  and 30 days that have one, and of every month. It removes the others once a week, and only if a check
-  has found no damage right before. A backup that is known to be incomplete never replaces a complete one.
-  For now, months are kept for good, so the backup disk will be full one day, and Backfetch then tells you.
+- **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 24 hours
+  and 30 days that have one, and of every week. It removes the others once a week. A backup that is known to
+  be incomplete never replaces a complete one.
+- **The oldest backups, once space runs out.** When the backup disk is full, or the backups on a server have
+  reached the size limit that you set, Backfetch removes the oldest ones, but no more than needed. It never
+  removes those of the last 30 days that have one, or the newest complete one. If that is not enough, it
+  removes none for space and tells you.
+- **Nothing is removed at all** unless a check has found no damage right before.
 - **Photos that are only in iCloud.** If Photos itself is set to "Optimize Mac Storage", the
   originals are not files on this Mac.
 - **Other cloud services** in `~/Library/CloudStorage`, such as Dropbox, Google Drive or OneDrive.

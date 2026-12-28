@@ -195,27 +195,97 @@ public struct Repository: Sendable {
     /// Checks the repository, removes old backups and frees their space. This is the only place in Backfetch
     /// that removes backups, and it stops at the first problem.
     ///
+    /// First it thins them out. Only if space is still missing, it removes the oldest ones, as few as possible,
+    /// and none if even all that may go would not be enough.
+    ///
     /// - Parameters:
     ///   - newest: the time of the backup that has just run. If another one has a later date, the clock is or
     ///     was wrong, and dates do not say what is old.
     ///   - part: see ``check(part:)``.
+    ///   - freeSpace: bytes free on the backup disk, or nil if that is not known.
+    ///   - missing: how many bytes still have to be freed. Not positive if there is enough space.
     ///   - onCleanCheck: called before anything is removed, which can take hours.
-    func tidyUp(newest: Date, part: String, onCleanCheck: () throws -> Void) throws {
+    func tidyUp(
+        newest: Date, part: String, freeSpace: () -> Int64? = { nil },
+        missing: () throws -> Int64 = { 0 }, onCleanCheck: () throws -> Void
+    ) throws {
         try check(part: part)
         try onCleanCheck()
         let snapshots = try snapshots()
         let later = snapshots.filter { $0.isOurs && $0.time > newest }
         if let last = later.map(\.time).max() { throw RepositoryError.laterBackup(last) }
         try remove(reducedParents: Snapshot.leftovers(in: snapshots))
+        let isSpaceShort = try missing() > 0
         try run(Retention.forgetArguments, longCommandLimit)
-        try prune()
+        try prune(freeSpace: freeSpace, isSpaceShort: isSpaceShort)
+
+        let missingBefore = try missing()
+        guard missingBefore > 0 else { return }
+        let old = try oldestBackups(thatFree: missingBefore)
+        try run(["forget", "--"] + old.map(\.id), longCommandLimit)
+        try prune(freeSpace: freeSpace, isSpaceShort: true)
+        // Half is enough, because other programs write to the disk as well.
+        if try missing() > missingBefore / 2 { throw RepositoryError.spaceDidNotAppear }
+    }
+
+    /// The smallest number of oldest backups whose removal frees this many bytes. Only calculates. Throws if
+    /// even all that may be removed are not enough.
+    private func oldestBackups(thatFree bytes: Int64) throws -> [Snapshot] {
+        let all = try snapshots()
+        let removable = Retention.removable(all)
+        // The size of a backup says nothing, because it shares most of its data with others. So we compare what
+        // all of them need with what those that stay need.
+        let total = try size(of: all)
+        func isEnough(_ count: Int) throws -> Bool {
+            let old = Set(removable.prefix(count).map(\.id))
+            return total - (try size(of: all.filter { !old.contains($0.id) })) >= bytes
+        }
+        guard !removable.isEmpty, try isEnough(removable.count) else {
+            throw RepositoryError.tooLittleSpace
+        }
+        var (tooFew, enough) = (0, removable.count)
+        while enough - tooFew > 1 {
+            let middle = (tooFew + enough) / 2
+            if try isEnough(middle) { enough = middle } else { tooFew = middle }
+        }
+        return Array(removable.prefix(enough))
+    }
+
+    /// How many bytes the data of these snapshots takes in the repository. What several of them use counts once.
+    func size(of snapshots: [Snapshot]) throws -> Int64 {
+        // Without any, restic would take all.
+        if snapshots.isEmpty { return 0 }
+        let lines = try run(
+            ["stats", "--json", "--mode", "raw-data", "--no-lock", "--"] + snapshots.map(\.id),
+            longCommandLimit)
+        let results = lines.compactMap {
+            try? Self.decoder.decode(Statistics.self, from: Data($0.utf8))
+        }
+        guard let result = results.first, result.snapshotsCount == snapshots.count else {
+            throw RepositoryError.unexpectedOutput(lines.last ?? "")
+        }
+        return result.totalSize
     }
 
     /// Frees the space of data that no snapshot uses: what removed snapshots and failed backups left
     /// behind. Never removes a snapshot. Not done with `forget --prune`, which does nothing if it removes no
     /// snapshot.
-    func prune() throws {
-        try run(["prune"], longCommandLimit)
+    ///
+    /// restic writes what it keeps of a file before it deletes the file. So on a disk, each step handles at most
+    /// half of the free space, and there is another one as long as that helps.
+    ///
+    /// - Parameter isSpaceShort: frees everything. Otherwise restic leaves up to 5% unused, which is quicker.
+    func prune(freeSpace: () -> Int64? = { nil }, isSpaceShort: Bool) throws {
+        let command = ["prune"] + (isSpaceShort ? ["--max-unused", "0"] : [])
+        guard var free = freeSpace() else {
+            try run(command, longCommandLimit)
+            return
+        }
+        while true {
+            try run(command + ["--max-repack-size", "\(free / 2)"], longCommandLimit)
+            guard let now = freeSpace(), now > free + free / 100 else { return }
+            free = now
+        }
     }
 
     /// Checks that the repository is consistent, that no data file is missing, and that one part of the
@@ -347,6 +417,11 @@ public struct Repository: Sendable {
         var newSnapshotId: String
     }
 
+    private struct Statistics: Decodable {
+        var totalSize: Int64
+        var snapshotsCount: Int
+    }
+
     private struct CheckProblem: Decodable {
         var messageType: String
         var message: String
@@ -367,6 +442,10 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
     case foundOnlyOnce(String)
     /// A backup has a later date than the one that has just run.
     case laterBackup(Date)
+    /// Even without all the backups that may go, the others would not fit. None was removed for space.
+    case tooLittleSpace
+    /// Backups were removed for space, but there is hardly more than before.
+    case spaceDidNotAppear
     /// restic reported success, but not what we need to know.
     case unexpectedOutput(String)
 
@@ -397,6 +476,12 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
             "One backup has the date \(Self.text(date)), which is later than the current one. The clock of "
                 + "this Mac is or was wrong. If it is right now, old backups will be removed again after "
                 + "that date."
+        case .tooLittleSpace:
+            "Even without all the backups that may be removed, there would be too little space for new ones. "
+                + "Use a larger disk or a higher size limit, or leave out large folders."
+        case .spaceDidNotAppear:
+            "Removing some did not free the expected space. Something else may hold on to it, such as "
+                + "snapshots of the backup disk."
         case .unexpectedOutput(let detail):
             "restic gave an unexpected answer: \(detail)"
         }

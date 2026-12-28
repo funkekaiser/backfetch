@@ -17,7 +17,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 
 | Target | Contains | Must not |
 |---|---|---|
-| `BackfetchCore` | config and status types, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
+| `BackfetchCore` | config and status types, restic output parsing, backup result, "is a backup due", which disk is full and how much has to be freed, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, one backup from start to end | print, or know about a user interface |
 | `Backfetch` (planned) | windows, menu, Terminal commands, the launchd job | contain backup logic |
 
@@ -67,15 +67,15 @@ This is built.
 4. Allow downloads for this process, then spawn restic, which inherits that.
 5. Turn restic's output lines into `BackupMessage` values for `BackupReport`. Meanwhile evict finished
    files that were iCloud-only before, look at disk images and similar files right after they were read,
-   and stop restic if space runs out or nothing moves for a long time. Then remove the copy of the
+   and stop restic if space runs out on this Mac or the backup disk, or nothing moves for a long time. Then remove the copy of the
    parent.
 6. `BackupReport` decides: complete, incomplete or failed. With files left out in step 3, or in use
    meanwhile, it is at most incomplete. Read the snapshot back to confirm it.
 7. Save the status, because the next steps can take hours and may be cut short.
 8. Label the snapshot, `complete` or `incomplete`.
-9. If it is due, tidy up (`Repository.tidyUp`). Damage changes the status to incomplete. After a failed
-   backup, this happens only if the backup disk is full, and if it is not due, only `prune` runs. If it is
-   stopped, or something else uses the repository, such as a restore, it stays due.
+9. Tidy up (`Repository.tidyUp`) if it is due, or if the backup disk is full or the size limit exceeded.
+   Damage changes the status to incomplete. After a backup that failed for another reason, this does not
+   happen. If it is stopped, or something else uses the repository, such as a restore, it stays due.
 10. Save the status again.
 
 Meanwhile `progress.json` says what the backup is doing: preparing, backing up, checking or making room, with
@@ -90,6 +90,8 @@ A stop works during every step. The scan and restic end at once. The short steps
 |---|---|
 | Unknown restic output is kept in the status, and while there is any, no missing file is excused | a format change must be noticed, not hidden |
 | Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
+| Whether the backup disk is full is measured, whatever restic says | on a full disk, restic can also end with "no such file or directory" |
+| What a stopped backup has written is counted from the dates of the files | other programs change the free space too, and a target that is too high would remove too many backups |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |
 | The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |

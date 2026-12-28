@@ -1,0 +1,395 @@
+import BackfetchCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import BackfetchEngine
+
+/// What happens when the backup disk is full, on small disk images that really fill up, and with a made-up
+/// disk where the exact numbers matter.
+extension BackupJobTests {
+    private static let start = Date(timeIntervalSince1970: 4_102_444_800)
+    private static let day = 24.0 * 3600
+
+    private var full: Status.Outcome { .failed(reason: FullDisk.backupDisk.explanation) }
+
+    /// A real disk with a repository.
+    private func setUpOnDisk(fileSystem: String = "HFS+") throws -> TestDisk {
+        let disk = try TestDisk(in: scratch.url, megabytes: 200, fileSystem: fileSystem)
+        try disk.attach(at: scratch.url.appending(path: "repo"))
+        try setUp()
+        return disk
+    }
+
+    /// One old backup for each entry, weeks apart and long ago, with a file of its own of that many
+    /// megabytes. Then one small backup on each of the last 30 days. Returns the times of the old ones.
+    @discardableResult
+    private func makeHistory(old: [Int], label: String = "complete") throws -> [Date] {
+        var restic = scratch.restic()
+        restic.environment = ["TZ": "UTC", "RESTIC_PACK_SIZE": "4"]
+        let host = try ThisMac.id()
+        func backUp(at time: Date) throws {
+            let arguments = ResticArguments.backup(
+                sources: [source], host: host, time: time, parent: .nothing,
+                exclusions: ["--tag", label], ignoreCtime: false)
+            #expect(try restic.run(arguments, onLine: { _ in }).code == 0)
+        }
+        let times = old.indices.map { Self.start - Double(400 - $0 * 14) * Self.day }
+        for (megabytes, time) in zip(old, times) {
+            try scratch.writeRandomFile("source/big", megabytes: megabytes)
+            try backUp(at: time)
+        }
+        try? FileManager.default.removeItem(atPath: scratch.path(of: "source/big"))
+        for day in 1...30 { try backUp(at: Self.start - Double(day) * Self.day) }
+        return times
+    }
+
+    /// Makes a backup this many hours later. The next weekly tidy-up is far away.
+    private func backUp(
+        _ hour: Double, _ script: String = "", _ change: (inout BackupJob) -> Void = { _ in }
+    ) throws -> Status {
+        var job = job
+        job.restic = try scratch.wrappedRestic("export RESTIC_PACK_SIZE=4\n" + script)
+        let time = Self.start + hour * 3600
+        job.now = { time }
+        if hour == 0 { try changeStatus { $0.planTidyUp(now: time, inDays: 7) } }
+        change(&job)
+        return try job.run()
+    }
+
+    private func times() throws -> [Date] {
+        try Repository(restic: scratch.restic()).snapshots().map(\.time).sorted()
+    }
+
+    private func count(_ command: String) throws -> Int { try scratch.calls(of: command) }
+
+    /// A disk with nothing on it but the repository. Without the space that a file system itself needs.
+    private func madeUpDisk(size: Int64, otherFiles: Int64) -> @Sendable (String) -> FullDisk.Space?
+    {
+        let (scratch, repo) = (scratch, scratch.url.appending(path: "repo").lastPathComponent)
+        return { path in
+            guard path.hasSuffix("/" + repo) else { return Volumes.space(at: path) }
+            let used = (try? scratch.dataFiles().values.reduce(0, +)) ?? 0
+            return .init(volume: -1, free: max(0, size - otherFiles - Int64(used)), size: size)
+        }
+    }
+
+    // MARK: - Real disks
+
+    /// From the first stop to the backup that fits, on a real disk.
+    @Test(arguments: ["HFS+", "APFS"])
+    func aFullDiskGetsRoomUntilTheBackupFits(fileSystem: String) throws {
+        let disk = try setUpOnDisk(fileSystem: fileSystem)
+        let old = try makeHistory(old: Array(repeating: 8, count: 18))
+        let recent = try times().filter { !old.contains($0) }
+        #expect(recent.count == 30)
+
+        try scratch.writeRandomFile("source/new", megabytes: 100)
+        var outcomes: [Status.Outcome?] = []
+        var left = old.count
+        for hour in 0..<8 {
+            let checks = try hour == 0 ? 0 : count("check")
+            let status = try backUp(Double(hour))
+            outcomes.append(status.lastAttempt?.outcome)
+            let now = try times()
+            // The oldest go first, and nothing else goes.
+            let kept = old.filter(now.contains)
+            #expect(kept == Array(old.suffix(kept.count)))
+            #expect(recent.allSatisfy(now.contains))
+            #expect(status.tidyUpProblem == nil)
+            if status.lastAttempt?.outcome != full { break }
+            #expect(try count("check") == checks + 1)
+            left = kept.count
+        }
+        #expect(outcomes.count > 1 && outcomes.dropLast().allSatisfy { $0 == full })
+        #expect(outcomes.last == .complete(vanished: []))
+        // 100 MB fit without the others.
+        #expect(left > 0 && left < old.count)
+        try Repository(restic: scratch.restic()).check(part: "1/1")
+        withExtendedLifetime(disk) {}
+    }
+
+    /// Slowly, because the space is measured once a second.
+    @Test func theBackupStopsBeforeTheDiskIsFull() throws {
+        let disk = try setUpOnDisk()
+        // The margin is 4 MB.
+        #expect(try backUp(0).lastAttempt?.outcome == .complete(vanished: []))
+        try scratch.writeRandomFile("repo/other files", megabytes: 160)
+        try scratch.writeRandomFile("source/new", megabytes: 100)
+        let log = scratch.path(of: "output")
+        let status = try backUp(
+            1,
+            """
+            if [ $command = backup ]; then
+              '\(scratch.restic().executable.path)' --limit-upload 3000 "$@" > '\(log)' 2>&1 <&0 &
+              restic=$!; trap 'kill -INT $restic' INT; wait $restic
+              while kill -0 $restic 2>/dev/null; do sleep 0.1; done
+              exit 130
+            fi
+            """)
+        #expect(status.lastAttempt?.outcome == full)
+        let output = try String(contentsOfFile: log, encoding: .utf8)
+        #expect(!output.contains("no space left"))
+        // Only one backup, so nothing can be removed.
+        #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
+        // What the stopped one had written is gone.
+        #expect(try scratch.dataFiles().values.reduce(0, +) < 1_000_000)
+        withExtendedLifetime(disk) {}
+    }
+
+    /// A clone of the files holds on to their space, as a snapshot of the disk does. Making one of those
+    /// needs an administrator.
+    @Test func ifTheSpaceDoesNotAppearNothingMoreIsRemovedForAWeek() throws {
+        let disk = try setUpOnDisk(fileSystem: "APFS")
+        let old = try makeHistory(old: Array(repeating: 8, count: 18))
+        let clone = scratch.path(of: "repo/clone")
+        #expect(clonefile(scratch.path(of: "repo/data"), clone, 0) == 0)
+
+        try scratch.writeRandomFile("source/new", megabytes: 100)
+        let first = try backUp(0)
+        #expect(first.lastAttempt?.outcome == full)
+        #expect(first.tidyUpProblem == RepositoryError.spaceDidNotAppear.description)
+        let left = try times()
+        #expect(left.count < old.count + 30)
+        let checks = try count("check")
+        for hour: Double in [1, 25, 144] {
+            #expect(try backUp(hour).lastAttempt?.outcome == full)
+            #expect(try times() == left)
+        }
+        #expect(try count("check") == checks)
+        // At the weekly turn, the space is back.
+        try FileManager.default.removeItem(atPath: clone)
+        _ = try backUp(168)
+        #expect(try count("check") == checks + 1)
+        withExtendedLifetime(disk) {}
+    }
+
+    // MARK: - How many are removed
+
+    /// The second one shares its file with a recent backup, so removing it gains nothing.
+    @Test(arguments: [(1, 1), (5, 3), (8, 4), (11, 5)])
+    func noMoreAreRemovedThanNeeded(megabytes: Int64, count: Int) throws {
+        let repository = try setUp()
+        let old = try makeHistory(old: [3, 1, 3, 3, 3, 3])
+        // Put the file of the second one into a recent backup.
+        let all = try repository.snapshots()
+        let shared = try #require(all.first { $0.time == old[1] })
+        let target = scratch.path(of: "restored")
+        #expect(
+            try repository.restic.run(
+                ["restore", shared.id, "--target", target], onLine: { _ in }
+            ).code == 0)
+        try FileManager.default.copyItem(
+            atPath: target + source + "/big", toPath: source + "/shared")
+        #expect(try backUp(0).lastAttempt?.outcome == .complete(vanished: []))
+
+        let free = { [scratch] () -> Int64? in
+            (try? scratch.dataFiles().values.reduce(0, +)).map { 1_000_000_000 - Int64($0) }
+        }
+        let before = try #require(free())
+        let newest = Self.start
+        try repository.tidyUp(
+            newest: newest, part: "1/1", freeSpace: free,
+            missing: { try before + megabytes * 1_000_000 - #require(free()) },
+            onCleanCheck: {})
+        #expect(try times().prefix(6 - count) == old.suffix(6 - count))
+        // All of the last 30 days that have one.
+        #expect(try times().filter { $0 > Self.start - 29.5 * Self.day }.count == 30)
+        let after = try #require(free())
+        #expect(after >= before + megabytes * 1_000_000)
+        try repository.check(part: "1/1")
+    }
+
+    @Test func theEstimateIsWhatIsReallyFreed() throws {
+        let repository = try setUp()
+        let old = try makeHistory(old: [3, 1, 2, 3])
+        let all = try repository.snapshots()
+        try repository.prune(isSpaceShort: true)
+        func used() throws -> Int64 { Int64(try scratch.dataFiles().values.reduce(0, +)) }
+        let before = try used()
+        let going = all.filter { old.prefix(3).contains($0.time) }
+        let estimate =
+            try repository.size(of: all) - repository.size(of: all.filter { !going.contains($0) })
+        #expect(
+            try repository.restic.run(["forget", "--"] + going.map(\.id), onLine: { _ in }).code
+                == 0)
+        try repository.prune(isSpaceShort: true)
+        let freed = before - (try used())
+        #expect(estimate > 6_000_000 && abs(freed - estimate) < 20_000)
+        #expect(try repository.size(of: []) == 0)
+    }
+
+    // MARK: - When none is removed
+
+    @Test func ifAllTogetherAreNotEnoughAllStay() throws {
+        try setUp()
+        try makeHistory(old: [3, 3, 3])
+        let before = try times()
+        // 2% are 20 MB, and the backups that may go free only 9.
+        let disk = madeUpDisk(size: 1_000_000_000, otherFiles: 985_000_000)
+        let status = try backUp(0) { $0.diskSpace = disk }
+        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
+        #expect(try times() == before)
+        #expect(try count("backup") == 0 && count("check") == 1)
+
+        // Once a day is enough, because it takes long and changes nothing.
+        for hour in [1.0, 23.9] { _ = try backUp(hour) { $0.diskSpace = disk } }
+        #expect(try count("check") == 1)
+        _ = try backUp(24) { $0.diskSpace = disk }
+        #expect(try count("check") == 2 && times() == before)
+
+        // Somebody has deleted other files.
+        let fixed = try backUp(48) {
+            $0.diskSpace = self.madeUpDisk(size: 1_000_000_000, otherFiles: 0)
+        }
+        #expect(fixed.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(fixed.tidyUpProblem == nil)
+    }
+
+    @Test func aDiskThatIsTooFullAtTheStartGetsRoomToo() throws {
+        try setUp()
+        let old = try makeHistory(old: [3, 3, 3])
+        let disk = madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
+        #expect(try backUp(0) { $0.diskSpace = disk }.lastAttempt?.outcome == full)
+        #expect(try count("backup") == 0)
+        #expect(try times().prefix(1) == old.suffix(1))
+        #expect(
+            try backUp(1) { $0.diskSpace = disk }.lastAttempt?.outcome == .complete(vanished: []))
+    }
+
+    @Test func beforeTheFirstCompleteBackupNoneIsRemovedForSpace() throws {
+        try setUp()
+        try makeHistory(old: [3, 3, 3], label: "incomplete")
+        let before = try times()
+        let status = try backUp(0) {
+            $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
+        }
+        #expect(status.lastAttempt?.outcome == full && status.tidyUpProblem != nil)
+        #expect(try times() == before)
+    }
+
+    @Test func aFullDiskIsNoReasonToRemoveAnythingWithoutACleanCheck() throws {
+        try setUp()
+        try makeHistory(old: [3, 3, 3])
+        let before = try times()
+        let disk = madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
+        let damage = "if [ $command = check ]; then \(Scratch.reportDamage); fi"
+        for hour in [0.0, 1, 2] {
+            let status = try backUp(hour, damage) { $0.diskSpace = disk }
+            #expect(status.damage != nil && status.lastAttempt?.outcome == full)
+        }
+        // Each check is repeated once.
+        #expect(try count("check") == 2 && times() == before)
+        #expect(try count("forget") == 0 && count("prune") == 0)
+    }
+
+    /// Without the size of what stays, nobody knows what is enough.
+    @Test func ifTheEstimateFailsNoneIsRemovedForSpace() throws {
+        try setUp()
+        try makeHistory(old: [3, 3, 3])
+        let before = try times()
+        let status = try backUp(0, "if [ $command = stats ]; then echo '{}'; exit 0; fi") {
+            $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
+        }
+        #expect(status.tidyUpProblem?.contains("unexpected answer") == true)
+        #expect(!status.isTidyUpDue(now: Self.start + 3600, isSpaceShort: true))
+        #expect(try times() == before)
+    }
+
+    @Test func aDiskThatCannotBeMeasuredIsNotFull() throws {
+        try setUp()
+        let status = try backUp(0) { $0.diskSpace = { _ in nil } }
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+    }
+
+    /// restic's text alone is not reliable: on a full disk, it can be this one.
+    @Test func aFullDiskIsNoticedWhateverResticSays() throws {
+        try setUp()
+        try makeHistory(old: [3, 3, 3])
+        let isFull = Mutex(false)
+        let marker = scratch.path(of: "seen")
+        let status = try backUp(
+            0,
+            """
+            if [ $command = backup ]; then
+              touch '\(marker)'
+              echo 'Fatal: unable to save snapshot: open /x-tmp-1: no such file or directory' >&2; exit 1
+            fi
+            """
+        ) {
+            $0.diskSpace = { path in
+                if FileManager.default.fileExists(atPath: marker) { isFull.withLock { $0 = true } }
+                return .init(
+                    volume: 1, free: isFull.withLock { $0 } ? 10_000_000 : 900_000_000_000,
+                    size: 1_000_000_000_000)
+            }
+        }
+        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
+    }
+
+    // MARK: - Size limit
+
+    /// Going over the limit once is fine.
+    @Test func overTheLimitTheOldestGoAndTheBackupIsComplete() throws {
+        try setUp()
+        try expectTheLimitIsKept(destination: configuration().destination)
+    }
+
+    @Test(.enabled(if: Rclone.path != nil, Rclone.missing))
+    func aServerWithALimitIsKeptBelowItToo() throws {
+        try setUp()
+        // The same repository, seen as a bucket.
+        let (server, port) = try Rclone.serve(
+            "s3", ["--auth-key", "test-id,test-secret", "."], in: scratch.url)
+        try secrets.add("test-id", for: SecretName.s3KeyID)
+        try secrets.add("test-secret", for: SecretName.s3Secret)
+        try expectTheLimitIsKept(
+            destination: .s3(
+                try .init(
+                    endpoint: "http://127.0.0.1:\(port)", bucket: "repo", prefix: nil,
+                    region: "eu-central-1")))
+        withExtendedLifetime(server) {}
+    }
+
+    private func expectTheLimitIsKept(destination: Destination) throws {
+        let repository = Repository(restic: scratch.restic())
+        let old = try makeHistory(old: [3, 3, 3, 3])
+        var changed = try configuration()
+        changed.destination = destination
+        changed.sizeLimit = 13_000_000
+        try save(changed)
+        #expect(try backUp(0).lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try count("check") == 0 && times().prefix(4) == old[...])
+
+        try scratch.writeRandomFile("source/new", megabytes: 3)
+        let status = try backUp(1)
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(status.tidyUpProblem == nil)
+        // 15 MB, so one is enough.
+        #expect(try times().prefix(3) == old.suffix(3))
+        #expect(try times().count == 3 + 30 + 1)
+        #expect(try repository.size(of: repository.snapshots()) < 13_000_000)
+        try repository.check(part: "1/1")
+        // Not every hour.
+        let checks = try count("check")
+        _ = try backUp(2)
+        #expect(try count("check") == checks)
+    }
+
+    @Test func aLimitThatIsTooLowRemovesNothingAndSaysSo() throws {
+        try setUp()
+        let old = try makeHistory(old: [3, 3])
+        try scratch.writeRandomFile("source/new", megabytes: 5)
+        var changed = try configuration()
+        changed.sizeLimit = 4_000_000
+        try save(changed)
+        for hour in [0.0, 1, 2] {
+            let status = try backUp(hour)
+            #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+            #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
+        }
+        #expect(try times().prefix(2) == old[...] && count("check") == 1)
+    }
+}

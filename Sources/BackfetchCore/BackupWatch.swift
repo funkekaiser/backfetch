@@ -1,5 +1,5 @@
-/// Notices when a running backup should be stopped: when nothing moves any more, or when downloads
-/// from iCloud are filling this Mac's disk.
+/// Notices when a running backup should be stopped: when nothing moves any more, when downloads from iCloud
+/// are filling this Mac's disk, or when the backup disk is nearly full.
 public struct BackupWatch: Sendable {
     /// Long, because restic reports nothing while macOS downloads one large file.
     static let stallLimit: Duration = .seconds(60 * 60)
@@ -31,7 +31,14 @@ public struct BackupWatch: Sendable {
     }
 
     /// Why the backup should be stopped, or nil if all is well.
-    public func reasonToStop(now: Duration, freeSpace: Int64) -> String? {
+    ///
+    /// - Parameters:
+    ///   - freeSpace: on this Mac.
+    ///   - backupDisk: nil if that cannot be measured, which is no reason to stop.
+    public func reasonToStop(
+        now: Duration, freeSpace: Int64, backupDisk: FullDisk.Space? = nil
+    ) -> String? {
+        if let backupDisk, backupDisk.isBelowMargin { return FullDisk.backupDisk.explanation }
         if isDownloading, freeSpace < Self.floor {
             return "This Mac is running out of space, because files from iCloud have to be "
                 + "downloaded for the backup. Free up some space and try again."

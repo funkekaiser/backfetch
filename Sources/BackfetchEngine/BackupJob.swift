@@ -17,6 +17,8 @@ public struct BackupJob: Sendable {
     var eviction = Eviction()
     /// Bytes free on this Mac.
     var freeSpace: @Sendable () -> Int64 = { Self.measureFreeSpace() }
+    /// The space on the disk with this folder, or nil if it cannot be measured.
+    var diskSpace: @Sendable (String) -> FullDisk.Space? = Volumes.space
     /// Where restic puts temporary files.
     var temporaryFolder = FileManager.default.temporaryDirectory
     /// How many seconds a folder may take to answer.
@@ -122,7 +124,10 @@ public struct BackupJob: Sendable {
         /// Files that restic was not told to read, because there is no space to download them, and
         /// files that were in use.
         var gaps: [MissedItem] = []
-        var isBackupDiskFull = false
+        /// The backup folder, or nil for a server.
+        var folder: String?
+        /// If the backup disk is full, how many bytes have to be free before the next try.
+        var mustBeFree: Int64?
 
         var result: BackupResult { resticResult.withGaps(gaps) }
     }
@@ -145,10 +150,10 @@ public struct BackupJob: Sendable {
         // Said explicitly, so that it is the folder whose free space we look at.
         repository.restic.environment["TMPDIR"] = temporaryFolder.path
         guard !repository.isReadOnly else { throw ReadOnlyDestination() }
-        var folder: String?
-        if case .folder = configuration.destination {
-            folder = String(repository.restic.repository.trimmingPrefix("local:"))
-        }
+        let folder: String? =
+            if case .folder = configuration.destination {
+                String(repository.restic.repository.trimmingPrefix("local:"))
+            } else { nil }
         var stoppable = repository
         stoppable.shouldStop = stop.now
         try stoppable.unlockStale()
@@ -156,18 +161,32 @@ public struct BackupJob: Sendable {
         if areSomeUnreadable { status.suspectDamage(now: start) }
         let parent = Snapshot.parent(from: snapshots, host: configuration.host, now: start)
 
-        var backup = try runRestic(
-            repository, configuration, parent: parent, status: &status, progress: progress,
-            stop: stop)
+        // The real time, because it is compared with the dates of files.
+        let realStart = Date.now
+        let backupDisk = { @Sendable [diskSpace] in folder.flatMap(diskSpace) }
+        var backup =
+            if backupDisk()?.isBelowMargin == true {
+                FinishedBackup(
+                    repository: repository, time: start,
+                    resticResult: .failed(reason: FullDisk.backupDisk.explanation))
+            } else {
+                try runRestic(
+                    repository, configuration, parent: parent, backupDisk: backupDisk,
+                    status: &status, progress: progress, stop: stop)
+            }
+        backup.folder = folder
         switch backup.resticResult {
         case .failed(let reason):
-            guard
+            let space = backupDisk()
+            guard stop.now() == nil,
                 let full = FullDisk(
-                    reason: reason, backupDisk: folder.flatMap(Volumes.space),
-                    mac: Volumes.space(at: temporaryFolder.path))
+                    reason: reason, backupDisk: space, mac: diskSpace(temporaryFolder.path))
             else { break }
             backup.resticResult = .failed(reason: full.explanation)
-            backup.isBackupDiskFull = full.includesBackupDisk
+            if full.includesBackupDisk, let folder, let space {
+                backup.mustBeFree = space.goal(
+                    afterWriting: Volumes.bytesWritten(to: folder + "/data", since: realStart))
+            }
         case .incomplete(let id, _), .complete(let id, _):
             // restic has been seen to report a snapshot that is not at the destination.
             try repository.confirm(snapshotID: id)
@@ -188,61 +207,73 @@ public struct BackupJob: Sendable {
         // the snapshot there twice, so it is not stopped at once. If it fails, the snapshot is kept for good.
         switch backup.result {
         case .failed:
-            guard backup.isBackupDiskFull else { return }
+            guard backup.mustBeFree != nil else { return }
         case .complete(let id, _):
             _ = try? backup.repository.label(snapshotID: id, with: Retention.complete)
         case .incomplete(let id, _):
             _ = try? backup.repository.label(snapshotID: id, with: Retention.incomplete)
         }
-        if status.isTidyUpDue(now: attempt.start) {
+        // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
+        let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
+        if status.isTidyUpDue(now: attempt.start, isSpaceShort: ((try? missing()) ?? 0) > 0) {
             tidyUp(
-                stoppable, after: backup, configuration, status: &status, attempt: &attempt,
-                progress: progress)
-        } else if backup.isBackupDiskFull, status.damage == nil {
-            // What the failed backup left behind would keep the disk full. This removes only data that no
-            // snapshot uses, never a snapshot. If it fails as well, the reason we have is still the right one.
-            progress.enter(.makingRoom)
-            try? stoppable.prune()
+                stoppable, after: backup, configuration, missing: missing, status: &status,
+                attempt: &attempt, progress: progress)
         }
+    }
+
+    /// How many bytes have to be freed, on a full backup disk or because of the size limit.
+    private func missingSpace(
+        in repository: Repository, after backup: FinishedBackup, _ configuration: Configuration
+    ) throws -> Int64 {
+        if let mustBeFree = backup.mustBeFree {
+            // If the disk is gone by now, nothing can be removed from it.
+            return backup.folder.flatMap(diskSpace).map { mustBeFree - $0.free } ?? 0
+        }
+        if configuration.sizeLimit == nil { return 0 }
+        return configuration.excess(of: try repository.size(of: repository.snapshots()))
     }
 
     private func tidyUp(
         _ repository: Repository, after backup: FinishedBackup, _ configuration: Configuration,
-        status: inout Status, attempt: inout Status.Attempt, progress: ProgressReport
+        missing: () throws -> Int64, status: inout Status, attempt: inout Status.Attempt,
+        progress: ProgressReport
     ) {
         progress.enter(.checking)
         let now = attempt.start
-        var wasCheckClean = false
         do {
             try repository.tidyUp(
                 newest: backup.time,
-                part: configuration.destination.checkPart(cleanChecks: status.cleanChecks)
-            ) {
-                wasCheckClean = true
-                status.recordCleanCheck()
-                attempt.outcome = .init(backup.result, isDamaged: false)
-                try save(status, with: attempt)
-                progress.enter(.makingRoom)
-            }
-            status.tidyUpProblem = nil
+                part: configuration.destination.checkPart(cleanChecks: status.cleanChecks),
+                freeSpace: { backup.folder.flatMap(diskSpace)?.free }, missing: missing,
+                onCleanCheck: {
+                    status.recordCleanCheck()
+                    attempt.outcome = .init(backup.result, isDamaged: false)
+                    try save(status, with: attempt)
+                    progress.enter(.makingRoom)
+                })
+            status.planTidyUp(now: now, inDays: 7)
         } catch RepositoryError.restic(.stopped, _), RepositoryError.restic(.locked, _) {
             // Locked means that something else uses the repository, such as a restore.
             return
         } catch RepositoryError.damaged(let detail) {
             status.damage = detail
-            status.tidyUpProblem = nil
+            status.planTidyUp(now: now, inDays: 1)
             attempt.outcome = .init(backup.result, isDamaged: true)
+        } catch let error as RepositoryError where error == .spaceDidNotAppear {
+            // Tomorrow it would remove more backups for nothing.
+            status.planTidyUp(now: now, problem: "\(error)", inDays: 7)
         } catch {
-            status.tidyUpProblem = "\(error)"
+            status.planTidyUp(now: now, problem: "\(error)", inDays: 1)
         }
-        status.planTidyUp(now: now, wasCheckClean: wasCheckClean)
     }
 
     // MARK: - Running restic
 
     private func runRestic(
         _ repository: Repository, _ configuration: Configuration, parent: Snapshot?,
-        status: inout Status, progress: ProgressReport, stop: StopRequest
+        backupDisk: @escaping @Sendable () -> FullDisk.Space?, status: inout Status,
+        progress: ProgressReport, stop: StopRequest
     ) throws -> FinishedBackup {
         let start = now()
         // What this scan cannot read, restic usually cannot read either, and reports it. In case it can
@@ -267,7 +298,9 @@ public struct BackupJob: Sendable {
                     parent: parent.id, without: scan.unnoticed, temporaryFolder: temporaryFolder)
                 usedParent = reducedParent?.id
             } catch RepositoryError.restic(.other, let reason?)
-                where FullDisk.isMentioned(in: reason)
+                where FullDisk(
+                    reason: reason, backupDisk: backupDisk(), mac: diskSpace(temporaryFolder.path))
+                != nil
             {
                 return FinishedBackup(
                     repository: repository, time: start, resticResult: .failed(reason: reason))
@@ -287,7 +320,7 @@ public struct BackupJob: Sendable {
             tooLarge: tooLarge,
             evictions: EvictionQueue(scan: scan, eviction: eviction, shouldStop: stop.afterGrace),
             system: iCloud, isDownloading: isDownloading, freeSpace: freeSpace,
-            temporaryFolder: temporaryFolder,
+            backupDisk: backupDisk, temporaryFolder: temporaryFolder,
             onProgress: progress.count, shouldStop: stop.now)
         progress.enter(.backingUp)
         let outcome = try pass.run(parent: usedParent.map { .snapshot($0) } ?? .nothing)

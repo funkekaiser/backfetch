@@ -15,10 +15,27 @@ public enum FullDisk: Equatable, Sendable {
         /// Bytes that can still be written.
         public var free: Int64
 
+        /// Bytes that fit on the volume when it is empty.
+        public var size: Int64
+
         /// Creates a value.
-        public init(volume: Int32, free: Int64) {
+        public init(volume: Int32, free: Int64, size: Int64) {
             self.volume = volume
             self.free = free
+            self.size = size
+        }
+
+        /// What has to stay free on a backup disk: 2%. restic needs space to clean up.
+        private var margin: Int64 { size / 50 }
+
+        /// Whether a backup to this disk has to be stopped.
+        public var isBelowMargin: Bool { free < margin }
+
+        /// How many bytes have to be free on a backup disk before the next try. Nobody knows how much that one
+        /// needs, so it gets twice of what the stopped one had written. That doubles each time until it is
+        /// enough. At least 2% of the disk, so that this is not needed every hour.
+        public func goal(afterWriting written: Int64) -> Int64 {
+            margin + max(2 * written, margin)
         }
     }
 
@@ -28,14 +45,22 @@ public enum FullDisk: Equatable, Sendable {
 
     /// Nil if restic failed for another reason, or if neither disk is known to be full.
     ///
+    /// For the backup disk, the free space alone decides. On a full one, restic can also end with "no such file
+    /// or directory".
+    ///
     /// - Parameters:
-    ///   - reason: restic's explanation.
+    ///   - reason: restic's explanation, or ours if the margin of the backup disk was reached.
     ///   - backupDisk: nil if that is not known, as for a server.
     ///   - mac: the volume with restic's temporary files, or nil if that is not known.
     public init?(reason: String, backupDisk: Space?, mac: Space?) {
-        guard Self.isMentioned(in: reason) else { return nil }
-        let isBackupDiskFull = backupDisk.map { $0.free < Self.limit } ?? false
-        let isMacFull = mac.map { $0.free < Self.limit } ?? false
+        // Once restic is stopped, it removes its unfinished files, and the disk can be just above the margin.
+        if reason == Self.backupDisk.explanation {
+            self = .backupDisk
+            return
+        }
+        let isBackupDiskFull =
+            backupDisk.map { $0.free < Self.limit || $0.isBelowMargin } ?? false
+        let isMacFull = Self.isMentioned(in: reason) && mac.map { $0.free < Self.limit } ?? false
         switch (isBackupDiskFull, isMacFull) {
         case (true, true): self = backupDisk?.volume == mac?.volume ? .backupDisk : .both
         case (true, false): self = .backupDisk
@@ -45,7 +70,7 @@ public enum FullDisk: Equatable, Sendable {
     }
 
     /// Whether restic says that some disk is full.
-    public static func isMentioned(in reason: String) -> Bool {
+    static func isMentioned(in reason: String) -> Bool {
         reason.contains("no space left on device")
     }
 
@@ -56,8 +81,9 @@ public enum FullDisk: Equatable, Sendable {
     public var explanation: String {
         switch self {
         case .backupDisk:
-            "The backup disk is full, so nothing new can be backed up. Delete other files on "
-                + "the disk, but nothing in the backup folder, or use a larger disk."
+            "The backup disk is full. Backfetch removes old backups if that helps, and tries again. You can "
+                + "also delete other files on the disk, but nothing in the backup folder, or use a larger "
+                + "disk."
         case .mac:
             "This Mac is running out of space, and a backup needs some for temporary files. Free up "
                 + "some space on this Mac and try again."

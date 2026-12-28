@@ -55,7 +55,7 @@ tagging changes it.
   iCloud-only files again, every time until the repository is repaired. Nothing is missed.
 - A folder that the scan cannot read completely is left out of it too.
 - The snapshot's time is when the scan began, so that no change falls in between. It is in UTC, like the
-  hours, days and months that are kept.
+  hours, days and weeks that are kept.
 - A snapshot with a date in the future is never the parent, because the clock was wrong. If there is no other,
   everything is read once, and iCloud-only files are downloaded again. A file that was changed while the clock
   was behind can be missed.
@@ -93,13 +93,13 @@ Evidence: [restic-findings.md](restic-findings.md).
 
 **Full disks**
 
-- **Full backup disk:** nothing is removed just to make room. The failed backup runs `prune`, which frees
-  what it had written itself, and not even that while there is damage. If the weekly tidy-up is due, it runs
-  instead, with the same rules as always, or a full disk would stop it for good. The user is told to delete
-  other files there, but nothing in the backup folder, or to use a larger disk. A full server is not
-  recognised: there the tidy-up waits for the next backup that works.
-- "No space left" can mean the backup disk or this Mac, where restic keeps temporary files. The free space
-  of both decides, and only a full backup disk is pruned. If neither seems full, restic's text is shown.
+- **Full backup disk:** 2% of it stay free, because restic needs space to clean up. A backup that reaches this
+  margin is stopped and has failed. The [clean-up](#removing-old-backups) then makes room.
+- Whether the backup disk is full is measured. restic's text does not always say so. If it says "no space
+  left" and this Mac is full, where restic keeps temporary files, the user is told that instead. If neither is
+  full, restic's text is shown.
+- A full server is not recognised: the backup fails, and nothing is removed for it. That is what the size
+  limit is for.
 - **Small Macs:** as soon as restic has finished a file that was iCloud-only before the run, evict it again:
   the local copy is removed, the file itself stays in iCloud. Never evict a file that was local, or one that
   changed since. Files in iCloud-only folders are not known before, so they are not evicted.
@@ -121,26 +121,46 @@ Evidence: [restic-findings.md](restic-findings.md).
 
 ### Removing old backups
 
-**A backup only adds. One weekly step removes, and any doubt means that nothing is removed.** This is on
-from the start, also in the beta, to find mistakes in it early. This section describes what is built. The
-[new clean-up](#clean-up-when-space-runs-out-planned) will change what is kept.
+**A backup only adds. One function removes, and any doubt means that nothing is removed.**
 
 **Labels:** a new snapshot has only the tag `backfetch`. Once the result is known, it gets the label `complete`
 or `incomplete`. An incomplete backup never replaces a complete one. Without a label, for example after a
 crash, a backup is never removed.
 
-**The weekly tidy-up** runs after a backup that made a snapshot or found the backup disk full, and stops at
-the first problem:
+**The clean-up** runs once a week after a backup, and at once if the backup disk is full or the size limit is
+exceeded. It stops at the first problem:
 
 1. `restic check` has to find no damage.
 2. The backup that has just run must have the latest date. If not, the clock is or was wrong.
-3. `restic forget` keeps, for each label, the last backup of each of the last 168 hours and 30 days that
-   have one, and of every month.
-4. `restic prune` frees the space.
+3. Thin out: `restic forget` keeps, for each label, the last backup of each of the last 24 hours and 30 days
+   that have one, and of every week. Then `restic prune` frees the space.
+4. If there is enough space, stop here.
+5. Otherwise the oldest backups may go, but only if there has ever been a complete one. **Never** those of
+   the newest 30 days that have a backup, the newest complete one, or any without a label.
+6. Find the smallest number of them that frees enough. If even all are too few, remove none for space.
+7. Remove exactly these in one step, then `prune`.
+8. Measure whether the space has appeared.
 
-After a check that was not clean, it is tried again the next day, after a stopped one with the next backup.
-If a later step fails, it is tried again after a week, and the status says why old backups are not being
-removed. At a sign of damage it does not wait for the week to end.
+**After any problem,** the status names it, and the next try is a day later, also if the disk is still full.
+The one exception: if backups were removed and the space did not appear, the next try is a week later, because
+each one would cost more backups for nothing. What was only stopped is tried again with the next backup.
+
+- **How much is enough on a disk:** nobody knows what the stopped backup still needed. The target is twice what
+  it had written, at least 2% of the disk, in addition to the margin. If the next one does not fit either, the
+  target grows by itself. There is no loop: the next hourly backup is the next try.
+- **Size limit,** for servers and cloud storage, which never get full. A backup may go over it. Then the size of
+  the backups has to come down to 2% below the limit. Setup suggests twice the size of the files, with
+  those only in iCloud *(planned)*. Without a limit, only steps 1 to 3 remove anything there.
+- **How much a removal frees:** the data of all backups minus the data of those that would stay, both from
+  `restic stats --mode raw-data`. It removes nothing, and matched the real gain
+  ([restic-findings.md](restic-findings.md#space)). The sizes of the removed backups say nothing: they
+  share data with later ones.
+- The search needs about ten such estimates of a few seconds each. With a size limit, one runs after every
+  backup. Untested with a large backup on a slow disk or a server.
+- On a disk, `prune` works in steps of at most half the free space. If space is short, it runs with
+  `--max-unused 0`, or up to 5% would stay unused. Never use `--unsafe-recover-no-free-space`.
+- *Planned:* setup says that the oldest backups go when space runs out, and the app shows how far back they
+  reach.
 
 **The check:**
 
@@ -155,11 +175,14 @@ removed. At a sign of damage it does not wait for the week to end.
 
 **Known gaps:**
 
-- Versions between two kept backups are lost. Months are kept for good, so every disk is full one day.
+- Versions between two kept backups are lost, and the oldest backups once space runs out.
+- The size limit counts the data of the backups. What failed backups leave on a server is not in it until the
+  next clean-up.
+- After a problem, what a failed backup has written can keep the disk full until the next clean-up.
 - An incomplete backup can replace an earlier incomplete one that has missed other files, such as one made
   while an external disk was connected.
 - What disappears without a message counts as deleted, such as a disk mounted inside a source. The backup is
-  called complete and can replace fuller ones of the same hour, day or month.
+  called complete and can replace fuller ones of the same hour, day or week.
 - Backups made while the clock was behind are thinned out by their wrong dates. One from the future stops
   all removal until its date has come or it is removed by hand with `restic forget <ID>`.
 - Data that goes bad is not noticed before its part is read. It affects all backups that use it, so only a
@@ -286,40 +309,6 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
 - **Demo mode, from the start:** made-up sample data. It never reads the user's files, settings or Keychain,
   and never starts a backup. Only development builds contain it. The website's screenshots use it.
 
-### Clean-up when space runs out (planned)
-
-It replaces today's numbers for keeping backups and the rule that a full disk never leads to removing them.
-2% of the backup disk stays free, because restic needs space to clean up. A backup that reaches this margin
-is stopped and has failed. The clean-up runs then, and once a week:
-
-1. Check as today. If it is not clean, remove nothing.
-2. If a backup has a later date than this one, the clock is wrong: remove nothing.
-3. Thin out: 24 hourly and 30 daily backups, then weekly ones. `prune` in steps of at most half the free
-   space, and with `--max-unused 0` if space is short.
-4. If there is enough space, or this is only the weekly turn, stop here.
-5. Otherwise the oldest backups may go, but only if there has ever been a complete one. **Never** those of
-   the newest 30 days that have a backup, the newest complete one, or any without a label.
-6. Find the smallest number of them that frees enough. If even all are too few, remove none, say that the
-   disk is too small, and try again only once a day.
-7. Remove exactly these in one step, then `prune`.
-8. Measure. If the space did not appear, say so, and remove nothing more for space until the next weekly
-   turn. There is no loop: the next hourly start is the next try.
-
-- **How much is enough:** nobody knows what the stopped backup still needed. The target is twice what it had
-  written, at least 2% of the disk. If the next one does not fit either, the target grows by itself.
-- **How much a removal frees:** the data of all backups minus the data of those that would stay, both from
-  `restic stats --mode raw-data`. It removes nothing, and matched the real gain in a test
-  ([restic-findings.md](restic-findings.md#space)). The sizes of the removed backups say nothing: they
-  share data with later ones.
-- Never use `--unsafe-recover-no-free-space`.
-- **Servers and cloud storage:** only steps 1 to 3 at first. Later a size limit for the repository, by
-  default twice the size of the files with those only in iCloud, takes the place of the free space. If the
-  server is full before that, the backup fails, the app says so, and nothing is removed for it.
-- Setup says that the oldest backups go when space runs out. The app shows how far back they reach.
-
-**Open:** how long the estimate, the check and `prune` take with a large backup and hundreds of snapshots, and
-whether less than 2% is enough.
-
 ### Permissions and Keychain
 
 Conclusions from [the tests](restic-findings.md#macos-permissions-and-keychain):
@@ -342,9 +331,8 @@ Conclusions from [the tests](restic-findings.md#macos-permissions-and-keychain):
 4. Setup, and typing in the key again.
 5. Menu, demo mode, missed files, simple restore, notifications for problems. Now it can be used, next to an
    existing backup.
-6. The new clean-up, before the first tester.
+6. The clean-up when space runs out, and the size limit: done in the libraries.
 7. The dog, all notifications, timeline, file history, report, and turning Backfetch off.
-8. The size limit for servers.
 
 ## Next, after the first version: a second backup location (planned)
 
@@ -407,13 +395,13 @@ Backfetch collects no usage data.
   a disk, SFTP and S3 (`rclone` plays the server), also with failures such as a full disk or damaged data.
   For files that are too large, free space and iCloud are simulated.
 - **Random histories:** `make stress` makes backups over many months with missing sources, killed restic,
-  wrong clocks and damage. It checks that only labelled backups were removed, only right after a clean
-  check, that all promised ones are there, and that all can be read. `make gate` runs a few short ones.
+  wrong clocks, damage, full disks and size limits. It checks that only labelled backups were removed, only
+  right after a clean check and never for nothing, that all promised ones are there, and that all can be
+  read. `make gate` runs a few short ones.
 - **Phase 2, not covered yet:** a power cut or crash of Backfetch itself, real SFTP servers and S3 providers,
   and, to be tried by hand, the real Keychain and scanning and evicting real iCloud files.
 - **Phase 3 (planned), automatic:** the real program, killed at random moments, started twice at once, and
-  with broken files; setup broken off after every step; the clean-up with random histories and small disk
-  images that fill up; pictures of every window in demo mode.
+  with broken files; setup broken off after every step; pictures of every window in demo mode.
 - **Phase 3 (planned), by hand:** setup from scratch, a scheduled backup with the app closed, and one evicted
   file, backed up, restored and compared.
 - **Before relying on it:** run it next to an existing backup, not instead of it, until several real

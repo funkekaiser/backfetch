@@ -158,13 +158,19 @@ final class TestDisk {
     private var mountPoint: URL?
 
     /// Makes a new disk, or a copy of another one with the same UUID.
-    init(in folder: URL, copyOf other: TestDisk? = nil) throws {
+    init(
+        in folder: URL, copyOf other: TestDisk? = nil, megabytes: Int = 20,
+        fileSystem: String = "HFS+"
+    ) throws {
         image = folder.appending(path: "disk-\(UUID().uuidString).dmg")
         if let other {
             try FileManager.default.copyItem(at: other.image, to: image)
         } else {
             try Self.hdiutil(
-                ["create", "-size", "20m", "-fs", "HFS+", "-volname", "Test", image.path])
+                [
+                    "create", "-size", "\(megabytes)m", "-fs", fileSystem, "-volname", "Test",
+                    image.path,
+                ])
         }
     }
 

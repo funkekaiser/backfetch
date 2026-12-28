@@ -62,7 +62,7 @@ struct StatusTests {
         ] as [Status.Outcome])
     func survivesBeingSaved(outcome: Status.Outcome) throws {
         var status = status((1.23456, outcome))
-        status.planTidyUp(now: now, wasCheckClean: true)
+        status.planTidyUp(now: now, problem: "no space", inDays: 1)
         let data = try JSONEncoder().encode(status)
         #expect(try JSONDecoder().decode(Status.self, from: data) == status)
     }
@@ -122,7 +122,7 @@ struct StatusTests {
         let many = (1...5).map { MissedItem(path: "/\($0)", reason: "no") }
         var status = status((1, .incomplete(missed: many)))
         status.damage = "pack x does not exist"
-        status.tidyUpProblem = "no\nspace"
+        status.planTidyUp(now: now, problem: "no\nspace", inDays: 1)
         #expect(
             status.summary(now: now) == """
                 The stored backups are damaged, and some files may not be restorable: pack x does not \
@@ -132,24 +132,32 @@ struct StatusTests {
                 """)
     }
 
-    private func due(daysAgo: Double, wasCheckClean: Bool = true) -> Status {
+    private func due(daysAgo: Double, problem: String? = nil) -> Status {
         var status = Status()
-        status.planTidyUp(now: hoursAgo(daysAgo * 24), wasCheckClean: wasCheckClean)
+        status.planTidyUp(
+            now: hoursAgo(daysAgo * 24), problem: problem, inDays: problem == nil ? 7 : 1)
         return status
     }
 
     /// The last one is from a time when the clock was wrong.
     @Test(
         arguments: [
-            (6.9, true, false), (7, true, true), (0.9, false, false), (1, false, true),
-            (-1, true, true),
+            (6.9, nil, false), (7, nil, true), (0.9, "no", false), (1, "no", true), (-1, nil, true),
         ]
-            as [(Double, Bool, Bool)])
-    func tidiesUpWeeklyAndTriesAgainADayAfterACheckThatWasNotClean(
-        daysAgo: Double, wasCheckClean: Bool, isDue: Bool
+            as [(Double, String?, Bool)])
+    func tidiesUpWeeklyAndTriesAgainADayAfterAProblem(
+        daysAgo: Double, problem: String?, isDue: Bool
     ) {
-        #expect(due(daysAgo: daysAgo, wasCheckClean: wasCheckClean).isTidyUpDue(now: now) == isDue)
+        #expect(due(daysAgo: daysAgo, problem: problem).isTidyUpDue(now: now) == isDue)
         #expect(Status().isTidyUpDue(now: now))
+    }
+
+    @Test func ifSpaceRunsOutItIsDueAtOnceUnlessThereIsAProblem() {
+        #expect(due(daysAgo: 0).isTidyUpDue(now: now, isSpaceShort: true))
+        #expect(!due(daysAgo: 0.9, problem: "no").isTidyUpDue(now: now, isSpaceShort: true))
+        var status = due(daysAgo: 0)
+        status.damage = "pack x is damaged"
+        #expect(!status.isTidyUpDue(now: now, isSpaceShort: true))
     }
 
     /// But not after every backup, for a sign that never goes away.
@@ -157,7 +165,7 @@ struct StatusTests {
         var status = due(daysAgo: 1)
         status.suspectDamage(now: now)
         #expect(status.isTidyUpDue(now: now))
-        status = due(daysAgo: 0.1, wasCheckClean: false)
+        status = due(daysAgo: 0.1, problem: "no")
         status.suspectDamage(now: now)
         #expect(!status.isTidyUpDue(now: now))
     }

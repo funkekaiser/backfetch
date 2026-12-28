@@ -17,6 +17,8 @@ struct BackupPass: Sendable {
     /// Whether restic may download anything.
     let isDownloading: Bool
     let freeSpace: @Sendable () -> Int64
+    /// The space on the backup disk, or nil if it cannot be measured, as for a server.
+    let backupDisk: @Sendable () -> FullDisk.Space?
     let temporaryFolder: URL
     let onProgress: @Sendable (BackupMessage.Progress) -> Void
     let shouldStop: @Sendable () -> String?
@@ -87,7 +89,8 @@ struct BackupPass: Sendable {
             shouldStop: {
                 shouldStop()
                     ?? state.withLock {
-                        $0.watch.reasonToStop(now: Self.uptime, freeSpace: freeSpace())
+                        $0.watch.reasonToStop(
+                            now: Self.uptime, freeSpace: freeSpace(), backupDisk: backupDisk())
                     }
             })
         evictions.finish()

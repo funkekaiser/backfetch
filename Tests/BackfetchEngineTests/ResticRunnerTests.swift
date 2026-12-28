@@ -99,6 +99,25 @@ struct ResticRunnerTests {
         #expect(lines.all.count == 70)
     }
 
+    /// Not only whole lines count as a sign that there is more to come.
+    @Test func waitsForTheEndOfALineThatArrivesSlowly() throws {
+        let restic = try scratch.fakeRestic(
+            "(for i in 1 2 3 4; do sleep 2; printf $i; done) & exit 0")
+        let lines = Lines()
+        _ = try restic.run([], onLine: lines.add)
+        #expect(lines.all == ["1234"])
+    }
+
+    /// A list can be one line of many megabytes.
+    @Test func readsAVeryLongLine() throws {
+        let restic = try scratch.fakeRestic("head -c 50000000 /dev/zero; echo; echo end")
+        let lines = Lines()
+        let start = Date.now
+        _ = try restic.run([], onLine: lines.add)
+        #expect(lines.all.map(\.utf8.count) == [50_000_000, 3])
+        #expect(Date.now.timeIntervalSince(start) < 30)
+    }
+
     /// The script goes on only when its first line has arrived.
     @Test func everyLineArrivesAtOnce() throws {
         let marker = scratch.url.appending(path: "arrived").path

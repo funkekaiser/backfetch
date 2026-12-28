@@ -65,18 +65,19 @@ public struct ResticRunner: Sendable {
 
         // Both streams must be read at the same time, or restic blocks when one of them is full.
         let gate = Mutex(())
-        let activity = Mutex((waitingLines: 0, last: ContinuousClock.now))
+        let activity = Mutex((busyReaders: 0, last: ContinuousClock.now))
+        let setBusy: @Sendable (Bool) -> Void = { isBusy in
+            activity.withLock { $0 = ($0.busyReaders + (isBusy ? 1 : -1), .now) }
+        }
         let deliver: @Sendable (String) -> Void = { line in
-            activity.withLock { $0.waitingLines += 1 }
             gate.withLock { _ in
                 onOutput(line)
                 onLine(line)
             }
-            activity.withLock { $0 = ($0.waitingLines - 1, .now) }
         }
         let readers = DispatchGroup()
-        Self.read(process.output, in: readers, onLine: deliver)
-        Self.read(process.errors, in: readers, onLine: deliver)
+        Self.read(process.output, in: readers, setBusy: setBusy, onLine: deliver)
+        Self.read(process.errors, in: readers, setBusy: setBusy, onLine: deliver)
         Self.send(password + "\n", to: process.input)
 
         var stopReason: String?
@@ -95,8 +96,12 @@ public struct ResticRunner: Sendable {
         // Read everything that restic wrote, however long that takes. Only then stop, because a
         // child of restic, such as ssh, can keep the streams open.
         while readers.wait(timeout: .now() + 0.2) == .timedOut {
-            let (waitingLines, last) = activity.withLock { $0 }
-            if waitingLines == 0, max(last, exitTime).duration(to: .now) >= Self.silence { break }
+            let (busyReaders, last) = activity.withLock { $0 }
+            if busyReaders == 0, max(last, exitTime).duration(to: .now) >= Self.silence,
+                !Self.hasMore(process.output), !Self.hasMore(process.errors)
+            {
+                break
+            }
         }
         return Exit(code: process.exitCode, stopReason: stopReason)
     }
@@ -117,8 +122,15 @@ public struct ResticRunner: Sendable {
         try? handle.close()
     }
 
+    /// Whether something waits to be read. On a very busy Mac, a reader can be late by seconds.
+    private static func hasMore(_ handle: FileHandle) -> Bool {
+        var stream = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        return poll(&stream, 1, 0) > 0
+    }
+
     private static func read(
         _ handle: FileHandle, in group: DispatchGroup,
+        setBusy: @escaping @Sendable (Bool) -> Void,
         onLine: @escaping @Sendable (String) -> Void
     ) {
         group.enter()
@@ -132,13 +144,22 @@ public struct ResticRunner: Sendable {
                 let count = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)
                 if count < 0, errno == EINTR { continue }
                 if count <= 0 { break }
-                pending.append(contentsOf: buffer[..<count])
-                while let end = pending.firstIndex(of: UInt8(ascii: "\n")) {
-                    onLine(String(decoding: pending[pending.startIndex..<end], as: UTF8.self))
-                    pending = Data(pending[(end + 1)...])
+                setBusy(true)
+                // Only what is new can have a line break: a line can be many megabytes long.
+                var rest = buffer[..<count]
+                while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
+                    pending.append(contentsOf: rest[..<end])
+                    onLine(String(decoding: pending, as: UTF8.self))
+                    pending.removeAll()
+                    rest = rest[(end + 1)...]
                 }
+                pending.append(contentsOf: rest)
+                setBusy(false)
             }
-            if !pending.isEmpty { onLine(String(decoding: pending, as: UTF8.self)) }
+            guard !pending.isEmpty else { return }
+            setBusy(true)
+            onLine(String(decoding: pending, as: UTF8.self))
+            setBusy(false)
         }
     }
 }

@@ -34,9 +34,11 @@ You will be able to leave out folders. Other disks and folders outside your home
   and 30 days that have one, and of every week. It removes the others once a week. A backup that is known to
   be incomplete never replaces a complete one.
 - **The oldest backups, once space runs out.** When the backup disk is full, or the backups on a server have
-  reached the size limit that you set, Backfetch removes the oldest ones, but no more than needed. It never
-  removes those of the last 30 days that have one, or the newest complete one. If that is not enough, it
-  removes none for space and tells you.
+  reached the size limit that you set, Backfetch removes the oldest ones, a few at a time. It never removes
+  those of the last 30 days that have one, or the newest complete one, and none for space before there is a
+  complete one. Nobody knows beforehand how much space a backup needs. So some old ones can be gone although
+  the new one does not fit in the end. Backfetch then tells you.
+- **The last 2% of the backup disk,** but no more than 20 GB. They have to stay free for cleaning up.
 - **Nothing is removed at all** unless a check has found no damage right before.
 - **Someone who takes over your Mac.** A person or a harmful program with access to your account may
   also be able to delete the backup.
@@ -54,7 +56,7 @@ You will be able to leave out folders. Other disks and folders outside your home
   apps change all the time, so nearly every backup would be incomplete.
 - **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,
   it has to be downloaded for a moment. If there is no room for that, it is left out and named, and
-  everything else is backed up. The exception is a folder whose list of contents is itself only in iCloud:
+  everything else is backed up. With less than 3 GB of free space, none is downloaded. The exception is a folder whose list of contents is itself only in iCloud:
   its files are not known beforehand, so a very large one there, or less than 2 GB of free space, can stop
   the whole backup. Files downloaded from such a folder also stay on this Mac after the backup.
 - **A file that was changed without a new time and moved to iCloud before the next backup.** A few

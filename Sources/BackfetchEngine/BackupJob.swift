@@ -16,7 +16,10 @@ public struct BackupJob: Sendable {
     var iCloud = FileSystem.real
     var eviction = Eviction()
     /// Bytes free on this Mac.
-    var freeSpace: @Sendable () -> Int64 = { Self.measureFreeSpace() }
+    var freeSpace: @Sendable () -> Int64 = {
+        // Not knowing is no reason to stop a backup.
+        Volumes.space(at: NSHomeDirectory())?.free ?? .max
+    }
     /// The space on the disk with this folder, or nil if it cannot be measured.
     var diskSpace: @Sendable (String) -> FullDisk.Space? = Volumes.space
     /// Where restic puts temporary files.
@@ -183,7 +186,7 @@ public struct BackupJob: Sendable {
                     reason: reason, backupDisk: space, mac: diskSpace(temporaryFolder.path))
             else { break }
             backup.resticResult = .failed(reason: full.explanation)
-            if full.includesBackupDisk, let folder, let space {
+            if full == .backupDisk, let folder, let space {
                 backup.mustBeFree = space.goal(
                     afterWriting: Volumes.bytesWritten(to: folder + "/data", since: realStart))
             }
@@ -196,7 +199,7 @@ public struct BackupJob: Sendable {
 
     /// Labels the snapshot and tidies up if that is due, also if the backup disk was too full for a snapshot.
     /// The result is saved by now, so only damage changes the outcome. Other problems are noted, and what was
-    /// stopped stays due.
+    /// stopped is tried again.
     private func finish(
         _ backup: FinishedBackup, _ configuration: Configuration, status: inout Status,
         attempt: inout Status.Attempt, progress: ProgressReport, stop: StopRequest
@@ -241,12 +244,14 @@ public struct BackupJob: Sendable {
     ) {
         progress.enter(.checking)
         let now = attempt.start
+        var isCheckClean = false
         do {
             try repository.tidyUp(
                 newest: backup.time,
                 part: configuration.destination.checkPart(cleanChecks: status.cleanChecks),
                 freeSpace: { backup.folder.flatMap(diskSpace)?.free }, missing: missing,
                 onCleanCheck: {
+                    isCheckClean = true
                     status.recordCleanCheck()
                     attempt.outcome = .init(backup.result, isDamaged: false)
                     try save(status, with: attempt)
@@ -254,8 +259,11 @@ public struct BackupJob: Sendable {
                 })
             status.planTidyUp(now: now, inDays: 7)
         } catch RepositoryError.restic(.stopped, _), RepositoryError.restic(.locked, _) {
-            // Locked means that something else uses the repository, such as a restore.
-            return
+            // Locked means that something else uses the repository, such as a restore. The check is still due
+            // then. After it, some backups may be gone already, and nobody has measured whether that helped.
+            if isCheckClean {
+                status.planTidyUp(now: now, problem: "\(RepositoryError.unfinished)", inDays: 1)
+            }
         } catch RepositoryError.damaged(let detail) {
             status.damage = detail
             status.planTidyUp(now: now, inDays: 1)
@@ -324,7 +332,6 @@ public struct BackupJob: Sendable {
             onProgress: progress.count, shouldStop: stop.now)
         progress.enter(.backingUp)
         let outcome = try pass.run(parent: usedParent.map { .snapshot($0) } ?? .nothing)
-        status.unexpectedOutput = outcome.unexpectedOutput
         if outcome.suggestsDamage { status.suspectDamage(now: start) }
         return FinishedBackup(
             repository: repository, time: start, resticResult: outcome.result,
@@ -344,13 +351,6 @@ public struct BackupJob: Sendable {
         // If nothing will be downloaded, a nearly full Mac is no reason to stop. How much there is in
         // iCloud-only folders is unknown.
         return (plan.leftOut, plan.hasDownloads || !scan.folders.isEmpty)
-    }
-
-    private static func measureFreeSpace() -> Int64 {
-        let home = URL(filePath: NSHomeDirectory())
-        let values = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-        // Not knowing is no reason to stop a backup.
-        return values?.volumeAvailableCapacity.map(Int64.init) ?? .max
     }
 }
 

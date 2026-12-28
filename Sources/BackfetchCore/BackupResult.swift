@@ -50,9 +50,6 @@ public struct BackupReport: Sendable {
     /// Whether restic could not load a part of the parent snapshot. Only a check can tell whether the
     /// repository is damaged.
     public private(set) var suggestsDamage = false
-    /// Lines that restic wrote and we did not understand. Only the first ones.
-    public private(set) var unrecognized: [String] = []
-    private static let unrecognizedLimit = 50
     private static let absentSource =
         "It was not there during the backup, or it is only a link to another folder."
 
@@ -88,7 +85,6 @@ public struct BackupReport: Sendable {
             // Known already, because the source is never reported as finished.
             if sources.contains(where: { line == "\($0) does not exist, skipping" }) { return }
             if !ResticFailure.isAboutDestination(line) { hasUnclearOutput = true }
-            if unrecognized.count < Self.unrecognizedLimit { unrecognized.append(line) }
         case .progress, .scanFinished, .scanError, .excluded:
             break
         }

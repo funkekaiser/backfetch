@@ -59,14 +59,15 @@ start. Leaving out a folder does not remove it from older backups, and the app s
 depends on the app being open.
 
 **Where:** a disk, a server (SFTP) or S3-compatible storage. Setup refuses a folder on the disk that holds
-the home folder. A disconnected disk means "waiting", not "failed", until the last backup is too old.
+the home folder, also on another partition or in a disk image that is stored there. A disconnected disk means "waiting", not "failed", until the last backup is too old.
 
 **When something is in the way:**
 
 - If nobody answers when macOS asks about a folder, the backup has failed after 60 seconds. A refused folder
   makes it incomplete. Both name the folder.
 - If nothing moves for an hour, the backup is stopped and has failed.
-- 2 GB stay free on this Mac. iCloud-only files that do not fit are left out and named, so that they do not
+- 2 GB stay free on this Mac: a backup that downloads anything stops there. With less than 3 GB, none is
+  downloaded in the first place, so that small changes do not stop the backup of everything else. iCloud-only files that do not fit are left out and named, so that they do not
   stop the backup of all others.
 - A disk image, container or virtual machine whose date is newer than the start of the backup, right after
   it was read, is named as in use. Its copy is kept, and the backup is incomplete.
@@ -82,7 +83,8 @@ after use.
 Every finished snapshot gets the label `complete` or `incomplete`. It has none if Backfetch crashed before.
 
 The clean-up runs once a week, and at once if the backup disk is full or the size limit is exceeded. 2% of the
-backup disk stay free, because restic needs space to clean up.
+backup disk stay free, but no more than 20 GB, because restic needs space to clean up. Whether it is full is
+measured. Above that margin, only restic's own "no space left" counts, and any other reason is shown as it is.
 
 1. **Check.** If it is not clean, remove nothing.
 2. If a backup has a later date than this one, the clock is or was wrong: remove nothing.
@@ -91,14 +93,16 @@ backup disk stay free, because restic needs space to clean up.
 4. If there is enough space now, stop here.
 5. **Remove the oldest** that are needed, in one step, but only if there has ever been a complete backup.
    Never those of the newest 30 days that have a backup, the newest complete one, or any without a label. If
-   even all the others are too few, remove none and say that the disk is too small.
+   even all the others are too few, remove none and say that the disk is too small. That can also turn out
+   only after a few were removed, because the target grows.
 6. **Measure.** If the space did not appear, say so, and remove nothing more for space until the next weekly
    turn.
 
-After any other problem, the clean-up is tried again a day later.
+After any other problem, the clean-up is tried again a day later, also if it was stopped after the check. The
+status names the problem and the time of the next try.
 
 - **How much is enough:** nobody knows what the stopped backup still needed. The target is twice what it had
-  written, at least 2% of the disk. So it grows with each try.
+  written, at least the margin once more. So it grows with each try.
 - **How much a removal frees:** the data of all backups minus the data of those that would stay. Their own
   sizes say nothing, because backups share data ([tested](restic-findings.md#space)).
 - **Servers and cloud storage** seldom get full, so they have a size limit: what must be freed is the size
@@ -152,8 +156,9 @@ Besides those in the README:
   clean-up.
 - What disappears without a message counts as deleted, such as a disk mounted inside the home folder. The
   backup is called complete and can replace fuller ones of the same hour, day or week.
-- A file that was changed while the clock was behind can be missed. Backups from that time are thinned out
-  by their wrong dates. One from the future stops all removal until its date has come, or `restic forget
+- If the clock was wrong, a later change that keeps the size and time of a file can be missed, and once the
+  date of a backup from the future has come, new backups can have the old content of such a file again.
+  Backups from that time are thinned out by their wrong dates. One from the future stops all removal until its date has come, or `restic forget
   <ID>` removes it.
 - Data that goes bad is not noticed before its part is read, which on a server can take five years. It
   affects all backups that use it.

@@ -67,8 +67,8 @@ This is built.
 4. Allow downloads for this process, then spawn restic, which inherits that.
 5. Turn restic's output lines into `BackupMessage` values for `BackupReport`. Meanwhile evict finished
    files that were iCloud-only before, look at disk images and similar files right after they were read,
-   and stop restic if space runs out on this Mac or the backup disk, or nothing moves for a long time. Then remove the copy of the
-   parent.
+   and stop restic if space runs out on this Mac or the backup disk, or nothing moves for a long time. Then
+   remove the copy of the parent.
 6. `BackupReport` decides: complete, incomplete or failed. With files left out in step 3, or in use
    meanwhile, it is at most incomplete. Read the snapshot back to confirm it.
 7. Save the status, because the next steps can take hours and may be cut short.
@@ -76,6 +76,7 @@ This is built.
 9. Tidy up (`Repository.tidyUp`) if it is due, or if the backup disk is full or the size limit exceeded.
    Damage changes the status to incomplete. After a backup that failed for another reason, this does not
    happen. If it is stopped, or something else uses the repository, such as a restore, it stays due.
+   After the check, it is tried again a day later instead.
 10. Save the status again.
 
 Meanwhile `progress.json` says what the backup is doing: preparing, backing up, checking or making room, with
@@ -88,9 +89,9 @@ A stop works during every step. The scan and restic end at once. The short steps
 
 | Decision | Reason |
 |---|---|
-| Unknown restic output is kept in the status, and while there is any, no missing file is excused | a format change must be noticed, not hidden |
+| While there is unknown restic output, no missing file is excused | it could be about another file |
 | Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
-| Whether the backup disk is full is measured, whatever restic says | on a full disk, restic can also end with "no such file or directory" |
+| Whether the backup disk is full is measured. restic's text only counts if it says "no space left" | on a full disk, restic can also end with "no such file or directory", and any other reason must not be hidden |
 | What a stopped backup has written is counted from the dates of the files | other programs change the free space too, and a target that is too high would remove too many backups |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |

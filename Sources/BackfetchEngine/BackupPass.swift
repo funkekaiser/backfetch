@@ -25,7 +25,6 @@ struct BackupPass: Sendable {
 
     struct Outcome {
         var result: BackupResult
-        var unexpectedOutput: [String]
         /// See ``BackupReport/suggestsDamage``.
         var suggestsDamage: Bool
         /// The ``FragileFile``s that were in use.
@@ -98,14 +97,12 @@ struct BackupPass: Sendable {
         let (report, inUse) = state.withLock { ($0.report, $0.inUse) }
         if let reason = exit.stopReason {
             return Outcome(
-                result: .failed(reason: reason), unexpectedOutput: report.unrecognized,
-                suggestsDamage: report.suggestsDamage)
+                result: .failed(reason: reason), suggestsDamage: report.suggestsDamage)
         }
         let vanished = report.pathsToCheck.filter(Self.isGone)
         return Outcome(
             result: report.result(exitCode: exit.code, vanished: vanished),
-            unexpectedOutput: report.unrecognized, suggestsDamage: report.suggestsDamage,
-            inUse: inUse.sorted())
+            suggestsDamage: report.suggestsDamage, inUse: inUse.sorted())
     }
 
     private static func isGone(_ path: String) -> Bool {

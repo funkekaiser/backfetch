@@ -20,12 +20,13 @@ struct ResticRunnerTests {
         let exit = try restic.run(["backup", "--json", "-vv", source], onLine: lines.add)
 
         var report = BackupReport(sources: [source])
-        for line in lines.all { report.record(BackupMessage(line: line)) }
+        let messages = lines.all.map(BackupMessage.init)
+        for message in messages { report.record(message) }
         guard case .complete = report.result(exitCode: exit.code) else {
             Issue.record("expected a complete backup, got \(lines.all)")
             return
         }
-        #expect(report.unrecognized.isEmpty)
+        #expect(!messages.contains { if case .unrecognized = $0 { true } else { false } })
     }
 
     @Test func aWrongPasswordHasItsOwnExitCode() throws {

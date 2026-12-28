@@ -62,9 +62,6 @@ public struct Status: Codable, Equatable, Sendable {
     public var damage: String?
     /// Why the last tidy-up could not remove old backups, or why that did not help, except for damage.
     public private(set) var tidyUpProblem: String?
-    /// What restic wrote during the last backup that we did not understand. Often harmless, such as
-    /// the greeting of a server, but it could also mean that restic's output has changed.
-    public var unexpectedOutput: [String] = []
 
     /// Creates the status of a Mac that has never been backed up.
     public init() {}
@@ -161,6 +158,10 @@ extension Status {
         }
         if let tidyUpProblem {
             sentences.append("Old backups are not being removed: \(Self.sentence(tidyUpProblem))")
+            let wait = nextTidyUp?.timeIntervalSince(now) ?? 0
+            sentences.append(
+                "The next try is \(wait > 0 ? "in " + Self.duration(wait) : "with the next backup")."
+            )
         }
         return sentences.joined(separator: " ")
     }
@@ -191,16 +192,19 @@ extension Status {
         return line.hasSuffix(".") ? line : line + "."
     }
 
-    /// Rounds down and never uses weeks, because "1 week ago" would hide up to 6 more days.
+    /// Like ``duration(_:)``, it rounds down and never uses weeks, because "1 week ago" would hide up to 6 more days.
     private static func age(of date: Date, now: Date) -> String {
         let seconds = now.timeIntervalSince(date)
         guard seconds >= 0 else { return "date unknown, the clock was wrong" }
+        return seconds < 60 ? "just now" : duration(seconds) + " ago"
+    }
+
+    private static func duration(_ seconds: TimeInterval) -> String {
         let minutes = Int(seconds / 60)
         switch minutes {
-        case 0: return "just now"
-        case ..<60: return count(minutes, "minute", "minutes") + " ago"
-        case ..<(48 * 60): return count(minutes / 60, "hour", "hours") + " ago"
-        default: return count(minutes / (24 * 60), "day", "days") + " ago"
+        case ..<60: return count(minutes, "minute", "minutes")
+        case ..<(48 * 60): return count(minutes / 60, "hour", "hours")
+        default: return count(minutes / (24 * 60), "day", "days")
         }
     }
 

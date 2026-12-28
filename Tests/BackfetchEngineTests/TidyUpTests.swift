@@ -84,7 +84,7 @@ extension BackupJobTests {
         try changeStatus { $0.damage = "pack x does not exist" }
         var job = job
         job.iCloud = .standIn
-        job.freeSpace = { BackupWatch.floor + 500 }
+        job.freeSpace = { DownloadPlan.floor + 500 }
         let status = try job.run()
         #expect(status.damage == nil && status.lastComplete == nil)
         #expect(try repository.snapshots().map(\.isComplete) == [false])
@@ -157,6 +157,19 @@ extension BackupJobTests {
         #expect(try repository.snapshots().contains { $0.id == intact })
     }
 
+    /// A small disk with little space left is not the reason for everything that goes wrong.
+    @Test func aParentThatCannotBeReducedStopsNoBackupOnASmallDisk() throws {
+        try setUp()
+        _ = try job.run()
+        #expect(chmod(scratch.path(of: "source/one.txt"), 0o600) == 0)
+        var job = try job(
+            "if [ $command = rewrite ]; then echo 'Fatal: tree abc not found' >&2; exit 1; fi")
+        job.diskSpace = { _ in .init(free: 450_000_000, size: 10_000_000_000) }
+        let status = try job.run()
+        #expect(status.lastAttempt?.outcome == complete)
+        #expect(try scratch.calls(of: "rewrite") == 1 && scratch.calls(of: "check") == 1)
+    }
+
     /// The script never ends by itself.
     @Test func aCheckThatRunsOutOfTimeIsNotClean() throws {
         try setUp()
@@ -195,9 +208,11 @@ extension BackupJobTests {
         })
         #expect(FileManager.default.fileExists(atPath: marker))
         #expect(status.lastAttempt?.outcome == .complete(vanished: []))
-        #expect(status.tidyUpProblem == nil && status.damage == nil)
-        // All of it is still due, because nothing may be removed without a check right before.
-        #expect(status.isTidyUpDue(now: .now))
+        #expect(status.damage == nil)
+        // From the check on, it is a problem like any other.
+        #expect((status.tidyUpProblem == nil) == (command == "check"))
+        #expect(status.isTidyUpDue(now: .now, isSpaceShort: true) == (command == "check"))
+        #expect(status.isTidyUpDue(now: .now + 24 * 3600))
         // Nothing else is started either.
         #expect(try scratch.calls(of: "prune") == (command == "prune" ? 1 : 0))
         #expect(try repository.snapshots().map(\.isComplete) == [true])
@@ -316,13 +331,14 @@ extension BackupJobTests {
     @Test func ifNoDiskIsFullTheReasonIsRestics() throws {
         try setUp()
         let message = "Fatal: quota: no space left on device"
-        let status = try job(
+        var job = try job(
             """
             if [ $command = backup ]; then
               echo '{"message_type":"exit_error","code":1,"message":"\(message)"}' >&2; exit 1
             fi
-            """
-        ).run()
+            """)
+        job.diskSpace = { _ in nil }
+        let status = try job.run()
         guard case .failed(let reason) = status.lastAttempt?.outcome else {
             Issue.record("expected a failure")
             return

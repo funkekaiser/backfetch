@@ -1,6 +1,7 @@
 import BackfetchCore
 import Darwin
 import Foundation
+import IOKit
 
 /// Finds folder destinations on the disks that are connected right now.
 public enum Volumes {
@@ -39,14 +40,43 @@ public enum Volumes {
         return try Destination.Folder(volume: uuid, path: relative)
     }
 
-    /// Refuses a backup folder on the disk of the home folder, for setup. If that disk fails, both are gone, and
-    /// a backup inside a folder that is backed up would copy itself every time.
+    /// Refuses a backup folder on the disk of the home folder, for setup, also on another partition or in a disk
+    /// image. If that disk fails, both are gone, and a backup inside a folder that is backed up would copy itself
+    /// every time.
     public static func refuseDisk(ofHome home: URL, for folder: URL) throws {
-        guard try fileSystem(at: folder.path).disk != fileSystem(at: home.path).disk else {
+        guard try disk(of: folder.path) != disk(of: home.path) else {
             throw VolumeProblem(
                 "This folder is on the same disk as your files, so both would be lost together. Choose a "
                     + "folder on another disk.")
         }
+    }
+
+    /// The device that holds this folder in the end, such as "disk0". For a network drive, its address.
+    private static func disk(of path: String) throws -> String {
+        let device = try fileSystem(at: path).device
+        guard let match = device.prefixMatch(of: /\/dev\/(disk\d+)/) else { return device }
+        var disk = String(match.1)
+        // From an APFS container to its partition, and from there to the disk.
+        var entry = IOServiceGetMatchingService(
+            kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, disk))
+        while entry != 0 {
+            func property(_ name: String) -> Any? {
+                IORegistryEntryCreateCFProperty(entry, name as CFString, nil, 0)?
+                    .takeRetainedValue()
+            }
+            if let name = property("BSD Name") as? String { disk = name }
+            let connection = property("Protocol Characteristics") as? [String: Any]
+            let image = connection?["Virtual Interface Location Path"] as? Data
+            var parent: io_registry_entry_t = 0
+            if IORegistryEntryGetParentEntry(entry, kIOServicePlane, &parent) != 0 { parent = 0 }
+            IOObjectRelease(entry)
+            entry = parent
+            if let image {
+                IOObjectRelease(parent)
+                return try self.disk(of: String(decoding: image.prefix { $0 != 0 }, as: UTF8.self))
+            }
+        }
+        return disk
     }
 
     /// Looks for the disk among the mounted volumes, by UUID only. An empty folder left behind in
@@ -76,12 +106,13 @@ public enum Volumes {
         var info = statfs()
         guard statfs(path, &info) == 0 else { return nil }
         return .init(
-            volume: info.f_fsid.val.0, free: Int64(info.f_bavail) * Int64(info.f_bsize),
+            free: Int64(info.f_bavail) * Int64(info.f_bsize),
             size: Int64(info.f_blocks) * Int64(info.f_bsize))
     }
 
     /// The size of all files in this folder that were written since then. The free space would not tell, because
-    /// other programs change it as well.
+    /// other programs change it as well. Two seconds earlier count too, because some file systems, such as HFS+
+    /// and FAT, round the dates down.
     static func bytesWritten(to folder: String, since start: Date) -> Int64 {
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
         let files = FileManager.default.enumerator(
@@ -90,7 +121,7 @@ public enum Volumes {
         while let file = files?.nextObject() as? URL {
             // A file that is gone by now takes no space.
             guard let values = try? file.resourceValues(forKeys: keys), let size = values.fileSize,
-                let date = values.contentModificationDate, date >= start
+                let date = values.contentModificationDate, date >= start - 2
             else { continue }
             sum += Int64(size)
         }
@@ -103,16 +134,13 @@ public enum Volumes {
         var isLocal: Bool
         var isReadOnly: Bool
         var isSnapshot: Bool
-        /// Such as "/dev/disk3", the same for all volumes that share one APFS container. For a network drive,
-        /// its address.
-        var disk: String
+        /// Such as "/dev/disk3s5", or the address of a network drive.
+        var device: String
 
         init(_ info: statfs) {
             id = info.f_fsid
             mountPoint = Self.text(info.f_mntonname)
-            let device = Self.text(info.f_mntfromname)
-            // Without the number of the volume and of the snapshot.
-            disk = device.prefixMatch(of: /\/dev\/disk\d+/).map { String($0.output) } ?? device
+            device = Self.text(info.f_mntfromname)
             isLocal = info.f_flags & UInt32(MNT_LOCAL) != 0
             isReadOnly = info.f_flags & UInt32(MNT_RDONLY) != 0
             isSnapshot = info.f_flags & UInt32(MNT_SNAPSHOT) != 0

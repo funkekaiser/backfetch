@@ -252,11 +252,11 @@ private final class RandomHistory {
             timeIntervalSince1970: (realTime + clockError).timeIntervalSince1970.rounded(.down))
         job.now = { time }
         let hasLittleSpace = chance(0.05)
-        job.freeSpace = { BackupWatch.floor + (hasLittleSpace ? 20 : 100_000_000_000) }
+        job.freeSpace = { DownloadPlan.floor + (hasLittleSpace ? 20 : 100_000_000_000) }
         job.diskSpace = { [disk] path in
             // The other one is the Mac's.
-            guard path.hasSuffix("/repo") else { return .init(volume: 1, free: .max, size: .max) }
-            return .init(volume: 2, free: disk.free, size: MadeUpDisk.size)
+            guard path.hasSuffix("/repo") else { return .init(free: .max, size: .max) }
+            return .init(free: disk.free, size: MadeUpDisk.size)
         }
         try changeLimit()
         // It can also get there while the backup runs.
@@ -720,7 +720,6 @@ private final class RandomHistory {
         }
         let removal = calls[index]
         try require(removals.count == 1, "removed twice for space")
-        // This disk is so small that Backfetch takes every failure for a full one.
         try require(isFailed || limit != nil, "removed for space without a need")
         // The rest of what comes before it is verified with the first removal.
         guard let first = calls.firstIndex(where: { $0.thinsOut }), first < index else {

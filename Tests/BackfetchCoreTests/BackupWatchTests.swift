@@ -37,7 +37,7 @@ struct BackupWatchTests {
         let watch = BackupWatch(now: .zero, isDownloading: false)
         func reason(_ free: Int64) -> String? {
             watch.reasonToStop(
-                now: .zero, freeSpace: 0, backupDisk: .init(volume: 1, free: free, size: 1000))
+                now: .zero, freeSpace: 0, backupDisk: .init(free: free, size: 1000))
         }
         #expect(reason(20) == nil)
         #expect(reason(19) == FullDisk.backupDisk.explanation)

@@ -85,7 +85,6 @@ struct StatusTests {
         #expect(status.lastSnapshot == start && status.lastComplete == start - 3600)
         #expect(status.nextTidyUp == start + 24 * 3600 && status.cleanChecks == 3)
         #expect(status.damage == "pack x does not exist" && status.tidyUpProblem == "no space")
-        #expect(status.unexpectedOutput == ["hello"])
     }
 
     /// The same for all outcomes, and for a status without anything that is optional.
@@ -98,7 +97,7 @@ struct StatusTests {
         ] as [(String, Status.Outcome)])
     func readsAllOutcomesOfTheFirstVersion(json: String, outcome: Status.Outcome) throws {
         let text = """
-            {"cleanChecks":0,"lastAttempt":{"end":1,"outcome":\(json),"start":0},"unexpectedOutput":[]}
+            {"cleanChecks":0,"lastAttempt":{"end":1,"outcome":\(json),"start":0}}
             """
         let status = try JSONDecoder().decode(Status.self, from: Data(text.utf8))
         #expect(status.lastAttempt?.outcome == outcome)
@@ -128,8 +127,20 @@ struct StatusTests {
                 The stored backups are damaged, and some files may not be restorable: pack x does not \
                 exist. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
                 “/3” and 2 more. There is no complete backup yet. Old backups are not being removed: no \
-                space.
+                space. The next try is in 24 hours.
                 """)
+    }
+
+    /// Otherwise it would look as if a higher limit or more space had changed nothing.
+    @Test func aProblemOfTheCleanUpSaysWhenTheNextTryIs() {
+        var status = status((1, .complete(vanished: [])))
+        status.planTidyUp(now: hoursAgo(1), problem: "no", inDays: 7)
+        #expect(status.summary(now: now).hasSuffix("being removed: no. The next try is in 6 days."))
+        status.planTidyUp(now: hoursAgo(25), problem: "no", inDays: 1)
+        #expect(
+            status.summary(now: now).hasSuffix(
+                "being removed: no. The next try is with the next backup.")
+        )
     }
 
     private func due(daysAgo: Double, problem: String? = nil) -> Status {

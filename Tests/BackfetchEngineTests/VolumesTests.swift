@@ -93,20 +93,62 @@ struct VolumesTests {
         }
     }
 
-    /// The folders around the home folder are on another volume of the same disk.
+    /// The folders around the home folder are on another volume of the same disk, and the disk image is a file
+    /// on it.
     @Test func refusesTheDiskOfTheHomeFolder() throws {
         let home = scratch.url.appending(path: "home")
+        let image = scratch.url.appending(path: "image")
+        let disk = try TestDisk(in: scratch.url, fileSystem: "APFS")
+        try disk.attach(at: image)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
-        for folder in [home, scratch.url, URL(filePath: "/")] {
+        for folder in [home, scratch.url, URL(filePath: "/"), image] {
             #expect(throws: VolumeProblem.self) {
                 try Volumes.refuseDisk(ofHome: home, for: folder)
             }
         }
-        let disk = try TestDisk(in: scratch.url)
-        let other = scratch.url.appending(path: "other")
-        try disk.attach(at: other)
-        try Volumes.refuseDisk(ofHome: home, for: other)
         withExtendedLifetime(disk) {}
+    }
+
+    /// With a disk in memory, which is another one for macOS.
+    @Test func refusesAnotherPartitionOfTheDiskButNoOtherDisk() throws {
+        func run(_ program: String, _ arguments: String...) throws -> String {
+            let result = try runForDestinationTest(program, arguments, in: scratch.url)
+            guard result.code == 0 else { throw DestinationTestFailure(result.output) }
+            return result.output
+        }
+        let output = try run("/usr/bin/hdiutil", "attach", "-nomount", "ram://131072")
+        let disk = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
+        defer { _ = try? run("/usr/bin/hdiutil", "detach", "-force", disk) }
+        _ = try run(
+            "/usr/sbin/diskutil", "partitionDisk", disk, "GPT", "%noformat%", "%noformat%", "30M",
+            "%noformat%", "%noformat%", "R")
+        let partitions = try (1...2).map { number in
+            let folder = scratch.url.appending(path: "partition \(number)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            // Each partition has an APFS container of its own, which looks like a disk.
+            let created = try run(
+                "/usr/sbin/diskutil", "apfs", "createContainer", "\(disk)s\(number)")
+            let container = String(try #require(created.firstMatch(of: /operation: (disk\d+)/)).1)
+            _ = try run(
+                "/usr/sbin/diskutil", "apfs", "addVolume", container, "APFS", "Test", "-nomount")
+            _ = try run(
+                "/sbin/mount", "-t", "apfs", "-o", "nobrowse", "/dev/\(container)s1", folder.path)
+            return folder
+        }
+        #expect(throws: VolumeProblem.self) {
+            try Volumes.refuseDisk(ofHome: partitions[0], for: partitions[1])
+        }
+        try Volumes.refuseDisk(ofHome: scratch.url, for: partitions[0])
+    }
+
+    /// HFS+ knows only whole seconds, and this file seems to be older than the start.
+    @Test func countsWhatWasWrittenAlthoughTheDiskRoundsItsDates() throws {
+        try scratch.write("12345", to: "data/new")
+        let start = Date.now
+        try FileManager.default.setAttributes(
+            [.modificationDate: start - 0.9], ofItemAtPath: scratch.path(of: "data/new"))
+        #expect(Volumes.bytesWritten(to: scratch.path(of: "data"), since: start) == 5)
+        #expect(Volumes.bytesWritten(to: scratch.path(of: "data"), since: start + 60) == 0)
     }
 
     @Test func anUnknownDiskIsNotConnected() throws {

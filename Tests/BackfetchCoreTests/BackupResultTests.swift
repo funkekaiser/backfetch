@@ -105,7 +105,7 @@ struct BackupResultTests {
 
     /// The same with the lines as restic writes them.
     @Test(arguments: ["error: could not read /s/important", "Fatal: no", "{"])
-    func aLineThatIsNotJSONIsKeptAndExcusesNothing(line: String) {
+    func aLineThatIsNotJSONExcusesNothing(line: String) {
         let lines = [
             #"{"message_type":"error","error":{"message":"no"},"during":"archival","item":"/s/a"}"#,
             line,
@@ -116,17 +116,9 @@ struct BackupResultTests {
         ]
         var report = BackupReport(sources: [])
         for line in lines { report.record(BackupMessage(line: line)) }
-        #expect(report.unrecognized == [line])
         #expect(
             report.result(exitCode: 3, vanished: ["/s/a"])
                 == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: "no")]))
-    }
-
-    @Test func keepsUnrecognizedLinesButNotWithoutLimit() {
-        var report = BackupReport(sources: [])
-        for number in 0..<1000 { report.record(.unrecognized("line \(number)")) }
-        #expect(report.unrecognized.first == "line 0")
-        #expect(report.unrecognized.count == 50)
     }
 
     @Test func exitCode3IsNeverCompleteEvenWithoutANamedFile() {

@@ -232,6 +232,7 @@ public struct Repository: Sendable {
     /// even all that may be removed are not enough.
     private func oldestBackups(thatFree bytes: Int64) throws -> [Snapshot] {
         let all = try snapshots()
+        guard all.contains(where: \.isComplete) else { throw RepositoryError.noCompleteBackup }
         let removable = Retention.removable(all)
         // The size of a backup says nothing, because it shares most of its data with others. So we compare what
         // all of them need with what those that stay need.
@@ -442,6 +443,10 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
     case foundOnlyOnce(String)
     /// A backup has a later date than the one that has just run.
     case laterBackup(Date)
+    /// The clean-up was stopped after the check.
+    case unfinished
+    /// Space is short, but nothing may be removed for it yet.
+    case noCompleteBackup
     /// Even without all the backups that may go, the others would not fit. None was removed for space.
     case tooLittleSpace
     /// Backups were removed for space, but there is hardly more than before.
@@ -476,6 +481,11 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
             "One backup has the date \(Self.text(date)), which is later than the current one. The clock of "
                 + "this Mac is or was wrong. If it is right now, old backups will be removed again after "
                 + "that date."
+        case .unfinished:
+            "The last clean-up was stopped before it finished."
+        case .noCompleteBackup:
+            "None is removed for space before there is a complete one. Make some space or raise the size limit, "
+                + "then fix or leave out the files that the next backup names."
         case .tooLittleSpace:
             "Even without all the backups that may be removed, there would be too little space for new ones. "
                 + "Use a larger disk or a higher size limit, or leave out large folders."

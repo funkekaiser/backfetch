@@ -70,7 +70,7 @@ extension BackupJobTests {
         return { path in
             guard path.hasSuffix("/" + repo) else { return Volumes.space(at: path) }
             let used = (try? scratch.dataFiles().values.reduce(0, +)) ?? 0
-            return .init(volume: -1, free: max(0, size - otherFiles - Int64(used)), size: size)
+            return .init(free: max(0, size - otherFiles - Int64(used)), size: size)
         }
     }
 
@@ -162,6 +162,31 @@ extension BackupJobTests {
         _ = try backUp(168)
         #expect(try count("check") == checks + 1)
         withExtendedLifetime(disk) {}
+    }
+
+    /// If something holds on to the space, it would otherwise remove more for nothing every hour.
+    @Test func aCleanUpThatIsCutShortWaitsForADay() throws {
+        try setUp()
+        try makeHistory(old: Array(repeating: 3, count: 8))
+        // Always the same, whatever is removed.
+        let full = FullDisk.Space(free: 1_000_000, size: 100_000_000)
+        // Every second prune is the one after the removal for space.
+        let script = """
+            if [ $command = prune ]; then
+              [ $(($(grep -c '^prune' '\(scratch.path(of: "calls"))') % 2)) = 1 ] || exit 11
+            fi
+            """
+        let first = try backUp(0, script) { $0.diskSpace = { _ in full } }
+        #expect(first.tidyUpProblem == RepositoryError.unfinished.description)
+        let left = try times()
+        #expect(left.count < 38)
+        for hour in [1.0, 2, 23] {
+            _ = try backUp(hour, script) { $0.diskSpace = { _ in full } }
+            #expect(try times() == left)
+        }
+        #expect(try count("check") == 1)
+        _ = try backUp(24, script) { $0.diskSpace = { _ in full } }
+        #expect(try count("check") == 2)
     }
 
     // MARK: - How many are removed
@@ -265,7 +290,8 @@ extension BackupJobTests {
         let status = try backUp(0) {
             $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
         }
-        #expect(status.lastAttempt?.outcome == full && status.tidyUpProblem != nil)
+        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.tidyUpProblem == RepositoryError.noCompleteBackup.description)
         #expect(try times() == before)
     }
 
@@ -321,7 +347,7 @@ extension BackupJobTests {
             $0.diskSpace = { path in
                 if FileManager.default.fileExists(atPath: marker) { isFull.withLock { $0 = true } }
                 return .init(
-                    volume: 1, free: isFull.withLock { $0 } ? 10_000_000 : 900_000_000_000,
+                    free: isFull.withLock { $0 } ? 10_000_000 : 900_000_000_000,
                     size: 1_000_000_000_000)
             }
         }

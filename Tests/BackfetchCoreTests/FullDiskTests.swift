@@ -3,60 +3,58 @@ import Testing
 @testable import BackfetchCore
 
 struct FullDiskTests {
-    private static let full = FullDisk.limit - 1
-    private static let enough = FullDisk.limit
-
-    private func fullDisk(_ backupDisk: FullDisk.Space?, _ mac: FullDisk.Space?) -> FullDisk? {
-        FullDisk(
-            reason: "unable to save: write /x: no space left on device", backupDisk: backupDisk,
-            mac: mac)
+    /// Of 1 TB, 20 GB have to stay free.
+    private func space(_ free: Int64) -> FullDisk.Space {
+        .init(free: free, size: 1_000_000_000_000)
     }
 
+    private static let limit = FullDisk.limit
+    private static let margin: Int64 = 20_000_000_000
+
+    /// Without the free space, nobody can say that a backup disk is full: it can be a server.
     @Test(
         arguments: [
-            (full, enough, .backupDisk), (enough, full, .mac), (full, full, .both),
-            (enough, enough, nil), (nil, enough, nil), (nil, full, .mac), (full, nil, .backupDisk),
-            (nil, nil, nil),
+            (margin - 1, limit, .backupDisk), (margin - 1, limit - 1, .backupDisk),
+            (margin, limit - 1, .mac), (margin, limit, .backupDisk), (margin, nil, .backupDisk),
+            (nil, limit - 1, .mac), (nil, limit, nil), (nil, nil, nil),
         ] as [(Int64?, Int64?, FullDisk?)])
-    func theFreeSpaceDecides(backupDisk: Int64?, mac: Int64?, expected: FullDisk?) {
-        let result = fullDisk(
-            backupDisk.map { .init(volume: 1, free: $0, size: 1_000_000_000) },
-            mac.map { .init(volume: 2, free: $0, size: 1_000_000_000) })
-        #expect(result == expected)
-    }
-
-    @Test func aBackupOnTheSameDiskAsTheTemporaryFilesFillsThatDisk() {
-        let space = FullDisk.Space(volume: 1, free: Self.full, size: 1_000_000_000)
-        #expect(fullDisk(space, space) == .backupDisk)
-    }
-
-    /// For the backup disk, only the free space counts: 2% of a large one.
-    @Test(
-        arguments: [(19_999_999_999, .backupDisk), (20_000_000_000, nil)] as [(Int64, FullDisk?)])
-    func whateverResticSaysAFullBackupDiskIsNoticed(free: Int64, expected: FullDisk?) {
+    func ifResticFindsNoSpaceTheFreeSpaceSaysWhere(
+        backupDisk: Int64?, mac: Int64?, expected: FullDisk?
+    ) {
         let result = FullDisk(
-            reason: "unable to save snapshot: open /x-tmp-1: no such file or directory",
-            backupDisk: .init(volume: 1, free: free, size: 1_000_000_000_000),
-            mac: .init(volume: 2, free: 0, size: 1_000_000_000_000))
+            reason: "unable to save: write /x: no space left on device",
+            backupDisk: backupDisk.map(space), mac: mac.map(space))
         #expect(result == expected)
+    }
+
+    /// Above the margin, restic's own reason is shown, also on a small disk with less than 500 MB free.
+    @Test(arguments: [("no such file or directory"), ("tree abc not found")])
+    func whateverResticSaysOnlyTheMarginMakesTheBackupDiskFull(reason: String) {
+        func result(_ free: Int64, _ size: Int64) -> FullDisk? {
+            FullDisk(reason: reason, backupDisk: .init(free: free, size: size), mac: space(0))
+        }
+        #expect(result(199_999_999, 10_000_000_000) == .backupDisk)
+        #expect(result(200_000_000, 10_000_000_000) == nil)
     }
 
     /// restic has removed its unfinished files by the time we look.
     @Test func aBackupThatWasStoppedAtTheMarginMetAFullDisk() {
-        let space = FullDisk.Space(volume: 1, free: 20_100_000_000, size: 1_000_000_000_000)
         let reason = FullDisk.backupDisk.explanation
-        #expect(FullDisk(reason: reason, backupDisk: space, mac: nil) == .backupDisk)
+        #expect(
+            FullDisk(reason: reason, backupDisk: space(20_100_000_000), mac: nil) == .backupDisk)
     }
 
-    @Test func theGoalDoublesAndIsAtLeastTwoPercent() {
-        let space = FullDisk.Space(volume: 1, free: 0, size: 1000)
+    @Test func aLargeDiskNeedsNoMoreThan20GB() {
+        let size: Int64 = 4_000_000_000_000
+        #expect(FullDisk.Space(free: Self.margin - 1, size: size).isBelowMargin)
+        #expect(!FullDisk.Space(free: Self.margin, size: size).isBelowMargin)
+        #expect(FullDisk.Space(free: 0, size: size).goal(afterWriting: 0) == 2 * Self.margin)
+    }
+
+    @Test func theGoalDoublesAndIsAtLeastTheMarginTwice() {
+        let space = FullDisk.Space(free: 0, size: 1000)
         // 20 have to stay free as well.
         #expect(space.goal(afterWriting: 0) == 40 && space.goal(afterWriting: 10) == 40)
         #expect(space.goal(afterWriting: 11) == 42 && space.goal(afterWriting: 300) == 620)
-    }
-
-    @Test func onlyAFullBackupDiskIsCleanedUp() {
-        #expect(FullDisk.backupDisk.includesBackupDisk && FullDisk.both.includesBackupDisk)
-        #expect(!FullDisk.mac.includesBackupDisk)
     }
 }

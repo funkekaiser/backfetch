@@ -353,7 +353,7 @@ extension BackupJobTests {
         // Larger than the space that this Mac has.
         #expect(truncate(cloud, 1000) == 0)
         var job = try job()
-        job.freeSpace = { 1000 }
+        job.freeSpace = { BackupWatch.floor + 500 }
         #expect(missedPaths(try job.run()) == [cloud])
         #expect(try savedStart(of: file, in: repository) == "two")
     }

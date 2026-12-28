@@ -84,7 +84,7 @@ extension BackupJobTests {
         try changeStatus { $0.damage = "pack x does not exist" }
         var job = job
         job.iCloud = .standIn
-        job.freeSpace = { 1000 }
+        job.freeSpace = { BackupWatch.floor + 500 }
         let status = try job.run()
         #expect(status.damage == nil && status.lastComplete == nil)
         #expect(try repository.snapshots().map(\.isComplete) == [false])

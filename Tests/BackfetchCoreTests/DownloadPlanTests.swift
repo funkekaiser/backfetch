@@ -2,7 +2,7 @@ import Testing
 
 @testable import BackfetchCore
 
-/// There are 15 GB free and 5 GB of them have to stay, so downloads may use 8.5 GB.
+/// There are 12 GB free and 2 GB of them have to stay, so downloads may use 8.5 GB.
 struct DownloadPlanTests {
     private let modified = FileState.Timestamp(seconds: 1_790_000_000, nanoseconds: 123_456_789)
 
@@ -15,8 +15,8 @@ struct DownloadPlanTests {
                 isICloudOnly: true, inode: 7))
     }
 
-    private func plan(_ files: [ICloudFile], freeGigabytes: Int64 = 15) -> DownloadPlan {
-        DownloadPlan(files: files, freeSpace: freeGigabytes * 1_000_000_000, floor: 5_000_000_000)
+    private func plan(_ files: [ICloudFile], freeGigabytes: Int64 = 12) -> DownloadPlan {
+        DownloadPlan(files: files, freeSpace: freeGigabytes * 1_000_000_000)
     }
 
     /// The file as `restic ls --json` shows it.
@@ -36,7 +36,7 @@ struct DownloadPlanTests {
         #expect(
             plan.leftOut.first?.reason
                 == "It is only in iCloud and has to be downloaded for the backup, which needs 8.5 GB "
-                + "of space. This Mac has 15 GB free, and the backup may use 8.5 GB of that. Free up "
+                + "of space. This Mac has 12 GB free, and the backup may use 8.5 GB of that. Free up "
                 + "some space.")
         #expect(plan.hasDownloads)
     }
@@ -88,13 +88,13 @@ struct DownloadPlanTests {
         #expect(plan.leftOut.isEmpty)
     }
 
-    @Test(arguments: [5, 4] as [Int64])
+    @Test(arguments: [2, 1] as [Int64])
     func belowTheFloorNothingIsDownloaded(freeGigabytes: Int64) {
         let plan = plan([file("/a", 1), file("/empty", 0)], freeGigabytes: freeGigabytes)
         #expect(plan.leftOut.map(\.path) == ["/a"])
         // The empty file needs no space.
         #expect(!plan.hasDownloads)
-        #expect(DownloadPlan(files: [], freeSpace: 1, floor: 2).hasDownloads == false)
+        #expect(DownloadPlan(files: [], freeSpace: 1).hasDownloads == false)
     }
 
     /// Free space that cannot be measured counts as endless.
@@ -105,7 +105,7 @@ struct DownloadPlanTests {
                 size: .max, modified: modified, changed: modified, isRegularFile: true,
                 isICloudOnly: true, inode: 1))
         let plan = DownloadPlan(
-            files: [huge, huge, huge, file("/b", 9000)], freeSpace: .max, floor: 5_000_000_000)
+            files: [huge, huge, huge, file("/b", 9000)], freeSpace: .max)
         #expect(plan.leftOut.count == 3)
     }
 

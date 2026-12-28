@@ -49,8 +49,8 @@ You will be able to leave out folders. Other disks and folders outside your home
 - **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,
   it has to be downloaded for a moment. If there is no room for that, it is left out and named, and
   everything else is backed up. The exception is a folder whose list of contents is itself only in iCloud:
-  its files are not known beforehand, so a very large one there can stop the whole backup. Files
-  downloaded from such a folder also stay on this Mac after the backup.
+  its files are not known beforehand, so a very large one there, or less than 2 GB of free space, can stop
+  the whole backup. Files downloaded from such a folder also stay on this Mac after the backup.
 - **A file that was changed without a new time and moved to iCloud before the next backup.** A few
   programs keep the size and time of a file on purpose, as some encrypted containers can be set to do.
   Backfetch notices such a change as long as the file is on this Mac.

@@ -14,8 +14,8 @@ struct BackupPass: Sendable {
     let tooLarge: [MissedItem]
     let evictions: EvictionQueue
     let system: FileSystem
-    /// From ``BackupWatch/floor(freeSpace:)``, or nil if nothing will be downloaded.
-    let floor: Int64?
+    /// Whether restic may download anything.
+    let isDownloading: Bool
     let freeSpace: @Sendable () -> Int64
     let temporaryFolder: URL
     let onProgress: @Sendable (BackupMessage.Progress) -> Void
@@ -34,7 +34,7 @@ struct BackupPass: Sendable {
     private var ignoresCtime: Bool { !scan.files.isEmpty || !scan.folders.isEmpty }
 
     func run(parent: ResticArguments.Parent) throws -> Outcome {
-        let watch = BackupWatch(now: Self.uptime, floor: floor)
+        let watch = BackupWatch(now: Self.uptime, isDownloading: isDownloading)
         if let reason = watch.reasonToStop(now: Self.uptime, freeSpace: freeSpace()) {
             throw NotStarted(description: reason)
         }

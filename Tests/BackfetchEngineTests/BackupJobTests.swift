@@ -292,8 +292,7 @@ struct BackupJobTests {
         #expect(evicted.withLock { $0.count } == 1)
     }
 
-    /// That it is saved before restic starts is tested in `theFloorIsSavedBeforeResticStarts`.
-    @Test func theFloorForFreeSpaceStaysTheSameUntilThereIsASnapshot() throws {
+    @Test func aBackupThatDownloadsStopsWhileThisMacIsNearlyFull() throws {
         let repository = try setUp()
         // Nobody knows how much there is to download.
         try scratch.write("inside", to: "source/cloud/inside.txt")
@@ -304,45 +303,25 @@ struct BackupJobTests {
         job.iCloud = .standIn
         job.eviction.system = .standIn
         let outOfSpace = try #require(
-            BackupWatch(now: .zero, floor: 1).reasonToStop(now: .zero, freeSpace: 0))
+            BackupWatch(now: .zero, isDownloading: true).reasonToStop(now: .zero, freeSpace: 0))
 
         // The disk fills up while restic is running.
         let isRunning = Mutex(false)
-        job.freeSpace = { isRunning.withLock { $0 } ? 3_900_000_000 : 8_000_000_000 }
+        job.freeSpace = { BackupWatch.floor - (isRunning.withLock { $0 } ? 1 : 0) }
         let stopped = try job.run(onProgress: {
             if $0.counters != nil { isRunning.withLock { $0 = true } }
         })
         #expect(stopped.lastAttempt?.outcome == .failed(reason: outOfSpace))
-        #expect(stopped.spaceFloor == 4_000_000_000)
         #expect(try scratch.calls(of: "backup") == 1)
 
-        // Half of the space that is left now would be enough for a lower floor.
-        job.freeSpace = { 3_900_000_000 }
-        let refused = try job.run()
-        #expect(refused.lastAttempt?.outcome == .failed(reason: outOfSpace))
-        #expect(refused.spaceFloor == 4_000_000_000)
+        // Now it is not even started.
+        #expect(try job.run().lastAttempt?.outcome == .failed(reason: outOfSpace))
         #expect(try scratch.calls(of: "backup") == 1)
         #expect(try repository.snapshots().isEmpty)
 
-        // An incomplete backup makes a snapshot too.
         try FileManager.default.removeItem(atPath: scratch.path(of: "source/big"))
-        let locked = scratch.path(of: "source/one.txt")
-        #expect(chmod(locked, 0) == 0)
-        job.freeSpace = { 4_100_000_000 }
-        let incomplete = try job.run()
-        guard case .incomplete(let missed) = incomplete.lastAttempt?.outcome else {
-            Issue.record("expected incomplete, got \(incomplete)")
-            return
-        }
-        #expect(missed.map(\.path) == [locked])
-        #expect(incomplete.spaceFloor == nil)
-
-        // The next one works it out again.
-        #expect(chmod(locked, 0o600) == 0)
-        job.freeSpace = { 3_900_000_000 }
-        let complete = try job.run()
-        #expect(complete.lastAttempt?.outcome == .complete(vanished: []))
-        #expect(complete.spaceFloor == nil)
+        job.freeSpace = { BackupWatch.floor }
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
     }
 
     /// With the option, restic overlooks changes. Without it, it downloads files again.

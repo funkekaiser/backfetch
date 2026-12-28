@@ -22,7 +22,6 @@
   "lastComplete" : 821689200,
   "lastSnapshot" : 821692800,
   "nextTidyUp" : 821779200,
-  "spaceFloor" : 5000000000,
   "tidyUpProblem" : "no space",
   "unexpectedOutput" : [
     "hello"

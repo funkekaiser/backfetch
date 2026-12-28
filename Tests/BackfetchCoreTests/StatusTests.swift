@@ -85,7 +85,7 @@ struct StatusTests {
         #expect(status.lastSnapshot == start && status.lastComplete == start - 3600)
         #expect(status.nextTidyUp == start + 24 * 3600 && status.cleanChecks == 3)
         #expect(status.damage == "pack x does not exist" && status.tidyUpProblem == "no space")
-        #expect(status.spaceFloor == 5_000_000_000 && status.unexpectedOutput == ["hello"])
+        #expect(status.unexpectedOutput == ["hello"])
     }
 
     /// The same for all outcomes, and for a status without anything that is optional.

@@ -60,8 +60,6 @@ public struct Status: Codable, Equatable, Sendable {
     /// What the last check found, or nil if all was well. While there is damage, no backup counts as
     /// complete, because it may rely on data that is gone, and nothing is removed.
     public var damage: String?
-    /// The space that must stay free on this Mac, until there is a snapshot. See ``BackupWatch``.
-    public var spaceFloor: Int64?
     /// Why the last tidy-up could not remove old backups, except for damage.
     public var tidyUpProblem: String?
     /// What restic wrote during the last backup that we did not understand. Often harmless, such as
@@ -90,10 +88,8 @@ public struct Status: Codable, Equatable, Sendable {
         case .complete:
             lastSnapshot = attempt.start
             lastComplete = attempt.start
-            spaceFloor = nil
         case .incomplete:
             lastSnapshot = attempt.start
-            spaceFloor = nil
         case .failed, .waitingForDisk:
             break
         }

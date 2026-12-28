@@ -12,7 +12,7 @@ public struct DownloadPlan: Sendable {
     /// The files that have to be downloaded as far as we know, largest first.
     private var files: [ICloudFile]
     private let freeSpace: Int64
-    /// What downloads may use. The rest of the space above the floor is for small files and for
+    /// What downloads may use. The rest of the space above ``BackupWatch/floor`` is for small files and for
     /// restic's temporary files.
     private let limit: Int64
     /// Files up to this size are not counted. There is room for them besides the large ones.
@@ -23,12 +23,11 @@ public struct DownloadPlan: Sendable {
     /// - Parameters:
     ///   - files: from the scan before the backup.
     ///   - freeSpace: bytes free on this Mac now.
-    ///   - floor: from ``BackupWatch/floor(freeSpace:)``.
-    public init(files: [ICloudFile], freeSpace: Int64, floor: Int64) {
+    public init(files: [ICloudFile], freeSpace: Int64) {
         // An empty file needs no space, so it must neither be left out nor count as a download.
         self.files = files.filter { $0.state.size > 0 }.sorted { $0.state.size > $1.state.size }
         self.freeSpace = freeSpace
-        let room = max(0, freeSpace - floor)
+        let room = max(0, freeSpace - BackupWatch.floor)
         limit = room / 100 * 85
         smallSize = room / 100 * 5
     }

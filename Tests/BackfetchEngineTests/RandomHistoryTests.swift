@@ -200,7 +200,7 @@ private final class RandomHistory {
             timeIntervalSince1970: (realTime + clockError).timeIntervalSince1970.rounded(.down))
         job.now = { time }
         let hasLittleSpace = chance(0.05)
-        job.freeSpace = { hasLittleSpace ? 40 : 100_000_000_000 }
+        job.freeSpace = { BackupWatch.floor + (hasLittleSpace ? 20 : 100_000_000_000) }
 
         let problem = try chooseProblem()
         let marker = scratch.path(of: "waiting")

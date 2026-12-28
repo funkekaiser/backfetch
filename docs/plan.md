@@ -102,9 +102,9 @@ Evidence: [restic-findings.md](restic-findings.md).
 - **Small Macs:** as soon as restic has finished a file that was iCloud-only before the run, evict it again:
   the local copy is removed, the file itself stays in iCloud. Never evict a file that was local, or one that
   changed since. Files in iCloud-only folders are not known before, so they are not evicted.
-- **Floor:** stop with an explanation if free space on this Mac drops below a floor, which stays the same
-  until there is a snapshot. A very large file in an iCloud-only folder can still stop the whole backup,
-  every time, because its size is not known before.
+- **Floor:** a backup that downloads anything stops with an explanation if less than 2 GB are free on this Mac.
+  A very large file in an iCloud-only folder can still stop the whole backup, every time, because its size is
+  not known before.
 - **Files too large for the free space** must not stop the backup of all others. Those that cannot be
   downloaded without going below the floor are left out before restic starts. The backup is then incomplete
   and names each one, with the space needed and available. A file that is unchanged since the parent needs

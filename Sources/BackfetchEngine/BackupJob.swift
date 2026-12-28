@@ -279,14 +279,15 @@ public struct BackupJob: Sendable {
                 status.suspectDamage(now: start)
             }
         }
-        let (tooLarge, floor) = try planDownloads(
-            scan, stoppable, parent: usedParent == nil ? nil : parent?.id, status: &status)
+        let (tooLarge, isDownloading) = try planDownloads(
+            scan, stoppable, parent: usedParent == nil ? nil : parent?.id)
 
         let pass = BackupPass(
             restic: repository.restic, configuration: configuration, scan: scan, start: start,
             tooLarge: tooLarge,
             evictions: EvictionQueue(scan: scan, eviction: eviction, shouldStop: stop.afterGrace),
-            system: iCloud, floor: floor, freeSpace: freeSpace, temporaryFolder: temporaryFolder,
+            system: iCloud, isDownloading: isDownloading, freeSpace: freeSpace,
+            temporaryFolder: temporaryFolder,
             onProgress: progress.count, shouldStop: stop.now)
         progress.enter(.backingUp)
         let outcome = try pass.run(parent: usedParent.map { .snapshot($0) } ?? .nothing)
@@ -297,28 +298,19 @@ public struct BackupJob: Sendable {
             gaps: tooLarge + outcome.inUse.map(FragileFile.inUse))
     }
 
-    /// Finds the iCloud-only files for which there is no space, and says how much space must stay free
-    /// during the backup. That is nil if nothing will be downloaded.
+    /// Finds the iCloud-only files for which there is no space, and says whether anything else may be
+    /// downloaded.
     private func planDownloads(
-        _ scan: ICloudScan, _ repository: Repository, parent: String?, status: inout Status
-    ) throws -> (leftOut: [MissedItem], floor: Int64?) {
-        if scan.files.isEmpty, scan.folders.isEmpty { return ([], nil) }
-        let free = freeSpace()
-        let floor = status.spaceFloor ?? BackupWatch.floor(freeSpace: free)
-        if status.spaceFloor == nil {
-            status.spaceFloor = floor
-            // Now, so that it is also kept if this run is cut short.
-            try store.write(status, to: FileName.status)
-        }
-        var plan = DownloadPlan(files: scan.files, freeSpace: free, floor: floor)
+        _ scan: ICloudScan, _ repository: Repository, parent: String?
+    ) throws -> (leftOut: [MissedItem], isDownloading: Bool) {
+        var plan = DownloadPlan(files: scan.files, freeSpace: freeSpace())
         let candidates = plan.filesToLookUp.map(\.path)
         if let parent, !candidates.isEmpty {
             plan.skipUnchanged(since: try repository.files(candidates, in: parent))
         }
         // If nothing will be downloaded, a nearly full Mac is no reason to stop. How much there is in
         // iCloud-only folders is unknown.
-        let isDownloading = plan.hasDownloads || !scan.folders.isEmpty
-        return (plan.leftOut, isDownloading ? floor : nil)
+        return (plan.leftOut, plan.hasDownloads || !scan.folders.isEmpty)
     }
 
     private static func measureFreeSpace() -> Int64 {

@@ -29,7 +29,7 @@ struct SettingsView: View {
             form.disabled(model.isBusy)
         }
         .frame(width: 540, height: height)
-        .tint(Palette.plum)
+        .inWindowFrame(title: AppWindow.settings.title)
         // SwiftUI can run this again while the window is open, and that would remove a problem from it.
         .task { if model.settings == nil { await model.load() } }
         .sheet(isPresented: $isShowingNeverBackedUp) {
@@ -83,7 +83,7 @@ struct SettingsView: View {
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     Button("What is never backed up?") { isShowingNeverBackedUp = true }
-                        .buttonStyle(.link).foregroundStyle(Palette.plumText)
+                        .buttonStyle(.link).foregroundStyle(Palette.accent)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -237,12 +237,12 @@ struct NeverBackedUpView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("What is never backed up?").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("What is never backed up?").textStyle(.title).accessibilityAddTraits(.isHeader)
                 .padding(20)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Not possible yet").font(.smallHeading)
+                    Text("Not possible yet").textStyle(.smallTitle)
                     Point("externaldrive", "Other disks, and folders outside your home folder.")
                     Point(
                         "photo", "Photos that are only in iCloud. Photos on this Mac are backed up."
@@ -253,7 +253,7 @@ struct NeverBackedUpView: View {
                             "Mail, Messages, Safari and other data that apps keep in the Library folder."
                         )
                     }
-                    Text("Left out on purpose").font(.smallHeading).padding(.top, 6)
+                    Text("Left out on purpose").textStyle(.smallTitle).padding(.top, 6)
                     ForEach(model.builtIn, id: \.reason) { group in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(group.reason).fixedSize(horizontal: false, vertical: true)
@@ -275,7 +275,7 @@ struct NeverBackedUpView: View {
             .padding(14)
         }
         .frame(width: 500, height: 540)
-        .tint(Palette.plum)
+        .tint(Palette.accent.color)
     }
 }
 
@@ -286,7 +286,7 @@ struct RecoverySheetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Recovery sheet").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("Recovery sheet").textStyle(.title).accessibilityAddTraits(.isHeader)
             SheetCard(sheet: sheet)
             Text(
                 "Keep this somewhere other than on this Mac. The printed sheet also says how to get your files back without Backfetch."
@@ -298,9 +298,7 @@ struct RecoverySheetView: View {
                 Button("Done", action: model.hideSheet).isDefaultButton()
             }
         }
-        .padding(20)
-        .frame(width: 500)
-        .tint(Palette.plum)
+        .dialog(width: 540)
     }
 }
 
@@ -310,7 +308,7 @@ struct KeysView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Enter the recovery key again").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("Enter the recovery key again").textStyle(.title).accessibilityAddTraits(.isHeader)
             Text(
                 "macOS sometimes no longer lets Backfetch read the key, for example after an update. Your backups are still there. The key is on your recovery sheet."
             )
@@ -335,8 +333,6 @@ struct KeysView: View {
             }
         }
         .textFieldStyle(.roundedBorder).labelsHidden()
-        .padding(20)
-        .frame(width: 500)
-        .tint(Palette.plum)
+        .dialog(width: 540)
     }
 }

@@ -72,7 +72,8 @@ One function in Core, `shown`, turns full paths into "iCloud Drive/â€¦" or "~/â€
 Terminal. It is applied last, to the finished text. Saved paths and those given to restic stay as they are.
 
 In `Window/`, `Models/` decides what is shown and is tested with a made-up `Backend` and a made-up `Mac`, the
-protocol for panels, printing and notifications. `Views/` only draws. `make screenshots` draws every
+protocol for panels, printing and notifications. `Views/` only draws, with the colours, text styles, controls and
+window frames of `Look/`, which has each of them once. `make screenshots` draws every
 window with made-up data, light and dark, without opening one.
 
 ## One backup
@@ -200,6 +201,10 @@ Those that still are get counted and named, and the others are searched without 
 | The job is not installed while macOS runs the app from a temporary place | launchd would keep a path that is soon gone, and backups would end without a word |
 | The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |
 | The dog is drawn from paths in the code | sharp in every size, in the colour of the menu bar, and no image files to keep in sync |
+| The fonts in `packaging/fonts` are read from their files and not installed | they need no entry in `Info.plist`, work in tests and development builds, and if one is missing, the font of macOS is used |
+| The fonts are the complete TTF files from [Google Fonts](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl), not smaller WOFF2 files | names of files can contain any letter, and Apple does not document that macOS can read WOFF2 from an app |
+| Windows have an empty toolbar | it moves the three window buttons to where the design has them, without touching them. Buttons below it still get their clicks |
+| Switches, segments and the frames of text fields are drawn by us | those of macOS cannot get our colours. For VoiceOver, switches and segments are those of macOS |
 | When the last notification came is not saved | after a restart of the app, a problem that is still there is worth another one |
 | `sheet-reminder.json` has only the date when the user last had the recovery sheet, and none between the notification and the answer | one notification is enough, also after a restart. A date in the future is left as it is: to correct it while the clock is wrong would bring the question back again and again |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |

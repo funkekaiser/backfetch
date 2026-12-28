@@ -41,6 +41,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         popover.behavior = .transient
+        // So that the arrow gets our colour too.
+        popover.hasFullSizeContent = true
         popover.delegate = self
 
         Task {
@@ -123,9 +125,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let window = NSWindow(
-            contentViewController: NSHostingController(rootView: view(for: kind)))
-        window.title = kind.title
+        let window = NSWindow(title: kind.title, content: view(for: kind))
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
@@ -195,7 +195,7 @@ extension AppController: NSWindowDelegate, NSPopoverDelegate {
 }
 
 extension AppWindow {
-    /// For the title bar.
+    /// The name of the window.
     var title: String {
         switch self {
         case .setup: "Set Up Backfetch"

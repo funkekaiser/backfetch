@@ -21,7 +21,7 @@ struct RestoreView: View {
             }
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
-        .tint(Palette.plum)
+        .inWindowFrame(title: AppWindow.restore.title)
         .task { if model.snapshots == nil { await model.load() } }
     }
 
@@ -111,7 +111,7 @@ struct RestoreView: View {
                 Button("Show All Versions", action: model.showVersions)
                     .disabled(!model.canShowVersions)
                 Button(restoreTitle, action: model.pickPlaceAndRestore)
-                    .buttonStyle(.borderedProminent).disabled(!model.canRestore)
+                    .buttonStyle(.primary).disabled(!model.canRestore)
             }
             .padding(12)
         }
@@ -130,11 +130,11 @@ struct RestoreView: View {
             HStack(spacing: 6) {
                 ForEach(model.trail, id: \.self) { folder in
                     if folder == model.folder {
-                        Text(model.name(of: folder)).font(.smallHeading)
+                        Text(model.name(of: folder)).textStyle(.smallTitle)
                             .accessibilityAddTraits(.isHeader)
                     } else {
                         Button(model.name(of: folder)) { Task { await model.open(folder: folder) } }
-                            .buttonStyle(.link).foregroundStyle(Palette.plumText)
+                            .buttonStyle(.link).foregroundStyle(Palette.accent)
                         Image(systemName: "chevron.right").font(.caption)
                             .foregroundStyle(.secondary).accessibilityHidden(true)
                     }
@@ -173,7 +173,7 @@ struct RestoreView: View {
     private func row(_ item: BackedUpItem) -> some View {
         HStack {
             Image(systemName: item.kind == .folder ? "folder.fill" : "doc")
-                .foregroundStyle(Palette.plumText).frame(width: 20).accessibilityHidden(true)
+                .foregroundStyle(Palette.accent).frame(width: 20).accessibilityHidden(true)
             Text(model.name(of: item.path)).lineLimit(1).truncationMode(.middle)
             Spacer()
             if let size = item.size {
@@ -207,7 +207,7 @@ struct RestoreView: View {
 
     private func running(_ progress: RestoreProgress?) -> some View {
         page {
-            Text("Restoring your files").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("Restoring your files").textStyle(.title).accessibilityAddTraits(.isHeader)
             if let progress, progress.totalBytes > 0 {
                 ProgressBar(
                     done: Double(progress.bytesDone) / Double(progress.totalBytes),
@@ -232,7 +232,7 @@ struct RestoreView: View {
         page {
             switch result {
             case .complete:
-                Text("Your files are back").font(.heading).accessibilityAddTraits(.isHeader)
+                Text("Your files are back").textStyle(.title).accessibilityAddTraits(.isHeader)
                 Text(
                     "Everything you chose is in the folder “\(folder.lastPathComponent)”, inside the same folders as before."
                 )
@@ -246,7 +246,7 @@ struct RestoreView: View {
                     ProblemText(VersionsView.mayBeUnusable)
                 }
             case .incomplete(let missed, let reason):
-                Text("Some files are missing").font(.heading).accessibilityAddTraits(.isHeader)
+                Text("Some files are missing").textStyle(.title).accessibilityAddTraits(.isHeader)
                 ProblemText("Not everything could be restored. Try the same with another backup.")
                 if let reason {
                     Text(model.short(reason)).fixedSize(horizontal: false, vertical: true)
@@ -268,7 +268,7 @@ struct RestoreView: View {
 
     private func stopped(_ folder: URL) -> some View {
         page {
-            Text("The restore was stopped").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("The restore was stopped").textStyle(.title).accessibilityAddTraits(.isHeader)
             Text(
                 "What was restored until then is in the folder “\(folder.lastPathComponent)”. The last files in it may be cut off."
             )
@@ -279,7 +279,7 @@ struct RestoreView: View {
 
     private func failed(_ reason: String) -> some View {
         page {
-            Text("The restore did not work").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("The restore did not work").textStyle(.title).accessibilityAddTraits(.isHeader)
             ProblemText(reason)
             Button(backTitle, action: model.closeResult).controlSize(.large)
         }
@@ -293,7 +293,7 @@ struct RestoreView: View {
     private func resultButtons(_ folder: URL) -> some View {
         HStack {
             Button("Show in Finder") { model.showInFinder(folder) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primary)
             Button(backTitle, action: model.closeResult)
         }
         .controlSize(.large)

@@ -48,7 +48,7 @@ struct SizeLimitView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("How much space may the backups use?").font(.heading)
+            Text("How much space may the backups use?").textStyle(.title)
                 .accessibilityAddTraits(.isHeader)
             SizeLimitFields(
                 form: Binding(
@@ -68,8 +68,6 @@ struct SizeLimitView: View {
                     .isDefaultButton().disabled(!model.canSaveSizeLimit)
             }
         }
-        .padding(20)
-        .frame(width: 500)
-        .tint(Palette.plum)
+        .dialog(width: 540)
     }
 }

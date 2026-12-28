@@ -159,30 +159,30 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/change(_:)``.
     public func change(_ selection: Selection) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        settings.selection = selection
-        // From now on, they follow from the selection.
-        settings.sources = []
-        settings.exclusions = []
-        try store.write(settings, to: FileName.config)
+        try await setup.changeSettings { settings in
+            settings.selection = selection
+            // From now on, they follow from the selection.
+            settings.sources = []
+            settings.exclusions = []
+        }
     }
 
     /// See ``Backend/setSizeLimit(_:)``.
     public func setSizeLimit(_ bytes: Int64) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        // The place can have changed while the window was open.
-        guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
-        settings.sizeLimit = bytes
-        try store.write(settings, to: FileName.config)
+        try await setup.changeSettings { settings in
+            // The place can have changed while the window was open.
+            guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
+            settings.sizeLimit = bytes
+        }
     }
 
     /// See ``Backend/setOpensAtLogin(_:)``.
     public func setOpensAtLogin(_ isOn: Bool) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        // First what can be refused. If the settings are not saved, the next repair puts it back.
-        try launchJob.setOpensAtLogin(isOn)
-        settings.opensAtLogin = isOn
-        try store.write(settings, to: FileName.config)
+        try await setup.changeSettings { settings in
+            // First what can be refused. If the settings are not saved, the next repair puts it back.
+            try launchJob.setOpensAtLogin(isOn)
+            settings.opensAtLogin = isOn
+        }
     }
 
     // MARK: - Restoring

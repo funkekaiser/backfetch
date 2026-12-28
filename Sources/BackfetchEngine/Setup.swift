@@ -29,6 +29,8 @@ public final class Setup: Sendable {
         var secrets: [String: String]
     }
     private let prepared = Mutex<Prepared?>(nil)
+    /// Held by whoever reads the settings to change them, or two changes at once could undo each other.
+    private let changingSettings = Mutex(())
 
     /// Creates a value. Nothing is started yet.
     ///
@@ -127,31 +129,40 @@ public final class Setup: Sendable {
                 throw SetupProblem.noDestination
             }
             // Read again, because the backups will need this one, and not the one in our memory.
-            try self.savedKey().confirm(keyGroups)
+            let key = try self.savedKey()
+            try key.confirm(keyGroups)
             var settings = Configuration(
                 destination: prepared.destination, repositoryID: prepared.repositoryID,
                 host: try ThisMac.id(), selection: selection)
             // Something that every backup would refuse has to come out now.
             try settings.applyingSelection(home: self.home, library: []).validate()
+            // The saved key can be another one by now, if it was typed in again in the settings meanwhile.
+            let secrets = prepared.secrets.merging([SecretName.recoveryKey: key.text]) { $1 }
+            guard
+                try self.connection(to: prepared.destination, secrets).repository(for: settings)
+                    != nil
+            else { throw DestinationNotConnected() }
 
-            try BackupLock.run(in: self.store) {
-                do {
-                    if var old = try self.finishedSettings() {
-                        // Only the place changes.
-                        old.destination = settings.destination
-                        old.repositoryID = settings.repositoryID
-                        settings = old
+            try self.changingSettings.withLock { _ in
+                try BackupLock.run(in: self.store) {
+                    do {
+                        if var old = try self.finishedSettings() {
+                            // Only the place changes.
+                            old.destination = settings.destination
+                            old.repositoryID = settings.repositoryID
+                            settings = old
+                        }
+                    } catch is DamagedSettings {
+                        try self.store.putAside(FileName.config, now: .now)
                     }
-                } catch is DamagedSettings {
-                    try self.store.putAside(FileName.config, now: .now)
+                    // It belongs to the place, so one from before does not count.
+                    settings.sizeLimit = settings.destination.isDisk ? nil : sizeLimit
+                    try self.replaceSecrets(with: prepared.secrets)
+                    // One from another Mac or an earlier setup would say that there are backups. Removed first, so
+                    // that the new settings never go with it.
+                    try self.store.remove(FileName.status)
+                    try self.store.write(settings, to: FileName.config)
                 }
-                // It belongs to the place, so one from before does not count.
-                settings.sizeLimit = settings.destination.isDisk ? nil : sizeLimit
-                try self.replaceSecrets(with: prepared.secrets)
-                // One from another Mac or an earlier setup would say that there are backups. Removed first, so
-                // that the new settings never go with it.
-                try self.store.remove(FileName.status)
-                try self.store.write(settings, to: FileName.config)
             }
             self.prepared.withLock { $0 = nil }
         }
@@ -184,8 +195,7 @@ public final class Setup: Sendable {
             var (destination, secrets) = try self.checked(
                 place, isForNewBackups: false, shouldStop: shouldStop)
             secrets[SecretName.recoveryKey] = key.text
-            var connection = self.connection(TypedSecrets(values: secrets))
-            if case .sftp = destination { connection.store = try self.storeForOtherServer() }
+            let connection = try self.connection(to: destination, secrets)
             guard let runner = try connection.runner(for: destination, password: key.text) else {
                 throw DestinationNotConnected()
             }
@@ -202,6 +212,15 @@ public final class Setup: Sendable {
                 destination: destination, repositoryID: id, host: "", selection: Selection())
             return OpenedBackups(connection: connection, mayLock: false) { settings }
         }
+    }
+
+    /// To a place that is not in the settings, or not yet.
+    private func connection(
+        to destination: Destination, _ secrets: [String: String]
+    ) throws -> Connection {
+        var connection = connection(TypedSecrets(values: secrets))
+        if case .sftp = destination { connection.store = try storeForOtherServer() }
+        return connection
     }
 
     /// A folder with our SSH key where ssh finds the host key of the other server. The backups of this Mac read
@@ -229,8 +248,7 @@ public final class Setup: Sendable {
         // The key is saved before the repository exists. The other way round, a setup that was broken off could
         // leave a repository that nobody can open.
         let key = try savedOrNewKey()
-        var connection = connection(TypedSecrets(values: s3Secrets))
-        if case .sftp = destination { connection.store = try storeForOtherServer() }
+        let connection = try connection(to: destination, s3Secrets)
         guard let runner = try connection.runner(for: destination, password: key.text) else {
             throw DestinationNotConnected()
         }
@@ -295,6 +313,7 @@ public final class Setup: Sendable {
             guard isForNewBackups else { return destination }
             guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
             try refuseDiskOfHome(folder)
+            try Volumes.refuseFolder(inHome: URL(filePath: home), for: folder)
             return destination
         } catch let failure as POSIXFailure {
             throw SetupProblem.noAccess(failure)
@@ -370,6 +389,19 @@ public final class Setup: Sendable {
             throw DamagedSettings()
         }
         return try settings?.host == ThisMac.id() ? settings : nil
+    }
+
+    /// Changes only what `change` changes, in the settings as they are now.
+    func changeSettings(
+        _ change: @escaping @Sendable (inout Configuration) throws -> Void
+    ) async throws {
+        try await onOwnThread { _ in
+            try self.changingSettings.withLock { _ in
+                guard var settings = try self.finishedSettings() else { throw NotSetUp() }
+                try change(&settings)
+                try self.store.write(settings, to: FileName.config)
+            }
+        }
     }
 
     /// For the steps of a new setup, which is the way out if the settings are damaged.

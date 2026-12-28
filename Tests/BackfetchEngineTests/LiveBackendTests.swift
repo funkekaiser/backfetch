@@ -200,6 +200,19 @@ struct LiveBackendTests {
 
     // MARK: - Settings
 
+    @Test func changesAtTheSameTimeDoNotUndoEachOther() async throws {
+        try test.setUp()
+        for round in 0..<30 {
+            let isOn = round % 2 == 0
+            let selection = Selection(scope: isOn ? .everything : .myFiles)
+            async let first: Void = backend.change(selection)
+            async let second: Void = backend.setOpensAtLogin(isOn)
+            _ = try await (first, second)
+            let settings = try #require(try await backend.settings())
+            #expect(settings.selection == selection && settings.opensAtLogin == isOn)
+        }
+    }
+
     @Test func aNewSelectionKeepsAllOtherSettings() async throws {
         await #expect(throws: NotSetUp.self) { try await backend.change(Selection()) }
         #expect(try await backend.settings() == nil)

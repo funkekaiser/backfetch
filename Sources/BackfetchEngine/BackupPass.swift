@@ -5,8 +5,7 @@ import Synchronization
 
 /// Runs restic over all sources.
 struct BackupPass: Sendable {
-    /// Its ``Repository/shouldStop`` is for looking up files afterwards.
-    let repository: Repository
+    let restic: ResticRunner
     let configuration: Configuration
     let scan: ICloudScan
     /// When the scan began.
@@ -27,10 +26,8 @@ struct BackupPass: Sendable {
         var unexpectedOutput: [String]
         /// See ``BackupReport/suggestsDamage``.
         var suggestsDamage: Bool
-        /// The ``FragileFile``s that changed while restic read them.
-        var changed: [String] = []
-        /// Those for which we do not know.
-        var unknown: [String] = []
+        /// The ``FragileFile``s that were in use.
+        var inUse: [String] = []
     }
 
     /// iCloud changes the ctime when it removes a local copy, and restic would download it again.
@@ -62,7 +59,7 @@ struct BackupPass: Sendable {
         _ sources: [String], exclusions: [String], parent: ResticArguments.Parent,
         watch: BackupWatch
     ) throws -> Outcome {
-        var restic = repository.restic
+        var restic = restic
         restic.environment["TZ"] = ResticArguments.timeZone
         let state = Mutex(RunState(report: BackupReport(sources: sources), watch: watch))
         let exit = try restic.run(
@@ -80,9 +77,7 @@ struct BackupPass: Sendable {
                 // An unchanged file was not downloaded by us. If it is here now, the user wanted it.
                 case .finished(let path, let change) where change != .unchanged:
                     // Now, because what happens to it later does not matter.
-                    if let file = fragileFile(at: path) {
-                        state.withLock { $0.fragileFiles[path] = file }
-                    }
+                    if isInUse(path) { state.withLock { $0.inUse.append(path) } }
                     // Removes the local copy, the file itself stays in iCloud. Waits if that falls
                     // behind, which also slows restic down and keeps the disk from filling up.
                     evictions.add(path)
@@ -97,18 +92,17 @@ struct BackupPass: Sendable {
             })
         evictions.finish()
 
-        let (report, files) = state.withLock { ($0.report, $0.fragileFiles) }
+        let (report, inUse) = state.withLock { ($0.report, $0.inUse) }
         if let reason = exit.stopReason {
             return Outcome(
                 result: .failed(reason: reason), unexpectedOutput: report.unrecognized,
                 suggestsDamage: report.suggestsDamage)
         }
         let vanished = report.pathsToCheck.filter(Self.isGone)
-        var outcome = Outcome(
+        return Outcome(
             result: report.result(exitCode: exit.code, vanished: vanished),
-            unexpectedOutput: report.unrecognized, suggestsDamage: report.suggestsDamage)
-        checkFragileFiles(files, sources: sources, &outcome)
-        return outcome
+            unexpectedOutput: report.unrecognized, suggestsDamage: report.suggestsDamage,
+            inUse: inUse.sorted())
     }
 
     private static func isGone(_ path: String) -> Bool {
@@ -116,58 +110,23 @@ struct BackupPass: Sendable {
         return lstat(path, &info) != 0 && errno == ENOENT
     }
 
-    // MARK: - Files in use
-
-    /// The state of a file that restic has just finished. Nil if it is not a ``FragileFile``, or gone.
-    private func fragileFile(at path: String) -> FileState? {
+    /// Whether restic has just finished a ``FragileFile`` that has changed since the backup began.
+    private func isInUse(_ path: String) -> Bool {
         // Most files are ruled out by their name, without asking the disk.
-        guard FragileFile.isFragile(path: path, size: .max) else { return nil }
+        guard FragileFile.isFragile(path: path, size: .max) else { return false }
         var info = stat()
         guard lstat(path, &info) == 0, FragileFile.isFragile(path: path, size: info.st_size)
-        else { return nil }
-        return system.state(info)
-    }
-
-    /// Compares the files with what restic noted before it read them.
-    private func checkFragileFiles(
-        _ files: [String: FileState], sources: [String], _ outcome: inout Outcome
-    ) {
-        let id: String
-        switch outcome.result {
-        case .complete(let snapshotID, _), .incomplete(let snapshotID, _): id = snapshotID
-        case .failed: return
-        }
-        if files.isEmpty { return }
-        // If this fails, all of them are unknown.
-        let found = (try? repository.files(Array(files.keys), in: id)) ?? []
-        let saved = Dictionary(found.map { ($0.path, $0) }) { first, _ in first }
-        let iCloudFiles = Set(scan.files.map(\.path))
-        // If a source is gone as well, perhaps its disk was unplugged and nothing was deleted.
-        let canExcuse = !sources.contains(where: Self.isGone)
-        var vanished: [String] = []
-        for (path, now) in files.sorted(by: { $0.key < $1.key }) {
-            let wasInICloud =
-                iCloudFiles.contains(path) || scan.folders.contains { path.hasPrefix($0 + "/") }
-            if let saved = saved[path],
-                !FragileFile.hasChanged(since: saved, now: now, wasInICloud: wasInICloud)
-            {
-                continue
-            }
-            if canExcuse, Self.isGone(path) {
-                vanished.append(path)
-            } else if saved[path] == nil {
-                outcome.unknown.append(path)
-            } else {
-                outcome.changed.append(path)
-            }
-        }
-        outcome.result = outcome.result.withVanished(vanished)
+        else { return false }
+        let wasInICloud =
+            scan.files.contains { $0.path == path }
+            || scan.folders.contains { path.hasPrefix($0 + "/") }
+        return FragileFile.isInUse(system.state(info), start: start, wasInICloud: wasInICloud)
     }
 
     private struct RunState {
         var report: BackupReport
         var watch: BackupWatch
-        var fragileFiles: [String: FileState] = [:]
+        var inUse: [String] = []
     }
 
     /// Stands still while the Mac sleeps, so that a night asleep does not look like a stall.

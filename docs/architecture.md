@@ -69,8 +69,8 @@ This is built.
    files that were iCloud-only before, look at disk images and similar files right after they were read,
    and stop restic if space runs out or nothing moves for a long time. Then remove the copy of the
    parent.
-6. `BackupReport` decides: complete, incomplete or failed. With files left out in step 3, or in use while
-   they were read, it is at most incomplete. Read the snapshot back to confirm it.
+6. `BackupReport` decides: complete, incomplete or failed. With files left out in step 3, or in use
+   meanwhile, it is at most incomplete. Read the snapshot back to confirm it.
 7. Save the status, because the next steps can take hours and may be cut short.
 8. Label the snapshot, `complete` or `incomplete`.
 9. If it is due, tidy up (`Repository.tidyUp`). Damage changes the status to incomplete. After a failed
@@ -109,7 +109,7 @@ A stop works during every step. The scan and restic end at once. The short steps
 | restic's output is read with `read` | `FileHandle.read(upToCount:)` waits for 64 KB, so files were evicted seconds too late |
 | `--force` if there is no parent | otherwise restic chooses one itself, maybe one that is not ours |
 | `--time` with the start of the scan, and `TZ=UTC` | a change between the scan and the start of restic would be lost; local time has one hour twice in autumn |
-| Files are compared with what restic noted, not with our scan | the scan can be hours older, and a change before the reading does no harm |
+| For files in use, any change since the backup began counts | one look at the date right after the reading is enough. If the change came before the reading, the copy is good, and the next backup only reads the file once more |
 | Files that are too large are looked up in the parent by size, exact time and inode | that is what restic compares with `--ignore-ctime`; with any other rule it would download a file that we expect it to skip |
 | Downloads may use 85 % of the space above the floor, and the three largest files must fit in it together | restic reads two files at a time and a third may still be waiting for its eviction; the rest is for small files and for restic's temporary files |
 | Files are evicted on threads of their own, not on a dispatch queue | a queue starts nothing while its shared threads are all blocked, and the files would stay on a nearly full disk |

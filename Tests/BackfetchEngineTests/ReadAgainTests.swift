@@ -467,25 +467,6 @@ extension BackupJobTests {
         #expect(read.withLock { $0 } == 5)
     }
 
-    /// It is not in use any more, and nobody can close it.
-    @Test func anImageThatIsDeletedAfterItChangedIsOnlyMentioned() throws {
-        try setUp()
-        try createImage()
-        let job = try job(
-            after: "overwrite '\(image)' bbbb",
-            script: "if [ $command = ls ]; then rm '\(image)'; fi")
-        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: [image]))
-    }
-
-    @Test func anImageIsNotCalledDeletedIfItsWholeSourceIsGone() throws {
-        try setUp()
-        try createImage()
-        let job = try job(
-            after: "overwrite '\(image)' bbbb",
-            script: "if [ $command = ls ]; then mv '\(source)' '\(source)-unplugged'; fi")
-        #expect(missedPaths(try job.run()) == [image])
-    }
-
     @Test func otherFilesThatChangeAreNotReported() throws {
         try setUp()
         try createImage("source/app.log")
@@ -506,15 +487,6 @@ extension BackupJobTests {
         let job = try job(after: "chmod 600 '\(scratch.path(of: path))'")
         #expect(try job.run().lastAttempt?.outcome == complete)
         #expect(try scratch.calls(of: "backup") == 1)
-    }
-
-    /// If it did change, its ctime tells the next backup to read it again.
-    @Test func ifAFileCannotBeComparedTheBackupIsNotComplete() throws {
-        let repository = try setUp()
-        try createImage()
-        let job = try job(script: "if [ $command = ls ]; then exit 1; fi")
-        #expect(missedPaths(try job.run()) == [image])
-        #expect(try !repository.snapshots().contains(where: \.isComplete))
     }
 
     // MARK: - A real encrypted disk image

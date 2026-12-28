@@ -120,7 +120,7 @@ public struct BackupJob: Sendable {
         /// What came of the files that restic was told to read.
         var resticResult: BackupResult
         /// Files that restic was not told to read, because there is no space to download them, and
-        /// files that were in use, or may have been.
+        /// files that were in use.
         var gaps: [MissedItem] = []
         var isBackupDiskFull = false
 
@@ -283,7 +283,7 @@ public struct BackupJob: Sendable {
             scan, stoppable, parent: usedParent == nil ? nil : parent?.id, status: &status)
 
         let pass = BackupPass(
-            repository: repository, configuration: configuration, scan: scan, start: start,
+            restic: repository.restic, configuration: configuration, scan: scan, start: start,
             tooLarge: tooLarge,
             evictions: EvictionQueue(scan: scan, eviction: eviction, shouldStop: stop.afterGrace),
             system: iCloud, floor: floor, freeSpace: freeSpace, temporaryFolder: temporaryFolder,
@@ -294,8 +294,7 @@ public struct BackupJob: Sendable {
         if outcome.suggestsDamage { status.suspectDamage(now: start) }
         return FinishedBackup(
             repository: repository, time: start, resticResult: outcome.result,
-            gaps: tooLarge + outcome.changed.map(FragileFile.inUse)
-                + outcome.unknown.map(FragileFile.unknown))
+            gaps: tooLarge + outcome.inUse.map(FragileFile.inUse))
     }
 
     /// Finds the iCloud-only files for which there is no space, and says how much space must stay free

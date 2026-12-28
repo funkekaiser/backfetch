@@ -146,14 +146,13 @@ extension BackupJobTests {
     @Test(
         arguments: [
             ("cat", 1), ("unlock", 1), ("snapshots", 1), ("rewrite", 1), ("snapshots", 2),
-            ("backup", 1), ("ls", 1), ("forget", 1), ("snapshots", 3), ("tag", 1), ("snapshots", 4),
+            ("backup", 1), ("forget", 1), ("snapshots", 3), ("tag", 1), ("snapshots", 4),
         ])
     func aStopEndsEveryCommand(command: String, call: Int) throws {
         try setUp()
         _ = try job.run()
-        // For `rewrite` and `forget`, and for `ls`.
+        // For `rewrite` and `forget`.
         #expect(chmod(scratch.path(of: "source/one.txt"), 0o600) == 0)
-        try scratch.writeRandomFile("source/disk.img", megabytes: 11)
 
         let marker = scratch.path(of: "waiting")
         var job = job

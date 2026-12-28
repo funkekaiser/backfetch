@@ -52,13 +52,4 @@ struct UnnoticedChangeTests {
     @Test func aFractionOfASecondIsRoundedToTheSafeSide() {
         #expect(isPossible(modified: 10, changed: 1000, start: 1000.9))
     }
-
-    @Test func readsTheCtimeFromAListing() throws {
-        let file = try #require(
-            SnapshotFile(
-                line: #"{"type":"file","path":"/a","size":1,"mtime":"1970-01-01T00:00:01Z","#
-                    + #""ctime":"1970-01-01T01:00:02.5+01:00","inode":7}"#))
-        #expect(file.modified == .init(seconds: 1, nanoseconds: 0))
-        #expect(file.changed == .init(seconds: 2, nanoseconds: 500_000_000))
-    }
 }

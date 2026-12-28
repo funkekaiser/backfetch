@@ -79,6 +79,11 @@ public struct FileState: Equatable, Sendable {
             nanoseconds = 0
         }
 
+        /// As exact as `Date` allows, which is about 100 nanoseconds.
+        var date: Date {
+            Date(timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1_000_000_000)
+        }
+
         /// Earlier and later.
         public static func < (one: Timestamp, other: Timestamp) -> Bool {
             (one.seconds, one.nanoseconds) < (other.seconds, other.nanoseconds)

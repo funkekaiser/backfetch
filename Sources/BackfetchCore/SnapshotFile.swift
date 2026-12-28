@@ -8,8 +8,6 @@ public struct SnapshotFile: Equatable, Sendable {
     public var size: Int64
     /// When the content last changed.
     public var modified: FileState.Timestamp
-    /// The ctime, see ``FileState/changed``.
-    public var changed: FileState.Timestamp
     /// The number of the file on its volume.
     public var inode: UInt64
 
@@ -20,14 +18,12 @@ public struct SnapshotFile: Equatable, Sendable {
     ///   reading the times takes far longer than the rest.
     public init?(line: String, isWanted: (String) -> Bool = { _ in true }) {
         guard let node = try? JSONDecoder().decode(Node.self, from: Data(line.utf8)),
-            node.type == "file", isWanted(node.path), let modified = Self.time(node.mtime),
-            let changed = Self.time(node.ctime)
+            node.type == "file", isWanted(node.path), let modified = Self.time(node.mtime)
         else { return nil }
         path = node.path
         size = node.size
         inode = node.inode
         self.modified = modified
-        self.changed = changed
     }
 
     private static func time(_ text: String) -> FileState.Timestamp? {
@@ -47,7 +43,6 @@ public struct SnapshotFile: Equatable, Sendable {
         var path: String
         var size: Int64
         var mtime: String
-        var ctime: String
         var inode: UInt64
     }
 }

@@ -27,7 +27,7 @@ struct DownloadPlanTests {
         try #require(
             SnapshotFile(
                 line: #"{"type":"file","path":"\#(path)","size":\#(megabytes * 1_000_000),"#
-                    + #""mtime":"\#(time)","ctime":"\#(time)","inode":\#(inode)}"#))
+                    + #""mtime":"\#(time)","inode":\#(inode)}"#))
     }
 
     @Test func aFileThatIsTooLargeIsLeftOutAndNamed() {
@@ -115,9 +115,8 @@ struct DownloadPlanTests {
                 == .init(seconds: -315_619_201, nanoseconds: 500_000_000))
         for line in [
             #"{"type":"dir","path":"/a","mtime":"2026-09-21T14:13:20Z","inode":7}"#,
-            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20Z","ctime":"2026-09-21T14:13:20Z"}"#,
-            #"{"type":"file","path":"/a","size":1,"mtime":"yesterday","ctime":"2026-09-21T14:13:20Z","inode":7}"#,
-            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20Z","inode":7}"#,
+            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20Z"}"#,
+            #"{"type":"file","path":"/a","size":1,"mtime":"yesterday","inode":7}"#,
             #"{"message_type":"snapshot","id":"abc"}"#, "warning",
         ] {
             #expect(SnapshotFile(line: line) == nil, "\(line)")
@@ -128,7 +127,7 @@ struct DownloadPlanTests {
     /// than the rest.
     @Test func linesThatNobodyWantsAreQuick() {
         let line =
-            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20.123456789+02:00","ctime":"2026-09-21T14:13:20.123456789+02:00","inode":7}"#
+            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20.123456789+02:00","inode":7}"#
         func time(isWanted: Bool) -> Duration {
             ContinuousClock().measure {
                 for _ in 0..<2000 {

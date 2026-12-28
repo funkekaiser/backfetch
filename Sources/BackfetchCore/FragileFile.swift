@@ -1,6 +1,8 @@
+import Foundation
+
 /// Files of which a copy is probably useless if they change while they are being read: disk images,
-/// encrypted containers and the disks of virtual machines. For these, Backfetch checks that they did
-/// not change meanwhile.
+/// encrypted containers and the disks of virtual machines. For these, Backfetch looks at their date
+/// right after they were read.
 ///
 /// Not for all files, because logs and the databases of apps change all the time, and nearly every
 /// backup would be incomplete.
@@ -21,39 +23,23 @@ public enum FragileFile {
         return extensions.contains(path[path.index(after: dot)...].lowercased())
     }
 
-    /// Whether a file changed while restic read it.
+    /// Whether a file has changed since the backup began. If that was before restic opened it, its copy is fine,
+    /// and it is only read once more.
     ///
     /// - Parameters:
-    ///   - saved: the file in the new snapshot. restic takes note of the times before it reads.
-    ///   - now: the file after restic has finished it.
-    ///   - wasInICloud: whether restic may have downloaded it, which changes the ctime and rounds the
-    ///     time.
-    public static func hasChanged(
-        since saved: SnapshotFile, now: FileState, wasInICloud: Bool
-    ) -> Bool {
-        guard now.isRegularFile, now.size == saved.size, now.inode == saved.inode else {
-            return true
-        }
-        return wasInICloud
-            ? !now.modified.isAboutTheSame(as: saved.modified)
-            : now.modified != saved.modified || now.changed != saved.changed
+    ///   - file: its state right after restic has read it.
+    ///   - wasInICloud: whether restic may have downloaded it, which changes the ctime. Otherwise the ctime
+    ///     counts, because encrypted containers can set the other time back.
+    public static func isInUse(_ file: FileState, start: Date, wasInICloud: Bool) -> Bool {
+        (wasInICloud ? file.modified : file.changed).date >= start
     }
 
-    /// For a file that changed while it was read.
+    /// For a file that was in use.
     public static func inUse(_ path: String) -> MissedItem {
         MissedItem(
             path: path,
             reason:
-                "It was in use and changed while it was being read, so its copy may be unusable. "
+                "It was in use during the backup, so its copy may be unusable. "
                 + "Close it before the next backup.")
-    }
-
-    /// For a file that could not be compared.
-    public static func unknown(_ path: String) -> MissedItem {
-        MissedItem(
-            path: path,
-            reason:
-                "Backfetch could not check whether it changed while it was being read. If it did, "
-                + "its copy may be unusable, and the next backup reads it again.")
     }
 }

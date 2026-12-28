@@ -19,12 +19,6 @@ public enum BackupResult: Equatable, Sendable {
         case .failed: self
         }
     }
-
-    /// Mentions more files that were deleted or moved while the backup ran.
-    public func withVanished(_ paths: [String]) -> BackupResult {
-        guard case .complete(let id, let vanished) = self else { return self }
-        return .complete(snapshotID: id, vanished: Set(vanished + paths).sorted())
-    }
 }
 
 /// A file or folder that is not backed up properly. Usually it is missing from the snapshot.

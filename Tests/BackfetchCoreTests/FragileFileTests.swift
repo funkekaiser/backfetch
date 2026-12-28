@@ -23,41 +23,21 @@ struct FragileFileTests {
         #expect(text.contains("\(FragileFile.minimumSize / 1_000_000) MB"))
     }
 
-    private let before = FileState(
-        size: 5, modified: .init(seconds: 100, nanoseconds: 7),
-        changed: .init(seconds: 200, nanoseconds: 9), isRegularFile: true, isICloudOnly: false,
-        inode: 3)
-
-    private func hasChanged(
-        wasInICloud: Bool = false, _ change: (inout FileState) -> Void
-    ) throws -> Bool {
-        let saved = try #require(
-            SnapshotFile(
-                line: #"{"type":"file","path":"/a","size":5,"inode":3,"#
-                    + #""mtime":"1970-01-01T00:01:40.000000007Z","#
-                    + #""ctime":"1970-01-01T00:03:20.000000009Z"}"#))
-        var now = before
-        change(&now)
-        return FragileFile.hasChanged(since: saved, now: now, wasInICloud: wasInICloud)
-    }
-
-    @Test func everyTraceOfAChangeCounts() throws {
-        #expect(try !hasChanged { _ in })
-        #expect(try hasChanged { $0.size = 6 })
-        #expect(try hasChanged { $0.modified.nanoseconds = 8 })
-        #expect(try hasChanged { $0.changed.nanoseconds = 10 })
-        #expect(try hasChanged { $0.inode = 4 })
-        #expect(try hasChanged { $0.isRegularFile = false })
-    }
-
-    /// A download changes the ctime and rounds the time (docs/icloud-findings.md).
-    @Test func aDownloadIsNotAChange() throws {
+    /// A download changes only the ctime. A program can set only the other time back.
+    @Test(
+        arguments: [
+            (50, 99, false, false), (50, 101, false, true), (101, 101, false, true),
+            (50, 101, true, false), (101, 101, true, true),
+        ] as [(Int, Int, Bool, Bool)])
+    func whatHasChangedSinceTheStartIsInUse(
+        modified: Int, changed: Int, wasInICloud: Bool, isInUse: Bool
+    ) {
+        let file = FileState(
+            size: 5, modified: .init(seconds: modified, nanoseconds: 0),
+            changed: .init(seconds: changed, nanoseconds: 0), isRegularFile: true,
+            isICloudOnly: false, inode: 3)
         #expect(
-            try !hasChanged(wasInICloud: true) {
-                $0.changed.seconds = 900
-                $0.modified.nanoseconds = 131
-            })
-        #expect(try hasChanged(wasInICloud: true) { $0.modified.nanoseconds = 2000 })
-        #expect(try hasChanged(wasInICloud: true) { $0.size = 6 })
+            FragileFile.isInUse(
+                file, start: Date(timeIntervalSince1970: 100), wasInICloud: wasInICloud) == isInUse)
     }
 }

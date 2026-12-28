@@ -114,10 +114,9 @@ Evidence: [restic-findings.md](restic-findings.md).
 **Files in use**
 
 - A disk image, encrypted container or virtual machine disk that changes while restic reads it may be
-  unusable in the backup. For such files from 10 MB (`FragileFile`), size, times and inode are compared
-  before and after reading. If one has changed, the backup is incomplete and names it. The copy is kept, and
-  the next backup reads the file again, also if its time was set back. A deleted or moved one is only
-  mentioned. Databases are not checked, see the README.
+  unusable in the backup. For such files from 10 MB (`FragileFile`), Backfetch looks at the date right after
+  the reading. If it is newer than the start of the backup, the backup is incomplete and names the file. The
+  copy is kept, and the next backup reads it again. Databases are not checked, see the README.
 
 ### Removing old backups
 

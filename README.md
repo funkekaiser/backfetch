@@ -41,8 +41,8 @@ You will be able to leave out folders. Other disks and folders outside your home
   Backfetch checks this only for disk images, encrypted containers and the disks of virtual machines,
   because such a copy may be unusable: files of at least 10 MB whose names end in `.dmg`,
   `.sparseimage`, `.img`, `.hc`, `.tc`, `.vmdk`, `.vdi`, `.vhd`, `.vhdx`, `.qcow2`, `.hdd`, `.hds` or
-  `.raw`. If one of them changes, the copy is kept, but the backup is incomplete and names the file.
-  The next backup reads it again, so close it before then.
+  `.raw`. If one of them changes during the backup, the copy is kept, but the backup is incomplete and names
+  the file. The next backup reads it again, so close it before then.
   **All other files that change while being read are not reported.** That includes databases, images made
   of many small files (`.sparsebundle`), and containers with another ending. Logs and the databases of
   apps change all the time, so nearly every backup would be incomplete.

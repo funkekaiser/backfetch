@@ -35,7 +35,6 @@ enum JobStart {
             // The backup puts it aside. Until then it must not stop all backups.
             status = nil
         }
-        return Schedule.isDue(
-            now: .now, lastSnapshot: status?.lastSnapshot, onBattery: Power.isOnBattery)
+        return Schedule.isDue(now: .now, lastSnapshot: status?.lastSnapshot)
     }
 }

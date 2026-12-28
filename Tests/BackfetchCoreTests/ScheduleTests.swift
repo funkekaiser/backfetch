@@ -6,23 +6,13 @@ import Testing
 struct ScheduleTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    @Test(
-        arguments: [
-            (10, false, false),
-            (58, false, true),
-            (58, true, false),
-            (23 * 60, true, false),
-            (24 * 60, true, true),
-            (-30, false, true),
-            (-30, true, true),
-        ] as [(Double, Bool, Bool)])
-    func dependsOnAgeAndPower(minutes: Double, battery: Bool, due: Bool) {
+    @Test(arguments: [(10, false), (58, true), (-90, true)] as [(Double, Bool)])
+    func aBackupIsDueEveryHour(minutes: Double, due: Bool) {
         let last = now.addingTimeInterval(-minutes * 60)
-        #expect(Schedule.isDue(now: now, lastSnapshot: last, onBattery: battery) == due)
+        #expect(Schedule.isDue(now: now, lastSnapshot: last) == due)
     }
 
-    @Test(arguments: [true, false])
-    func theFirstBackupIsAlwaysDue(battery: Bool) {
-        #expect(Schedule.isDue(now: now, lastSnapshot: nil, onBattery: battery))
+    @Test func theFirstBackupIsAlwaysDue() {
+        #expect(Schedule.isDue(now: now, lastSnapshot: nil))
     }
 }

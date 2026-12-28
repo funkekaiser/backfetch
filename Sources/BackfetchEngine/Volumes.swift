@@ -13,7 +13,11 @@ public enum Volumes {
     }
 
     /// Turns a folder that the user picked into a destination.
-    public static func destination(for folder: URL) throws -> Destination.Folder {
+    ///
+    /// - Parameter isForNewBackups: false if it is enough to read it.
+    public static func destination(
+        for folder: URL, isForNewBackups: Bool = true
+    ) throws -> Destination.Folder {
         let path = try realPath(of: folder)
         let volume = try fileSystem(at: path)
         guard volume.isLocal else {
@@ -21,7 +25,7 @@ public enum Volumes {
                 "This folder is on a network drive. Choose a folder on a disk that is connected to "
                     + "this Mac, or set up the server as an SFTP destination.")
         }
-        guard !volume.isReadOnly else {
+        guard !isForNewBackups || !volume.isReadOnly else {
             throw VolumeProblem(
                 "Nothing can be saved here, because macOS can only read this disk. Choose another "
                     + "folder or disk.")

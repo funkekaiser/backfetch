@@ -8,7 +8,7 @@ struct SnapshotsCommand: AsyncParsableCommand {
         commandName: "snapshots", abstract: "List your backups, newest first.")
 
     func run() async throws {
-        let snapshots = try await Live.backend().snapshots()
+        let snapshots = try await Live.backend().readableSnapshots()
         if snapshots.isEmpty { print("There are no backups yet.") }
         for snapshot in snapshots { print(snapshot.line) }
     }
@@ -29,7 +29,7 @@ struct RestoreCommand: AsyncParsableCommand {
 
     func run() async throws {
         let backend = try Live.backend()
-        let snapshot = try Self.choose(backup, from: try await backend.snapshots())
+        let snapshot = try Self.choose(backup, from: try await backend.readableSnapshots())
         print("Restoring from this backup: \(snapshot.line)")
         let result = try await backend.restore(
             paths.map(Self.fullPath), from: snapshot.id, into: URL(filePath: Self.fullPath(into)),
@@ -37,6 +37,10 @@ struct RestoreCommand: AsyncParsableCommand {
         switch result {
         case .complete:
             print("Everything is restored: \(Self.fullPath(into))")
+            if !snapshot.isComplete {
+                print(
+                    "But this backup may have gaps. If something is missing, look in another one.")
+            }
         case .incomplete(let missed, let reason):
             print("Not everything could be restored. What there is: \(Self.fullPath(into))")
             for item in missed { print("Missing or damaged: \(item.path) (\(item.reason))") }
@@ -71,6 +75,18 @@ struct RestoreCommand: AsyncParsableCommand {
     private static func show(_ progress: RestoreProgress) {
         guard isatty(STDERR_FILENO) == 1 else { return }
         fputs("\(progress.filesDone) of \(progress.totalFiles) files\r", stderr)
+    }
+}
+
+extension LiveBackend {
+    /// Those that can be read. Says so if there are others.
+    fileprivate func readableSnapshots() async throws -> [Snapshot] {
+        do {
+            return try await snapshots()
+        } catch let problem as UnreadableBackups where !problem.others.isEmpty {
+            fputs("\(problem)\n", stderr)
+            return problem.others
+        }
     }
 }
 

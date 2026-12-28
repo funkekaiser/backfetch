@@ -87,6 +87,7 @@ Evidence: [restic-findings.md](restic-findings.md).
   sees.
 - Remove only stale locks (`restic unlock`, at the start of each run), never `--remove-all`. Stop restic
   with SIGINT, then SIGKILL after 10 seconds.
+- A new Mac can restore from the old backup with its recovery key. It writes nothing there and removes no lock.
 - Restore always goes into a new folder and never overwrites anything. Later: back to where a file was, with
   the same care.
 

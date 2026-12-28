@@ -42,6 +42,11 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   the lock that `prune` needs. The message is the same if the disk with `TMPDIR` is full, where restic
   writes temporary files.
 - On a read-only disk, restic tries for up to 15 minutes to create its lock. `--no-lock` avoids that.
+- `ls`, `snapshots` and `restore` with `--no-lock` work while another restic holds an exclusive lock, and change nothing
+  in the repository. Without the option, `restore` tries for many minutes to create its lock on a server that only
+  allows reading.
+- If the disk is pulled out during a restore, restic finishes the data files that are open, then reports each file that
+  it cannot restore and exits with 1.
 - If the repository is inside a source, every backup saves the one before it again.
 
 ## Parent and changed files

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Errors have a description for the user. Cancelling the task of a call ends it, and what it had begun does no
 /// harm.
-public protocol Backend: Sendable {
+public protocol Backend: StoredBackups {
     // MARK: Backups
 
     /// How things are right now. Only reads small files of ours, so it can be asked every few seconds.
@@ -89,9 +89,34 @@ public protocol Backend: Sendable {
     func setOpensAtLogin(_ isOn: Bool) async throws
 
     // MARK: Restoring
+    // The backups of this Mac are in `StoredBackups`.
 
-    /// All backups that can be restored, newest first, also incomplete ones. Throws if the list may lack some.
-    /// Throws ``DestinationNotConnected`` if the backup disk is not there, like all calls below.
+    /// Opens the backups of another Mac, or of this one before it was set up anew, to restore from them.
+    ///
+    /// Works before and without setup. Writes nothing there, not even a lock, and removes nothing. Saves no
+    /// settings and no keys: they are gone once the result is.
+    ///
+    /// - Parameters:
+    ///   - place: for a server, call ``sshKeys(host:port:)`` first, as in setup.
+    ///   - key: from the recovery sheet.
+    func openExisting(
+        _ place: NewDestination, key: RecoveryKey
+    ) async throws -> any StoredBackups
+
+    /// The versions of one file in all backups, newest first. Equal ones are there once, from the newest backup
+    /// that has them, if possible a complete one. Empty if no backup has the file.
+    ///
+    /// - Parameter path: the full path as in the backup.
+    func versions(of path: String) async throws -> [FileVersion]
+}
+
+/// Backups that can be looked at and restored: the ones of this Mac, or others that were opened with their key.
+///
+/// All calls throw ``DestinationNotConnected`` if the backup disk is not there.
+public protocol StoredBackups: Sendable {
+    /// All backups that can be restored, newest first, also incomplete ones.
+    ///
+    /// Throws ``UnreadableBackups``, which has the others, if some cannot be read.
     func snapshots() async throws -> [Snapshot]
 
     /// What is directly in a folder of one backup, sorted by name.
@@ -100,12 +125,6 @@ public protocol Backend: Sendable {
     ///   - snapshotID: from ``snapshots()``.
     ///   - folder: a full path as in the backup, `/` for the top.
     func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem]
-
-    /// The versions of one file in all backups, newest first. Equal ones are there once, from the newest backup
-    /// that has them, if possible a complete one. Empty if no backup has the file.
-    ///
-    /// - Parameter path: the full path as in the backup.
-    func versions(of path: String) async throws -> [FileVersion]
 
     /// Restores files and folders into a new folder, and never changes anything that exists.
     ///
@@ -225,6 +244,22 @@ public struct DestinationNotConnected: Error, Equatable, CustomStringConvertible
 
     /// For the user.
     public var description: String { "The backup disk is not connected. Connect it and try again." }
+}
+
+/// Some backups are damaged, so they are missing from the list.
+public struct UnreadableBackups: Error, Equatable, CustomStringConvertible {
+    /// Those that can be restored, newest first.
+    public var others: [Snapshot]
+
+    /// Creates the error.
+    public init(others: [Snapshot]) { self.others = others }
+
+    /// For the user.
+    public var description: String {
+        others.isEmpty
+            ? "None of the backups in this place can be read. They are damaged."
+            : "Some backups in this place are damaged and missing from this list. The others can be restored."
+    }
 }
 
 /// A file or folder in a backup.

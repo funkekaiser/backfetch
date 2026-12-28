@@ -24,7 +24,7 @@ extension Repository {
         }
         // A check that was cut short, for example by a power cut, leaves a lock that would stop the restore.
         // Locks in use stay. If this fails, the restore may still work, and otherwise says why.
-        if !isReadOnly { try? unlockStale() }
+        if lockArguments.isEmpty { try? unlockStale() }
         try confirm(snapshotID: snapshotID)
 
         return try Self.withPatternFile(for: paths, in: FileManager.default.temporaryDirectory) {

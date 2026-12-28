@@ -131,6 +131,18 @@ existing backup stays as it is, and the new one needs a folder of its own.
 **Typing the keys in again** replaces the saved ones only after the new ones have opened the repository of the
 settings. Entries that macOS no longer lets us read are removed and added again.
 
+## Restoring from an existing backup
+
+`Backend.openExisting` is for a new Mac: it takes the place and the recovery key, before or without setup, and
+returns `StoredBackups`. That is also the part of `Backend` that lists, shows and restores the backups of this Mac,
+so both use the same code (`OpenedBackups`) and the same window can show either.
+
+- **Nothing is written there and nothing removed,** not even a lock: the other Mac may still be using the repository.
+  If it removes old backups during a restore, files can be missing. The restore then is incomplete and names them.
+- **Nothing is saved here.** The keys stay in memory. For a server, a folder of its own holds the host key and a link
+  to our SSH key, because the backups of this Mac may go to another server.
+- A damaged backup is reported, and the others can still be restored.
+
 ## Decisions
 
 | Decision | Reason |
@@ -165,7 +177,8 @@ settings. Entries that macOS no longer lets us read are removed and added again.
 | Folders are opened on threads of their own | while macOS waits for an answer from the user, the thread that opened the folder is held up and cannot be ended |
 | The scan counts every entry as movement, and only a standstill has a limit | a very large folder can take longer than 60 seconds |
 | `progress.json` is not flushed to the disk, and problems with it are ignored | it is written about once a second and worth nothing after the run |
-| A restore first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
+| Backups of another Mac are read and restored without a lock, and `restic unlock` never runs there | restic takes a lock for abandoned if it has the name of this Mac and names a process that does not run here. Two Macs can have the same name, and a running backup that loses its lock can lose data |
+| A restore of our own backups first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
 | Setup saves the recovery key before it creates the repository | broken off in between, it would leave a repository that nobody can open |
 | A setup that was broken off leaves no file with its state | the Keychain and the repository itself say enough, and a file could contradict them |
 | A recovery key that cannot be read is not replaced, not even in setup | a backup may need it, so the user has to delete it |

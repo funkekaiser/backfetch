@@ -23,7 +23,8 @@ and begin again. If macOS asks for a permission, note what it asked.
    `Desktop`. Do not restore `Movies` or the whole home folder: the film would then really take 129 GB.
 5. **Pull the disk.** Eject it in Finder and click "Back Up Now": it waits for the disk. `start` connects the disk
    again, and the next backup works. Then touch the film (`touch "build/try-out/home/Movies/Long film.dat"`), back up,
-   and eject the disk with "Force Eject" meanwhile: the backup has failed, and the next one works.
+   and eject the disk with "Force Eject" meanwhile: the backup has failed because the disk was disconnected, and the next one
+   works.
 6. **Wait for the full hour.** If the last backup is at least 55 minutes old, there is a new one.
 7. **As on a new Mac.** Write down the recovery key and copy the folder `Backfetch` from the backup disk to another
    place. Run `clean`, then `start`, and choose in setup to restore from an existing backup: the copy. Delete the copy

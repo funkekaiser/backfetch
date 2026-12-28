@@ -175,6 +175,8 @@ clean() {
   device=$(memory_device)
   if [ -n "$device" ]; then remove_memory "$device" || fail "The disk in memory could not be removed. Run: hdiutil detach $device"; fi
   defaults delete "$NAME.Backfetch" >/dev/null 2>&1 || true
+  # macOS makes it for the pictures of the windows.
+  rm -rf "$(getconf DARWIN_USER_CACHE_DIR)$NAME.Backfetch"
   # Never goes on to another disk.
   rm -rfx "$FILES"
   echo "Everything that \"start\" has made is gone."

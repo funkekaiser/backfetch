@@ -15,11 +15,11 @@ should know about are in the [README](../README.md#what-it-does-not-cover).
 
 It is proven that restic can back up iCloud-only files. The libraries, the background job, the Terminal
 commands, setup, the windows with a demo mode, and restoring from an existing backup on a new Mac work
-together, tested with stand-ins for launchd and the Keychain, and without the
-windows also with the real ones and [made-up files](try-out.md). This document describes the goal. What is still to
+together, tested with stand-ins for launchd and the Keychain, and also with the real ones and
+[made-up files](try-out.md), except for clicks in the real windows. This document describes the goal. What is still to
 be built, in this order:
 
-1. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
+1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 2. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
 3. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
    and a short checklist to go through by hand before each release.
@@ -57,7 +57,9 @@ start. Leaving out a folder does not remove it from older backups, and the app s
 depends on the app being open.
 
 **Where:** a disk, a server (SFTP) or S3-compatible storage. Setup refuses a folder on the disk that holds
-the home folder, also on another partition or in a disk image that is stored there. A disconnected disk means "waiting", not "failed", until the last backup is too old.
+the home folder, also on another partition or in a disk image that is stored there, and one inside the home
+folder. A disconnected disk means "waiting", not "failed", until the last backup is too old. If it is pulled out during a backup, that one has
+failed.
 
 **When something is in the way:**
 
@@ -97,8 +99,15 @@ measured. Above that margin, only restic's own words count, and any other reason
    turn.
 
 After any other problem, the clean-up is tried again a day later, also if it was stopped or if something else
-used the backup, such as a restore. If the size limit was raised since then, the next backup tries it. The status names the problem and the time of the next try. If the user or a
-shutdown has stopped it, nothing is wrong, so that alone is no notification.
+used the backup, such as a restore. If the size limit was raised since then, the next backup tries it. The
+status names the problem and the time of the next try. If the user or a shutdown has stopped it once, nothing is
+wrong, so that is no notification. If it happens again, it is one, because otherwise nobody would hear of a
+check that never ends. After a sign of damage, a stopped check is tried again with the next backup.
+
+**Meanwhile, what failed backups leave on a full disk is freed after each of them,** with `prune` alone and only if no
+damage is known. No backup is removed, and restic removes nothing if it misses anything that a backup needs.
+Otherwise these leftovers could fill the disk and block all backups until the next clean-up, although the files
+would fit again.
 
 - **How much is enough:** nobody knows what the stopped backup still needed. The target is twice what it had
   written, at least the margin once more. So it grows with each try.
@@ -156,6 +165,11 @@ other. The app never hides an outdated one behind a complete one.
 Besides those in the README:
 
 - If one incomplete backup misses other files than the next, the later one can still replace it.
+- While the files do not fit on the backup disk, each hourly try writes until the disk is full, and also
+  downloads iCloud-only files again.
+- If the last backup has failed and the disk is then disconnected, the app only says that it is waiting for the
+  disk, until the last complete backup is too old. A last backup that was incomplete is still mentioned.
+- A backup that ends while a restore from the same place is running gets no label, so it is kept for good.
 - The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next
   clean-up.
 - What disappears without a message counts as deleted, such as a disk mounted inside the home folder. The

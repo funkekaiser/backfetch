@@ -138,6 +138,35 @@ struct DownloadPlanTests {
         #expect(time(isWanted: false) * 2 < time(isWanted: true))
     }
 
+    /// Both may download at the same moment.
+    @Test func twoPlacesTogetherUseNoMoreThanOneAlone() {
+        func largest(freeSpace: Int64, isShared: Bool) -> Int64 {
+            // In steps of 50 MB, the largest file that is not left out.
+            50
+                * ((0...400).last {
+                    DownloadPlan(
+                        files: [file("/a", 50 * $0)], freeSpace: freeSpace, isShared: isShared
+                    ).leftOut.isEmpty
+                } ?? 0)
+        }
+        for freeSpace in [0, 3_000_000_000, 3_100_000_000, 13_000_000_000] as [Int64] {
+            let (alone, shared) = (
+                largest(freeSpace: freeSpace, isShared: false),
+                largest(freeSpace: freeSpace, isShared: true)
+            )
+            #expect(2 * shared <= alone && shared >= alone / 2 - 50, "\(freeSpace)")
+        }
+        // Small files are not counted, so what counts as small is less too.
+        let files = [file("/a", 499), file("/b", 251)]
+        #expect(
+            DownloadPlan(files: files, freeSpace: 13_000_000_000, isShared: true).leftOut.isEmpty)
+        #expect(
+            DownloadPlan(
+                files: [file("/a", 4000), file("/b", 251)], freeSpace: 13_000_000_000,
+                isShared: true
+            ).leftOut.map(\.path) == ["/a"])
+    }
+
     @Test func leavingOutIsNeverComplete() {
         let items = [MissedItem(path: "/a", reason: "large")]
         let other = MissedItem(path: "/b", reason: "locked")

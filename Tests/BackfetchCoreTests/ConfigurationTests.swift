@@ -96,4 +96,58 @@ struct ConfigurationTests {
         #expect(applied.sources == ["/Users/example"])
         #expect(applied.exclusions.contains { $0.rawValue == "/Users/example/Movies" })
     }
+
+    /// If a new setting is missing on both sides, this fails: decide whether it exists once or for each place.
+    @Test func theSecondPlaceSharesWhatIsBackedUpAndNothingAboutThePlace() throws {
+        var first = try configuration(sources: ["/a"], exclusions: ["/a/b"])
+        first.selection = Selection(scope: .everything)
+        first.opensAtLogin = false
+        first.isTurnedOff = true
+        first.sizeLimit = 1
+        first.placeName = "First"
+        var own = Configuration(
+            destination: .folder(try .init(volume: UUID(), path: "other")), repositoryID: "other",
+            host: "other mac", sources: [], exclusions: [], sizeLimit: 2)
+        own.placeName = "Second"
+        #expect(throws: InvalidConfiguration.self) { try own.validate() }
+
+        let both = own.takingSharedSettings(from: first)
+        func names(_ value: Configuration) -> [String: String] {
+            Dictionary(
+                uniqueKeysWithValues: Mirror(reflecting: value).children.map {
+                    ($0.label ?? "", "\($0.value)")
+                })
+        }
+        let ofPlace = ["destination", "repositoryID", "host", "sizeLimit", "placeName"]
+        for (name, value) in names(both) {
+            #expect(value == names(ofPlace.contains(name) ? own : first)[name], "\(name)")
+            #expect(names(own)[name] != names(first)[name], "\(name)")
+        }
+        #expect(both.withoutSharedSettings == own)
+    }
+
+    /// Older versions read the file too.
+    @Test func whatIsNotSetIsNotInTheFile() throws {
+        let configuration = Configuration(
+            destination: .folder(try .init(volume: UUID(), path: "backup")), repositoryID: "id",
+            host: "mac", selection: Selection())
+        let file = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(configuration))
+                as? [String: Any])
+        #expect(
+            Set(file.keys) == [
+                "destination", "repositoryID", "host", "selection", "sources", "exclusions",
+            ])
+    }
+
+    @Test func aPlaceHasAName() throws {
+        var configuration = try configuration(sources: ["/a"])
+        #expect(configuration.shownPlace == "Backup disk")
+        configuration.placeName = "T7"
+        #expect(configuration.shownPlace == "T7")
+        configuration.destination = .s3(
+            try .init(
+                endpoint: "https://s3.example.com", bucket: "a", prefix: nil, region: "eu"))
+        #expect(configuration.shownPlace == "s3.example.com")
+    }
 }

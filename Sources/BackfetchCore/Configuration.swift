@@ -1,4 +1,4 @@
-/// Everything the user has decided in setup, except for the secrets.
+/// Everything the user has decided in setup for one ``Place``, except for the secrets.
 public struct Configuration: Codable, Equatable, Sendable {
     /// Where the backups go.
     public var destination: Destination
@@ -22,6 +22,8 @@ public struct Configuration: Codable, Equatable, Sendable {
     /// How many bytes the backups may take, or nil for no limit. For servers and cloud storage, which never get
     /// full. A backup may go over it, and then the oldest ones are removed.
     public var sizeLimit: Int64?
+    /// The name of the backup disk at the time of setup. Nil for a server, and in files from before there was a name.
+    public var placeName: String?
 
     /// Creates the configuration that setup saves.
     public init(
@@ -54,6 +56,38 @@ public struct Configuration: Codable, Equatable, Sendable {
     public func excess(of size: Int64) -> Int64 {
         guard let sizeLimit, size > sizeLimit else { return 0 }
         return size - sizeLimit + sizeLimit / 50
+    }
+
+    /// What to call the place where these backups go.
+    public var shownPlace: String {
+        switch destination {
+        case .folder: placeName ?? "Backup disk"
+        case .sftp(let server): server.host
+        case .s3(let storage): String(storage.endpoint.trimmingPrefix(/https?:\/\//))
+        }
+    }
+
+    /// The configuration of the second place, with everything that exists only once: what is backed up, opening at
+    /// login, and being turned off. With a copy of its own, it could quietly lack a folder.
+    ///
+    /// Needed at every start. One that was forgotten has no sources, so ``validate()`` refuses it.
+    public func takingSharedSettings(from first: Configuration) -> Configuration {
+        var result = first
+        result.destination = destination
+        result.repositoryID = repositoryID
+        result.host = host
+        result.sizeLimit = sizeLimit
+        result.placeName = placeName
+        return result
+    }
+
+    /// What is saved for the second place: the opposite of ``takingSharedSettings(from:)``.
+    public var withoutSharedSettings: Configuration {
+        var result = Configuration(
+            destination: destination, repositoryID: repositoryID, host: host, sources: [],
+            exclusions: [], sizeLimit: sizeLimit)
+        result.placeName = placeName
+        return result
     }
 
     /// The configuration for one backup, with the sources and exclusions that follow from the ``selection``.

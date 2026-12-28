@@ -26,11 +26,13 @@ public struct DownloadPlan: Sendable {
     /// - Parameters:
     ///   - files: from the scan before the backup.
     ///   - freeSpace: bytes free on this Mac now.
-    public init(files: [ICloudFile], freeSpace: Int64) {
+    ///   - isShared: whether there is a second place, whose backup may download at the same time. Each then uses
+    ///     only half of the space.
+    public init(files: [ICloudFile], freeSpace: Int64, isShared: Bool = false) {
         // An empty file needs no space, so it must neither be left out nor count as a download.
         self.files = files.filter { $0.state.size > 0 }.sorted { $0.state.size > $1.state.size }
         self.freeSpace = freeSpace
-        let room = max(0, freeSpace - Self.floor)
+        let room = max(0, freeSpace - Self.floor) / (isShared ? 2 : 1)
         limit = room / 100 * 85
         smallSize = room / 100 * 5
     }

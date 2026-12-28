@@ -83,8 +83,8 @@ Evidence: [restic-findings.md](restic-findings.md).
   one, Backfetch has to make sure that the old Mac has stopped.
 - One damaged or unreadable snapshot does not stop new backups. If restic cannot list them all (limit: 5
   minutes), we read each one (limit: 30 seconds) and choose a parent among the others.
-- A backup folder inside a source is refused, unless an exclusion leaves it out in the spelling that restic
-  sees.
+- Setup refuses a backup folder on the disk of the home folder. Both would be lost together, and a backup
+  inside a source would copy itself every time.
 - Remove only stale locks (`restic unlock`, at the start of each run), never `--remove-all`. Stop restic
   with SIGINT, then SIGKILL after 10 seconds.
 - Restore always goes into a new folder and never overwrites anything. Later: back to where a file was, with

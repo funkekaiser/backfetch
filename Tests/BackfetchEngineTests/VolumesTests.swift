@@ -93,6 +93,22 @@ struct VolumesTests {
         }
     }
 
+    /// The folders around the home folder are on another volume of the same disk.
+    @Test func refusesTheDiskOfTheHomeFolder() throws {
+        let home = scratch.url.appending(path: "home")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        for folder in [home, scratch.url, URL(filePath: "/")] {
+            #expect(throws: VolumeProblem.self) {
+                try Volumes.refuseDisk(ofHome: home, for: folder)
+            }
+        }
+        let disk = try TestDisk(in: scratch.url)
+        let other = scratch.url.appending(path: "other")
+        try disk.attach(at: other)
+        try Volumes.refuseDisk(ofHome: home, for: other)
+        withExtendedLifetime(disk) {}
+    }
+
     @Test func anUnknownDiskIsNotConnected() throws {
         #expect(try Volumes.locate(.init(volume: UUID(), path: "")) == .notConnected)
     }

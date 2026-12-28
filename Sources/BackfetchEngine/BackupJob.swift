@@ -152,9 +152,7 @@ public struct BackupJob: Sendable {
             configuration.sources, system: iCloud, limit: folderLimit, shouldStop: stop.now)
         var folder: String?
         if case .folder = configuration.destination {
-            let path = String(repository.restic.repository.trimmingPrefix("local:"))
-            try Self.refuseToBackUpItself(path, configuration)
-            folder = path
+            folder = String(repository.restic.repository.trimmingPrefix("local:"))
         }
         var stoppable = repository
         stoppable.shouldStop = stop.now
@@ -242,39 +240,6 @@ public struct BackupJob: Sendable {
             status.tidyUpProblem = "\(error)"
         }
         status.planTidyUp(now: now, wasCheckClean: wasCheckClean)
-    }
-
-    /// Each run would save what the one before has added, until the disk is full.
-    static func refuseToBackUpItself(
-        _ repository: String, _ configuration: Configuration
-    ) throws {
-        let folder = URL(filePath: repository)
-        // A source can contain the folder under both of these paths, but only if it is "/".
-        for hidingDataVolume in [true, false] {
-            let path = try Volumes.realPath(of: folder, hidingDataVolume: hidingDataVolume)
-            let parts = path.unicodeScalars.split(separator: "/").map(String.init)
-            for count in 0...parts.count {
-                let outer = "/" + parts[..<count].joined(separator: "/")
-                // Compares the folders themselves, because one folder can have several paths.
-                for source in configuration.sources where try isSameItem(outer, source) {
-                    // Exclusions are compared with the path that restic sees: the source as it is
-                    // configured, and below it the names on the disk.
-                    let inner = ([source == "/" ? "" : source] + parts[count...])
-                        .joined(separator: "/")
-                    guard configuration.exclusions.contains(where: { $0.matches(inner) }) else {
-                        throw BackupInsideSource(source: source)
-                    }
-                }
-            }
-        }
-    }
-
-    private static func isSameItem(_ first: String, _ second: String) throws -> Bool {
-        var (one, other) = (stat(), stat())
-        guard stat(first, &one) == 0 else { throw POSIXFailure("stat") }
-        // restic reports a source that cannot be found.
-        guard stat(second, &other) == 0 else { return false }
-        return one.st_dev == other.st_dev && one.st_ino == other.st_ino
     }
 
     // MARK: - Running restic
@@ -385,17 +350,6 @@ public struct ReadOnlyDestination: Error, CustomStringConvertible {
     public var description: String {
         "Nothing can be saved to the backup disk, because macOS can only read it. It may be "
             + "write-protected or damaged."
-    }
-}
-
-/// The backup would contain itself.
-public struct BackupInsideSource: Error, Equatable, CustomStringConvertible {
-    /// The source that contains it.
-    public var source: String
-    /// For the user.
-    public var description: String {
-        "The backup folder is inside “\(source)”, which is being backed up, so the backup would copy "
-            + "itself every time. Choose another place for it, best on another disk."
     }
 }
 

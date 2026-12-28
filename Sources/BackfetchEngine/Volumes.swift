@@ -39,6 +39,16 @@ public enum Volumes {
         return try Destination.Folder(volume: uuid, path: relative)
     }
 
+    /// Refuses a backup folder on the disk of the home folder, for setup. If that disk fails, both are gone, and
+    /// a backup inside a folder that is backed up would copy itself every time.
+    public static func refuseDisk(ofHome home: URL, for folder: URL) throws {
+        guard try fileSystem(at: folder.path).disk != fileSystem(at: home.path).disk else {
+            throw VolumeProblem(
+                "This folder is on the same disk as your files, so both would be lost together. Choose a "
+                    + "folder on another disk.")
+        }
+    }
+
     /// Looks for the disk among the mounted volumes, by UUID only. An empty folder left behind in
     /// `/Volumes` is not a mounted volume and therefore never found.
     public static func locate(_ folder: Destination.Folder) throws -> Location {
@@ -75,15 +85,25 @@ public enum Volumes {
         var isLocal: Bool
         var isReadOnly: Bool
         var isSnapshot: Bool
+        /// Such as "/dev/disk3", the same for all volumes that share one APFS container. For a network drive,
+        /// its address.
+        var disk: String
 
         init(_ info: statfs) {
             id = info.f_fsid
-            mountPoint = withUnsafeBytes(of: info.f_mntonname) {
-                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
-            }
+            mountPoint = Self.text(info.f_mntonname)
+            let device = Self.text(info.f_mntfromname)
+            // Without the number of the volume and of the snapshot.
+            disk = device.prefixMatch(of: /\/dev\/disk\d+/).map { String($0.output) } ?? device
             isLocal = info.f_flags & UInt32(MNT_LOCAL) != 0
             isReadOnly = info.f_flags & UInt32(MNT_RDONLY) != 0
             isSnapshot = info.f_flags & UInt32(MNT_SNAPSHOT) != 0
+        }
+
+        private static func text(_ field: some Any) -> String {
+            withUnsafeBytes(of: field) {
+                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+            }
         }
     }
 
@@ -139,15 +159,12 @@ public enum Volumes {
 
     /// The path without links. On the startup disk it starts with the real mount point,
     /// `/System/Volumes/Data`, which macOS otherwise hides.
-    ///
-    /// - Parameter hidingDataVolume: write such a path as macOS shows it, starting with `/Users`.
-    static func realPath(of folder: URL, hidingDataVolume: Bool = false) throws -> String {
+    private static func realPath(of folder: URL) throws -> String {
         let file = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard file >= 0 else { throw POSIXFailure("open") }
         defer { close(file) }
         var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
-        let command = hidingDataVolume ? F_GETPATH : F_GETPATH_NOFIRMLINK
-        guard fcntl(file, command, &buffer) == 0 else { throw POSIXFailure("fcntl") }
+        guard fcntl(file, F_GETPATH_NOFIRMLINK, &buffer) == 0 else { throw POSIXFailure("fcntl") }
         return String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
     }
 }

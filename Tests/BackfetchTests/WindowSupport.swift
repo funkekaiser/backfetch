@@ -13,6 +13,8 @@ actor TestBackend: Backend {
         case backUpNow
         case stop
         case repair
+        case turnOff
+        case turnOn
         case prepare(NewDestination)
         case askForFolders
         case recoverySheet(forSetup: Bool)
@@ -70,6 +72,14 @@ actor TestBackend: Backend {
     func repairBackgroundJob() throws {
         try note(.repair)
         if hasDamagedSettings { throw DamagedSettings() }
+        if let jobProblem { throw jobProblem }
+    }
+    func turnOff() throws { try turn(off: true) }
+    func turnOn() throws { try turn(off: false) }
+    /// With a `jobProblem`, the choice is saved, but launchd refuses.
+    private func turn(off isOff: Bool) throws {
+        try note(isOff ? .turnOff : .turnOn)
+        configuration?.isTurnedOff = isOff ? true : nil
         if let jobProblem { throw jobProblem }
     }
     func sshKeys(host: String, port: Int) throws -> SSHKeys {

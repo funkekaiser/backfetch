@@ -56,6 +56,17 @@
             if scene == .backupsOff { throw LaunchProblem.notTurnedOn(5) }
         }
 
+        func turnOff() async throws {
+            if start != nil { try await Task.sleep(for: delay) }
+            start = nil
+            scene = .turnedOff
+        }
+
+        func turnOn() {
+            scene = .complete
+            start = clock()
+        }
+
         // MARK: Setup
 
         func sshKeys(host: String, port: Int) async throws -> SSHKeys {

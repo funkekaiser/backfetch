@@ -175,14 +175,26 @@
         private static func settings(into folder: URL) async throws {
             let backend = DemoBackend(scene: .complete, delay: .zero)
             let model = SettingsModel(backend: backend, mac: DemoMac())
+            let app = AppModel(backend: backend, mac: DemoMac())
+            await app.refresh()
             await model.load()
+            try await save(TurnOffView(app: app, close: {}), "settings-turn-off", into: folder)
+            let off = AppModel(backend: DemoBackend(scene: .turnedOff), mac: DemoMac())
+            await off.refresh()
+            for (name, app) in [("on", app), ("off", off)] {
+                let view = Form { TurnOffSection(app: app) }.formStyle(.grouped)
+                    .frame(width: 540, height: 140)
+                try await save(view, "settings-end-\(name)", into: folder)
+            }
             try await window(
-                SettingsView(model: model, changePlace: {}), .settings, "settings", into: folder)
+                SettingsView(model: model, app: app, changePlace: {}), .settings, "settings",
+                into: folder)
             try await save(
                 NeverBackedUpView(model: model, close: {}), "settings-never", into: folder)
             await model.setScope(.everything)
             try await window(
-                SettingsView(model: model, changePlace: {}), .settings, "settings-everything",
+                SettingsView(model: model, app: app, changePlace: {}), .settings,
+                "settings-everything",
                 into: folder)
             await model.showSheet()
             if let sheet = model.sheet {
@@ -202,7 +214,7 @@
             func saveServer(_ name: String) async throws {
                 // Tall enough for all of the form.
                 try await window(
-                    SettingsView(model: server, changePlace: {}, height: 900), .settings,
+                    SettingsView(model: server, app: app, changePlace: {}, height: 900), .settings,
                     "settings-\(name)", into: folder)
             }
             try await saveServer("no-limit")
@@ -226,7 +238,8 @@
             await empty.include(Set(empty.leftOut))
             await empty.leaveOut(paths: ["/Volumes/Other"])
             try await window(
-                SettingsView(model: empty, changePlace: {}), .settings, "settings-problem",
+                SettingsView(model: empty, app: app, changePlace: {}), .settings,
+                "settings-problem",
                 into: folder)
         }
 

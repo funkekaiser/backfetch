@@ -122,6 +122,11 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   the new snapshot is damaged as well.
 - `repair snapshots --forget` keeps the tags of a snapshot, also if it had to empty a file in it.
   `tag --remove` works while data is missing.
+- After `repair index`, `backup` notices which data of unchanged files is gone, stores them again and exits with 3. Older
+  snapshots with the same files are then whole again. Tested with a data file that was missing or cut off.
+- `repair snapshots` shortens a file by the missing part, or empties it. `restore` then exits with 0 and says nothing.
+- With an unreadable snapshot, `tag`, `backup` without a parent and `repair snapshots` fail until
+  `repair snapshots --forget <full ID>` has removed it. `check` prints that command.
 
 ## Exclusions and paths
 

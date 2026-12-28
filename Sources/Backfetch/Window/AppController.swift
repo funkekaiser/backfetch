@@ -59,6 +59,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func followModel() {
         withObservationTracking {
             dog?.play(model.dog)
+            // How macOS shows that something is off.
+            statusItem?.button?.appearsDisabled = model.isTurnedOff && !model.needsAttention
             statusItem?.button?.setAccessibilityLabel(model.iconLabel)
             statusItem?.button?.toolTip = model.iconLabel
         } onChange: { [weak self] in
@@ -155,6 +157,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             return AnyView(
                 SettingsView(
                     model: SettingsModel(backend: backend, mac: mac),
+                    app: model,
                     changePlace: { [weak self] in
                         // It would go on showing the old place.
                         self?.windows[.settings]?.close()

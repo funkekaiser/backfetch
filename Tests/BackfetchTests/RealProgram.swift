@@ -119,7 +119,11 @@ final class RealProgram: Sendable {
         echo "$1" >>launchctl-calls
         case $1 in
           print) [ -f loaded ] || exit 113 ;;
-          bootout) [ -f loaded ] || exit 3; rm loaded ;;
+          bootout)
+            [ -f loaded ] || exit 3
+            rm loaded
+            is_running && kill -TERM "$(cat pid)"
+            while is_running; do sleep 0.1; done ;;
           bootstrap) [ -f "$3" ] || exit 5; touch loaded; start ;;
           kickstart) [ -f loaded ] || exit 113; start ;;
           kill) is_running || exit 3; kill -TERM "$(cat pid)" ;;

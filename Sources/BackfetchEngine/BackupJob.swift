@@ -4,7 +4,7 @@ import Foundation
 
 /// One backup from start to end. This is what the background job runs.
 public struct BackupJob: Sendable {
-    /// Our folder with the configuration, the status and the lock.
+    /// The folder of the place, with the configuration, the status and the lock.
     public var store: JSONStore
     /// Where the recovery key and the storage keys are.
     public var secrets: any SecretStore
@@ -14,6 +14,8 @@ public struct BackupJob: Sendable {
     public var cacheDirectory: URL
     /// The full path of the home folder, for the ``Selection`` in the settings.
     public var home: String
+    /// Where the backup goes. Folder and secrets are those of this place.
+    public var place: Place
 
     var iCloud = FileSystem.real
     var eviction = Eviction()
@@ -36,14 +38,18 @@ public struct BackupJob: Sendable {
 
     /// Creates a job. Nothing is started yet.
     public init(
-        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String
+        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String,
+        place: Place = .first
     ) {
         self.store = store
         self.secrets = secrets
         self.restic = restic
         self.cacheDirectory = cacheDirectory
         self.home = home
+        self.place = place
     }
+
+    private var settings: SavedSettings { SavedSettings(store: store, place: place) }
 
     /// Makes a backup, now and then tidies up, and saves the status. Blocks the calling thread.
     ///
@@ -66,8 +72,7 @@ public struct BackupJob: Sendable {
             defer { progress.end() }
             progress.enter(.preparing)
             var status = try readStatus(now: start)
-            guard let configuration = try store.read(Configuration.self, from: FileName.config)
-            else { throw NotSetUp() }
+            guard let configuration = try settings.forBackup() else { throw NotSetUp() }
             // In case launchd still has the job.
             if configuration.isTurnedOff == true { throw TurnedOff() }
 
@@ -362,7 +367,8 @@ public struct BackupJob: Sendable {
     private func planDownloads(
         _ scan: ICloudScan, _ repository: Repository, parent: String?
     ) throws -> (leftOut: [MissedItem], isDownloading: Bool) {
-        var plan = DownloadPlan(files: scan.files, freeSpace: freeSpace())
+        var plan = DownloadPlan(
+            files: scan.files, freeSpace: freeSpace(), isShared: settings.other.isThere)
         let candidates = plan.filesToLookUp.map(\.path)
         if let parent, !candidates.isEmpty {
             plan.skipUnchanged(since: try repository.files(candidates, in: parent))

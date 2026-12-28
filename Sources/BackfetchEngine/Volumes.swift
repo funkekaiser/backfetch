@@ -55,9 +55,30 @@ public enum Volumes {
         }
     }
 
+    /// Refuses a folder on the disk of the other place, also on another partition. If that disk is not connected,
+    /// the folder cannot be on it.
+    static func refuseDisk(
+        ofOtherPlace other: Destination.Folder, for folder: URL
+    ) throws {
+        guard let volume = try mounted(other) else { return }
+        guard try disk(of: folder.path) != disk(ofDevice: volume.device) else {
+            throw VolumeProblem(
+                "This folder is on the same disk as your other backups, so both would be lost together. Choose "
+                    + "a folder on another disk.")
+        }
+    }
+
+    /// The name of the disk with this folder, as Finder shows it.
+    static func name(of folder: URL) -> String? {
+        (try? folder.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
+    }
+
     /// The device that holds this folder in the end, such as "disk0". For a network drive, its address.
     private static func disk(of path: String) throws -> String {
-        let device = try fileSystem(at: path).device
+        try disk(ofDevice: fileSystem(at: path).device)
+    }
+
+    private static func disk(ofDevice device: String) throws -> String {
         guard let match = device.prefixMatch(of: /\/dev\/(disk\d+)/) else { return device }
         var disk = String(match.1)
         // From an APFS container to its partition, and from there to the disk.
@@ -86,6 +107,17 @@ public enum Volumes {
     /// Looks for the disk among the mounted volumes, by UUID only. An empty folder left behind in
     /// `/Volumes` is not a mounted volume and therefore never found.
     public static func locate(_ folder: Destination.Folder) throws -> Location {
+        guard let volume = try mounted(folder) else { return .notConnected }
+        let path = URL(filePath: volume.mountPoint).appending(path: folder.path).path
+        guard try isOnVolume(path, volume) else {
+            throw VolumeProblem(
+                "The backup folder is not on the backup disk itself, but leads to another disk.")
+        }
+        return .here(path: path)
+    }
+
+    /// The volume of a folder destination, or nil if it is not mounted.
+    private static func mounted(_ folder: Destination.Folder) throws -> FileSystem? {
         // Snapshots, which Time Machine mounts now and then, have the UUID of their disk. Network
         // drives are left out because one that does not answer could block us.
         let found = try mounted().filter {
@@ -93,18 +125,12 @@ public enum Volumes {
                 // If a disk was ejected just now, the folder below it has answered, on the startup disk.
                 && (try? isOnVolume($0.mountPoint, $0)) == true
         }
-        guard let volume = found.first else { return .notConnected }
-        guard found.count == 1 else {
+        guard found.count <= 1 else {
             throw VolumeProblem(
                 "Two connected disks have the same ID, probably because one is a copy of the "
                     + "other. Disconnect the one that is not your backup disk.")
         }
-        let path = URL(filePath: volume.mountPoint).appending(path: folder.path).path
-        guard try isOnVolume(path, volume) else {
-            throw VolumeProblem(
-                "The backup folder is not on the backup disk itself, but leads to another disk.")
-        }
-        return .here(path: path)
+        return found.first
     }
 
     /// Whether two folders are on the same volume, such as the startup disk.

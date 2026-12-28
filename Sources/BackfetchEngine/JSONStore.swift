@@ -17,6 +17,9 @@ public struct JSONStore: Sendable {
         self.folder = folder
     }
 
+    /// Neither checks nor creates the folder. If it is not there, every file is missing.
+    init(unchecked folder: URL) { self.folder = folder }
+
     /// Reads a file. Returns nil only if it does not exist. A damaged file is an error, because
     /// carrying on with defaults could hide that backups have stopped.
     public func read<Value: Decodable>(_ type: Value.Type, from name: String) throws -> Value? {

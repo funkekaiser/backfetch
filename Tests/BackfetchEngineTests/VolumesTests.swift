@@ -166,6 +166,18 @@ struct VolumesTests {
             try Volumes.refuseDisk(ofHome: partitions[0], for: partitions[1])
         }
         try Volumes.refuseDisk(ofHome: scratch.url, for: partitions[0])
+        // The same between the two places for the backups.
+        let other = try Volumes.destination(for: partitions[0])
+        for folder in partitions {
+            #expect(throws: VolumeProblem.self) {
+                try Volumes.refuseDisk(ofOtherPlace: other, for: folder)
+            }
+        }
+        try Volumes.refuseDisk(ofOtherPlace: other, for: scratch.url)
+        // A disk that is not connected cannot be the one that was picked.
+        try Volumes.refuseDisk(
+            ofOtherPlace: .init(volume: UUID(), path: ""), for: partitions[0])
+        #expect(Volumes.name(of: partitions[0]) == "Test")
     }
 
     /// HFS+ knows only whole seconds, and this file seems to be older than the start.

@@ -3,21 +3,26 @@ import Darwin
 import Foundation
 import Synchronization
 
-/// Sets Backfetch up, and has the keys typed in again. The public functions are those of ``Backend``, which says
-/// what they promise.
+/// Sets up one place for the backups, and has the keys typed in again. The public functions are those of
+/// ``Backend``, which says what they promise.
 ///
 /// Until ``finishSetup(keyGroups:selection:sizeLimit:)``, only the keychain remembers anything. So a setup that was broken
 /// off begins again with the destination, and finds its empty repository by the key that opens it.
 public final class Setup: Sendable {
+    private let place: Place
+    private let saved: SavedSettings
+    /// The folder of the place.
     private let store: JSONStore
     private let secrets: any SecretStore
+    /// Those of the other place, which has the same recovery key.
+    private let otherSecrets: any SecretStore
     private let restic: URL
     private let cacheDirectory: URL
     private let home: String
     private let questions: FolderQuestions
     private let confirmOwner: @Sendable () async throws -> Void
-    /// Throws if the folder is on the disk of the home folder.
-    private let refuseDiskOfHome: @Sendable (URL) throws -> Void
+    /// Throws if the folder is on the disk of the home folder or of the other place.
+    private let refuseDiskInUse: @Sendable (URL) throws -> Void
     /// How many seconds creating a repository may take in all. restic itself tries for up to 15 minutes.
     private let limit: TimeInterval
 
@@ -25,6 +30,8 @@ public final class Setup: Sendable {
     private struct Prepared {
         var destination: Destination
         var repositoryID: String
+        /// See ``Configuration/placeName``.
+        var name: String?
         /// The keys for its storage. Not saved yet, because the backups may still need those of the old place.
         var secrets: [String: String]
     }
@@ -33,8 +40,9 @@ public final class Setup: Sendable {
     /// Creates a value. Nothing is started yet.
     ///
     /// - Parameters:
-    ///   - store: our folder, the same as for ``BackupJob``.
-    ///   - secrets: where the keys are saved.
+    ///   - place: which one to set up. The second one only after the first.
+    ///   - store: our own folder, whatever the place.
+    ///   - secrets: where the keys of both places are saved.
     ///   - restic: the restic program.
     ///   - cacheDirectory: restic's cache.
     ///   - home: the full path of the home folder.
@@ -42,21 +50,32 @@ public final class Setup: Sendable {
     ///   - confirmOwner: returns if the user may see the key, see ``OwnerCheck``. Never left out, or a test could
     ///     ask a real question.
     init(
-        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String,
+        place: Place = .first, store: JSONStore, secrets: any SecretStore, restic: URL,
+        cacheDirectory: URL, home: String,
         questions: FolderQuestions? = nil, limit: TimeInterval = 120,
-        refuseDiskOfHome: (@Sendable (URL) throws -> Void)? = nil,
+        refuseDiskInUse: (@Sendable (URL) throws -> Void)? = nil,
         confirmOwner: @escaping @Sendable () async throws -> Void
     ) {
-        self.store = store
-        self.secrets = secrets
+        let saved = SavedSettings(store: store, place: .first).of(place)
+        self.place = place
+        self.saved = saved
+        self.store = saved.store
+        self.secrets = secrets.entries(of: place)
+        otherSecrets = secrets.entries(of: place.other)
         self.restic = restic
         self.cacheDirectory = cacheDirectory
         self.home = home
         self.questions = questions ?? FolderQuestions(home: home)
         self.limit = limit
         self.confirmOwner = confirmOwner
-        self.refuseDiskOfHome =
-            refuseDiskOfHome ?? { try Volumes.refuseDisk(ofHome: URL(filePath: home), for: $0) }
+        self.refuseDiskInUse =
+            refuseDiskInUse ?? {
+                try Volumes.refuseDisk(ofHome: URL(filePath: home), for: $0)
+                // Unreadable settings do not say where the backups are.
+                if case .folder(let other) = (try? saved.other.saved())?.destination {
+                    try Volumes.refuseDisk(ofOtherPlace: other, for: $0)
+                }
+            }
     }
 
     // MARK: - The steps
@@ -64,6 +83,7 @@ public final class Setup: Sendable {
     /// See ``Backend/sshKeys(host:port:)``.
     public func sshKeys(host: String, port: Int) async throws -> SSHKeys {
         try await onOwnThread { [store] _ in
+            try self.createFolder()
             // First the server, because its address is what can be wrong.
             let server = try SSHSetup.scanHostKey(host: host, port: port)
             return SSHKeys(ours: try SSHSetup(folder: store.folder).publicKey(), server: server)
@@ -102,7 +122,8 @@ public final class Setup: Sendable {
         guard let destination = forSetup ? prepared : settings?.destination else {
             throw SetupProblem.noDestination
         }
-        if settings != nil { try await confirmOwner() }
+        // The other place has the same key.
+        if settings != nil || saved.other.isThere { try await confirmOwner() }
         return try await onOwnThread { _ in
             let key = try self.savedKey()
             switch destination {
@@ -128,33 +149,45 @@ public final class Setup: Sendable {
             }
             // Read again, because the backups will need this one, and not the one in our memory.
             try self.savedKey().confirm(keyGroups)
-            var settings = Configuration(
-                destination: prepared.destination, repositoryID: prepared.repositoryID,
-                host: try ThisMac.id(), selection: selection)
-            // Something that every backup would refuse has to come out now.
-            try settings.applyingSelection(home: self.home, library: []).validate()
-
-            try BackupLock.run(in: self.store) {
-                do {
-                    if var old = try self.finishedSettings() {
-                        // Only the place changes.
-                        old.destination = settings.destination
-                        old.repositoryID = settings.repositoryID
-                        old.isTurnedOff = nil
-                        settings = old
-                    }
-                } catch is DamagedSettings {
-                    try self.store.putAside(FileName.config, now: .now)
-                }
-                // It belongs to the place, so one from before does not count.
-                settings.sizeLimit = settings.destination.isDisk ? nil : sizeLimit
-                try self.replaceSecrets(with: prepared.secrets)
-                // One from another Mac or an earlier setup would say that there are backups. Removed first, so
-                // that the new settings never go with it.
-                try self.store.remove(FileName.status)
-                try self.store.write(settings, to: FileName.config)
+            try SavedSettings.changing.withLock { _ in
+                try self.save(prepared, selection: selection, sizeLimit: sizeLimit)
             }
             self.prepared.withLock { $0 = nil }
+        }
+    }
+
+    private func save(_ prepared: Prepared, selection: Selection, sizeLimit: Int64?) throws {
+        var settings = Configuration(
+            destination: prepared.destination, repositoryID: prepared.repositoryID,
+            host: try ThisMac.id(), selection: selection)
+        if let first = try settingsOfFirst() {
+            settings = settings.takingSharedSettings(from: first)
+        }
+        // Something that every backup would refuse has to come out now.
+        try settings.applyingSelection(home: self.home, library: []).validate()
+        // Both can have been prepared at the same time, and the repository was still empty.
+        if isUsedByOtherPlace(prepared.repositoryID) { throw RepositoryError.alreadyExists }
+
+        try BackupLock.run(in: self.store) {
+            do {
+                if var old = try self.finishedSettings() {
+                    // Only the place changes.
+                    old.destination = settings.destination
+                    old.repositoryID = settings.repositoryID
+                    old.isTurnedOff = nil
+                    settings = old
+                }
+            } catch is DamagedSettings {
+                try self.store.putAside(FileName.config, now: .now)
+            }
+            // It belongs to the place, so one from before does not count.
+            settings.sizeLimit = settings.destination.isDisk ? nil : sizeLimit
+            settings.placeName = prepared.name
+            try self.replaceSecrets(with: prepared.secrets)
+            // One from another Mac or an earlier setup would say that there are backups. Removed first, so
+            // that the new settings never go with it.
+            try self.store.remove(FileName.status)
+            try self.saved.save(settings)
         }
     }
 
@@ -223,6 +256,8 @@ public final class Setup: Sendable {
     ) throws {
         // If this fails, the setup must not go on with an earlier destination.
         prepared.withLock { $0 = nil }
+        _ = try settingsOfFirst()
+        try createFolder()
 
         let (destination, s3Secrets) = try checked(
             new, isForNewBackups: true, shouldStop: shouldStop)
@@ -236,9 +271,12 @@ public final class Setup: Sendable {
             throw DestinationNotConnected()
         }
         let repositoryID = try create(Repository(restic: runner), shouldStop: shouldStop)
+        let name: String? =
+            if case .folder(let folder) = new { Volumes.name(of: folder) } else { nil }
         prepared.withLock {
             $0 = Prepared(
-                destination: destination, repositoryID: repositoryID, secrets: s3Secrets)
+                destination: destination, repositoryID: repositoryID, name: name, secrets: s3Secrets
+            )
         }
     }
 
@@ -295,7 +333,7 @@ public final class Setup: Sendable {
                 for: folder, isForNewBackups: isForNewBackups)
             guard isForNewBackups else { return destination }
             guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
-            try refuseDiskOfHome(folder)
+            try refuseDiskInUse(folder)
             return destination
         } catch let failure as POSIXFailure {
             throw SetupProblem.noAccess(failure)
@@ -349,29 +387,39 @@ public final class Setup: Sendable {
         // Settings and key can have come along from another Mac, which still uses its repository.
         let isCopied: Bool
         do {
-            isCopied = try store.read(Configuration.self, from: FileName.config)?.repositoryID == id
+            isCopied = try saved.saved()?.repositoryID == id
         } catch is UnreadableFile {
             // Otherwise a second try of a new setup would refuse the repository of the first.
             isCopied = false
         }
-        guard !isCopied, try repository.snapshots().isEmpty else {
+        // That of the other place is empty too, until its first backup is finished.
+        guard !isCopied, !isUsedByOtherPlace(id), try repository.snapshots().isEmpty else {
             throw RepositoryError.alreadyExists
         }
         return id
     }
 
+    /// False if the settings of the other place cannot be read: then it gets no backups until it is set up again,
+    /// and that compares the two as well.
+    private func isUsedByOtherPlace(_ repositoryID: String) -> Bool {
+        (try? saved.other.saved())?.repositoryID == repositoryID
+    }
+
     // MARK: - Settings and keys
 
-    /// The settings, if setup was finished on this Mac and in this account. Throws ``DamagedSettings``.
-    func finishedSettings() throws -> Configuration? {
-        let settings: Configuration?
-        do {
-            settings = try store.read(Configuration.self, from: FileName.config)
-        } catch is UnreadableFile {
-            throw DamagedSettings()
-        }
-        return try settings?.host == ThisMac.id() ? settings : nil
+    /// See ``SavedSettings/finished()``.
+    func finishedSettings() throws -> Configuration? { try saved.finished() }
+
+    /// For the second place, those of the first one, which it needs. Otherwise nil.
+    private func settingsOfFirst() throws -> Configuration? {
+        guard place == .second else { return nil }
+        guard let first = try saved.other.finished() else { throw NotSetUp() }
+        if first.isTurnedOff == true { throw TurnedOff() }
+        return first
     }
+
+    /// Only the second place may not have one yet.
+    private func createFolder() throws { _ = try JSONStore(folder: store.folder) }
 
     /// For the steps of a new setup, which is the way out if the settings are damaged.
     private func usableSettings() throws -> Configuration? {
@@ -394,11 +442,21 @@ public final class Setup: Sendable {
         do {
             return try savedKey()
         } catch is MissingSecret {
-            let key = RecoveryKey.random()
+            // With one key for both places, there is only one to keep.
+            let key = try keyOfOtherPlace() ?? RecoveryKey.random()
             try secrets.add(key.text, for: SecretName.recoveryKey)
             return key
         } catch let failure as KeychainFailure {
-            throw SetupProblem.unreadableKey(failure)
+            throw SetupProblem.unreadableKey(failure, in: place)
+        }
+    }
+
+    private func keyOfOtherPlace() throws -> RecoveryKey? {
+        do {
+            return try otherSecrets.secret(for: SecretName.recoveryKey).map(
+                RecoveryKey.init(typed:))
+        } catch let failure as KeychainFailure {
+            throw SetupProblem.unreadableKeyOfOtherPlace(failure)
         }
     }
 
@@ -458,12 +516,22 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
                 + "one, or allow access in System Settings under Privacy & Security.")
     }
 
-    static func unreadableKey(_ failure: KeychainFailure) -> SetupProblem {
+    static func unreadableKeyOfOtherPlace(_ failure: KeychainFailure) -> SetupProblem {
         SetupProblem(
+            "Backfetch cannot read the recovery key of your other backup place (\(failure.status)). Unlock the "
+                + "login keychain and try again. If that does not help, enter that key again in Settings first."
+        )
+    }
+
+    static func unreadableKey(_ failure: KeychainFailure, in place: Place) -> SetupProblem {
+        let account =
+            place == .first
+            ? SecretName.recoveryKey : SecretName.inSecondPlace(SecretName.recoveryKey)
+        return SetupProblem(
             "There is a recovery key from an earlier setup, but Backfetch cannot read it "
                 + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, open "
                 + "the app Keychain Access, delete the entry “Backfetch” with the account "
-                + "“\(SecretName.recoveryKey)”, and set up Backfetch again. Backups made with the old key can "
+                + "“\(account)”, and set up Backfetch again. Backups made with the old key can "
                 + "then only be opened with its recovery sheet.")
     }
 }

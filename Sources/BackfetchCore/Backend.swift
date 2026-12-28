@@ -254,12 +254,23 @@ public struct FolderAccess: Equatable, Sendable {
 
 /// The settings cannot be read, so there are no backups until setup is done again.
 public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
+    /// Whose settings. Those of the first place are needed for both.
+    public var place: Place
+
     /// Creates the error.
-    public init() {}
+    public init(place: Place = .first) { self.place = place }
 
     /// For the user.
     public var description: String {
-        "The settings of Backfetch are damaged, so nothing is being backed up. Set up Backfetch again and choose "
+        if place == .second {
+            return
+                "The settings of your second backup place are damaged, so nothing is being backed up there. "
+                + "Backups to the first place go on. Set up the second place again and choose a new folder "
+                + "for the backups. Those you have already are not changed, and their recovery sheet still "
+                + "opens them."
+        }
+        return
+            "The settings of Backfetch are damaged, so nothing is being backed up. Set up Backfetch again and choose "
             + "a new folder for the backups. Those you have already are not changed, and your recovery "
             + "sheet still opens them."
     }
@@ -283,13 +294,22 @@ public struct UnreadableStatus: Error, Equatable, CustomStringConvertible {
 public struct HourlyBackupsOff: Error, Equatable, CustomStringConvertible {
     /// Why, for the user.
     public var reason: String
+    /// To which place.
+    public var place: Place
 
     /// Creates the error.
-    public init(reason: String) { self.reason = reason }
+    public init(reason: String, place: Place = .first) {
+        self.reason = reason
+        self.place = place
+    }
 
     /// For the user.
     public var description: String {
-        "Backfetch is set up, but nothing is being backed up yet. \(reason) Backfetch tries again every hour."
+        let start =
+            place == .first
+            ? "Backfetch is set up, but nothing is being backed up yet."
+            : "The second place is set up, but nothing is being backed up there yet."
+        return "\(start) \(reason) Backfetch tries again every hour."
     }
 }
 

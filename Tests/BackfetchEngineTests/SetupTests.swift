@@ -27,15 +27,17 @@ final class SetupFixture: Sendable {
     ///
     /// - Parameter allowsAnyDisk: because the folder `disk` is on the disk of the home folder.
     func setup(
-        restic: URL? = nil, questions: FolderQuestions? = nil, limit: TimeInterval = 120,
+        _ place: Place = .first, restic: URL? = nil, questions: FolderQuestions? = nil,
+        limit: TimeInterval = 120,
         allowsAnyDisk: Bool = true,
         confirmOwner: @escaping @Sendable () async throws -> Void = {}
     ) -> Setup {
         Setup(
-            store: store, secrets: secrets, restic: restic ?? scratch.restic().executable,
+            place: place, store: store, secrets: secrets,
+            restic: restic ?? scratch.restic().executable,
             cacheDirectory: scratch.url.appending(path: "cache"),
             home: scratch.path(of: "home"), questions: questions, limit: limit,
-            refuseDiskOfHome: allowsAnyDisk ? { @Sendable _ in } : nil, confirmOwner: confirmOwner)
+            refuseDiskInUse: allowsAnyDisk ? { @Sendable _ in } : nil, confirmOwner: confirmOwner)
     }
 
     var savedKey: RecoveryKey {
@@ -48,6 +50,13 @@ final class SetupFixture: Sendable {
     func groups(_ numbers: [Int] = RecoveryKey.randomGroups()) throws -> [Int: String] {
         let all = try savedKey.text.split(separator: "-").map(String.init)
         return Dictionary(uniqueKeysWithValues: numbers.map { ($0, all[$0 - 1]) })
+    }
+
+    /// Does all steps at once.
+    func finish(_ place: Place = .first, on folder: URL? = nil) async throws {
+        let setup = setup(place)
+        try await setup.prepare(.folder(folder ?? disk))
+        try await setup.finishSetup(keyGroups: groups(), selection: Selection(), sizeLimit: nil)
     }
 
     func settings() throws -> Configuration? {
@@ -546,12 +555,7 @@ struct SetupTests {
 
     // MARK: The key later on
 
-    private func finish() async throws {
-        let setup = fixture.setup()
-        try await setup.prepare(.folder(fixture.disk))
-        try await setup.finishSetup(
-            keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
-    }
+    private func finish() async throws { try await fixture.finish() }
 
     @Test func showsTheSheetAgainOnlyToTheOwner() async throws {
         try await finish()

@@ -1,55 +1,69 @@
 import BackfetchCore
 import Foundation
-import Synchronization
 
-/// Does what ``Backend`` describes, on this Mac.
+/// Does what ``Backend`` describes, on this Mac and for one ``Place``.
+///
+/// What both places share is the same through either: what is backed up, opening at login, and turning off.
 public struct LiveBackend: Backend {
-    /// Our folder with the configuration, the status and the lock.
-    public var store: JSONStore
-    /// Where the recovery key and the storage keys are.
-    public var secrets: any SecretStore
+    /// Where these backups go.
+    public let place: Place
+    /// The folder of the place, with the configuration, the status and the lock. That of the second one is only
+    /// created by its setup.
+    public let store: JSONStore
+    /// Where the recovery key and the storage keys of the place are.
+    public let secrets: any SecretStore
+    private let secretsOfSecond: any SecretStore
     /// The restic program.
     public var restic: URL
     /// restic's cache.
     public var cacheDirectory: URL
-    /// Starts and stops the backups.
+    /// Starts and stops the backups to the place.
     public var launchJob: LaunchJob
     /// The full path of the home folder.
     public let home: String
     /// The same one in all copies of this value, because it remembers the destination between two steps.
     private let setup: Setup
-    /// Only one change of the background job or the settings at a time, or a repair that has begun could undo
-    /// ``turnOff()``.
-    private static let changingJob = Mutex(())
 
-    /// Creates a value. Nothing is started yet. `confirmOwner` returns if the user may see the recovery key, see
-    /// ``OwnerCheck``.
+    /// Creates a value. Nothing is started yet.
+    ///
+    /// - Parameters:
+    ///   - place: `store`, `secrets` and `launchJob` are the same for both places.
+    ///   - store: our own folder.
+    ///   - confirmOwner: returns if the user may see the recovery key, see ``OwnerCheck``.
     public init(
+        place: Place = .first,
         store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
         launchJob: LaunchJob, home: String,
         confirmOwner: @escaping @Sendable () async throws -> Void
     ) {
         self.init(
-            store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
+            place: place, store: store, secrets: secrets, restic: restic,
+            cacheDirectory: cacheDirectory,
             launchJob: launchJob, home: home,
             setup: Setup(
-                store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
+                place: place, store: store, secrets: secrets, restic: restic,
+                cacheDirectory: cacheDirectory,
                 home: home, confirmOwner: confirmOwner))
     }
 
     /// For tests.
     init(
+        place: Place = .first,
         store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
         launchJob: LaunchJob, home: String, setup: Setup
     ) {
-        self.store = store
-        self.secrets = secrets
+        self.place = place
+        self.store = SavedSettings(store: store, place: .first).of(place).store
+        self.secrets = secrets.entries(of: place)
+        secretsOfSecond = secrets.entries(of: .second)
         self.restic = restic
         self.cacheDirectory = cacheDirectory
-        self.launchJob = launchJob
+        self.launchJob = launchJob.of(place)
         self.home = home
         self.setup = setup
     }
+
+    private var saved: SavedSettings { SavedSettings(store: store, place: place) }
 
     // MARK: - Backups
 
@@ -77,15 +91,17 @@ public struct LiveBackend: Backend {
     /// See ``Backend/backUpNow()``.
     public func backUpNow() async throws {
         try await onOwnThread { _ in
-            try Self.changingJob.withLock { _ in
-                guard let settings = try setup.finishedSettings() else { throw NotSetUp() }
+            try SavedSettings.changing.withLock { _ in
+                guard let settings = try saved.finished() else { throw NotSetUp() }
                 if settings.isTurnedOff == true { throw TurnedOff() }
-                try startBackup()
+                try startBackup(to: place)
             }
         }
     }
 
-    private func startBackup() throws {
+    private func startBackup(to place: Place) throws {
+        let store = saved.of(place).store
+        let launchJob = launchJob.of(place)
         if try BackupLock.isHeld(in: store) { return }
         try BackupRequest.make(in: store)
         do {
@@ -106,11 +122,15 @@ public struct LiveBackend: Backend {
     /// See ``Backend/repairBackgroundJob()``.
     public func repairBackgroundJob() async throws {
         try await onOwnThread { _ in
-            try Self.changingJob.withLock { _ in
-                guard let settings = try setup.finishedSettings() else { return }
+            try SavedSettings.changing.withLock { _ in
+                guard let settings = try saved.finished() else { return }
                 if settings.isTurnedOff == true { return try removeJobs() }
                 // The backups do not depend on whether this works.
-                let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
+                let login = Result {
+                    if place == .first {
+                        try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true)
+                    }
+                }
                 try launchJob.repair(store: store)
                 try login.get()
             }
@@ -120,32 +140,41 @@ public struct LiveBackend: Backend {
     /// See ``Backend/turnOff()``.
     public func turnOff() async throws {
         try await onOwnThread { _ in
-            try Self.changingJob.withLock { _ in
-                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+            try SavedSettings.changing.withLock { _ in
+                guard var settings = try saved.of(.first).finished() else { throw NotSetUp() }
                 // First, so that no new backup starts, whatever goes wrong below.
                 settings.isTurnedOff = true
-                try store.write(settings, to: FileName.config)
+                try saved.of(.first).save(settings)
                 try removeJobs()
             }
         }
     }
 
     private func removeJobs() throws {
+        // Each is tried, whatever goes wrong with the others.
         let login = Result { try launchJob.setOpensAtLogin(false) }
-        try launchJob.remove()
+        let second = Result {
+            if saved.of(.second).isThere { try launchJob.of(.second).remove() }
+        }
+        try launchJob.of(.first).remove()
+        try second.get()
         try login.get()
     }
 
     /// See ``Backend/turnOn()``.
     public func turnOn() async throws {
         try await onOwnThread { _ in
-            try Self.changingJob.withLock { _ in
-                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+            try SavedSettings.changing.withLock { _ in
+                guard var settings = try saved.of(.first).finished() else { throw NotSetUp() }
                 // First, so that the app opens and does the rest if this is cut short after the next line.
                 let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
                 settings.isTurnedOff = nil
-                try store.write(settings, to: FileName.config)
-                try startBackup()
+                try saved.of(.first).save(settings)
+                // Settings of the second place that cannot be used are shown there.
+                let hasSecond = (try? saved.of(.second).finished()) != nil
+                let second = Result { if hasSecond { try startBackup(to: .second) } }
+                try startBackup(to: .first)
+                try second.get()
                 try login.get()
             }
         }
@@ -204,14 +233,15 @@ public struct LiveBackend: Backend {
         beginYear()
         try await onOwnThread { _ in
             do {
-                try Self.changingJob.withLock { _ in
-                    try launchJob.setOpensAtLogin(
-                        setup.finishedSettings()?.opensAtLogin ?? true)
+                try SavedSettings.changing.withLock { _ in
+                    if place == .first {
+                        try launchJob.setOpensAtLogin(saved.finished()?.opensAtLogin ?? true)
+                    }
                     // Also starts the first backup, because one is due.
                     try launchJob.install()
                 }
             } catch {
-                throw HourlyBackupsOff(reason: "\(error)")
+                throw HourlyBackupsOff(reason: "\(error)", place: place)
             }
         }
     }
@@ -221,16 +251,40 @@ public struct LiveBackend: Backend {
         try await setup.enterKeysAgain(key, s3Keys: s3Keys)
     }
 
+    /// Stops the backups to the second place and forgets it. Stops a running one and waits for its end. The backups
+    /// that are stored there stay as they are, and so does their recovery key in the keychain.
+    ///
+    /// If this throws, the place is either still set up, and ``repairBackgroundJob()`` turns its backups on again,
+    /// or it is gone, and only small leftovers remain, which the next setup replaces.
+    public func removeSecondPlace() async throws {
+        try await onOwnThread { _ in
+            try SavedSettings.changing.withLock { _ in
+                let second = saved.of(.second)
+                if second.isThere {
+                    // First, or it would look as if there were no second place, although its job still runs.
+                    try launchJob.of(.second).remove()
+                    try BackupLock.run(in: second.store) {
+                        try second.store.remove(FileName.config)
+                    }
+                }
+                try second.store.remove(FileName.status)
+                for name in [SecretName.s3KeyID, SecretName.s3Secret] {
+                    try secretsOfSecond.remove(name)
+                }
+            }
+        }
+    }
+
     // MARK: - Settings
 
     /// See ``Backend/settings()``.
     public func settings() async throws -> Configuration? {
-        try setup.finishedSettings()
+        try saved.finished()
     }
 
     /// See ``Backend/change(_:)``.
     public func change(_ selection: Selection) async throws {
-        try await changeSettings { settings in
+        try await changeSettings(of: .first) { settings in
             settings.selection = selection
             // From now on, they follow from the selection.
             settings.sources = []
@@ -240,7 +294,7 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/setSizeLimit(_:)``.
     public func setSizeLimit(_ bytes: Int64) async throws {
-        try await changeSettings { settings in
+        try await changeSettings(of: place) { settings in
             // The place can have changed while the window was open.
             guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
             settings.sizeLimit = bytes
@@ -249,23 +303,22 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/setOpensAtLogin(_:)``.
     public func setOpensAtLogin(_ isOn: Bool) async throws {
-        try await changeSettings { settings in
+        try await changeSettings(of: .first) { settings in
             // First what can be refused. If the settings are not saved, the next repair puts it back.
             if settings.isTurnedOff != true { try launchJob.setOpensAtLogin(isOn) }
             settings.opensAtLogin = isOn
         }
     }
 
-    /// Changes only what `change` changes. One after the other, or two changes at once could undo each other, such
-    /// as ``turnOff()``.
+    /// Changes only what `change` changes.
     private func changeSettings(
-        _ change: @escaping @Sendable (inout Configuration) throws -> Void
+        of place: Place, _ change: @escaping @Sendable (inout Configuration) throws -> Void
     ) async throws {
         try await onOwnThread { _ in
-            try Self.changingJob.withLock { _ in
-                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+            try SavedSettings.changing.withLock { _ in
+                guard var settings = try saved.of(place).finished() else { throw NotSetUp() }
                 try change(&settings)
-                try store.write(settings, to: FileName.config)
+                try saved.of(place).save(settings)
             }
         }
     }
@@ -309,8 +362,8 @@ public struct LiveBackend: Backend {
             connection: Connection(
                 store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory),
             mayLock: true
-        ) { [setup] in
-            guard let settings = try setup.finishedSettings() else { throw NotSetUp() }
+        ) { [saved] in
+            guard let settings = try saved.finished() else { throw NotSetUp() }
             return settings
         }
     }

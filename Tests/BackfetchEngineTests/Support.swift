@@ -62,7 +62,7 @@ final class Scratch: Sendable {
     }
 
     static func quickRecoveryKey() throws -> RecoveryKey {
-        try RecoveryKey(typed: String(repeating: "test", count: 8))
+        try RecoveryKey(typed: String(repeating: "test", count: 10))
     }
 
     /// A runner for a shell script that stands in for restic.

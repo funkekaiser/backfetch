@@ -4,56 +4,71 @@ import SwiftUI
 /// The setup window: one step at a time.
 struct SetupView: View {
     @Bindable var model: SetupModel
+    var title = AppWindow.setup.title
     var close: () -> Void
 
+    /// Where the window scrolls to.
+    private enum Place { case top, problem }
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    step
-                    if let problem = model.problem { ProblemText(problem) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(24)
+        ScrollViewReader { scroll in
+            PanelWindow(
+                title: title, heading: heading,
+                note: model.opensExisting ? "Restore from an existing backup" : nil,
+                step: stepNumber, dogHasFile: dogHasFile
+            ) {
+                VStack(alignment: .leading, spacing: 18) { step }.id(Place.top)
+                if let problem = model.problem { ProblemText(problem).id(Place.problem) }
+            } footer: {
+                footer
             }
-            Divider()
-            footer
+            .onChange(of: model.step) { scroll.scrollTo(Place.top, anchor: .top) }
+            // It may be further down than the window reaches.
+            .onChange(of: model.problem) {
+                if model.problem != nil { scroll.scrollTo(Place.problem, anchor: .bottom) }
+            }
         }
-        .frame(width: 580, height: 580)
-        .inWindowFrame(title: AppWindow.setup.title)
+        .frame(width: 820, height: 640)
     }
 
-    private var header: some View {
-        HStack(spacing: 16) {
-            AppIcon(size: 56)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).textStyle(.title).accessibilityAddTraits(.isHeader)
-                if model.opensExisting {
-                    Text("Restore from an existing backup").foregroundStyle(.secondary)
-                } else if model.step != .done {
-                    let number = model.steps.firstIndex(of: model.step) ?? 0
-                    Text("Step \(number + 1) of \(model.steps.count - 1)")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 24).padding(.vertical, 16)
-        .background(Palette.control)
+    /// The last page is no step any more.
+    private var stepNumber: (number: Int, count: Int)? {
+        guard !model.opensExisting, model.step != .done,
+            let index = model.steps.firstIndex(of: model.step)
+        else { return nil }
+        return (index + 1, model.steps.count - 1)
     }
 
-    private var title: LocalizedStringKey {
+    /// Not while Backfetch waits for something from the user.
+    private var dogHasFile: Bool {
+        switch model.step {
+        case .destination: !model.opensExisting
+        case .files, .space, .sheet: true
+        case .folders, .check: false
+        case .done: model.problem == nil
+        }
+    }
+
+    private var heading: LocalizedStringKey {
         switch model.step {
         case .destination:
-            model.opensExisting ? "Where is your backup?" : "Where should your backups go?"
+            if model.opensExisting {
+                "Where is your backup?"
+            } else {
+                model.isSecond ? "Where is the second place?" : "Where should your backups go?"
+            }
         case .files: "What should be backed up?"
         case .folders: "Let Backfetch open your folders"
         case .space: "How much space may the backups use?"
         case .sheet: "Print your recovery sheet"
         case .check: "Do you have the sheet?"
         case .done:
-            model.problem == nil ? "Your first backup is starting" : "Backfetch is set up"
+            if model.problem == nil {
+                model.isSecond
+                    ? "The first backup there is starting" : "Your first backup is starting"
+            } else {
+                model.isSecond ? "The second place is set up" : "Backfetch is set up"
+            }
         }
     }
 
@@ -63,42 +78,40 @@ struct SetupView: View {
         case .files: FilesStep(model: model)
         case .folders: FoldersStep(model: model)
         case .space:
-            SizeLimitFields(form: $model.sizeLimit, isMeasuring: model.isBusy) {
+            SizeLimitFields(
+                form: $model.sizeLimit, isMeasuring: model.isBusy,
+                note: "You can change this later, in Settings."
+            ) {
                 model.start { await $0.suggestSizeLimit() }
             }
-            Point("gearshape", "You can change this later, in Settings.")
         case .sheet: SheetStep(model: model)
         case .check: CheckStep(model: model)
-        case .done: if model.problem == nil { DoneStep() }
+        case .done: if model.problem == nil { DoneStep(isSecond: model.isSecond) }
         }
     }
 
-    private var footer: some View {
-        HStack {
-            if model.canGoBack {
-                Button("Back") { model.start { await $0.back() } }
-            } else if model.step == .destination && !model.isBusy {
-                Button("Restore from an Existing Backup…") { model.chooseExisting(true) }
-            }
-            Spacer()
-            if model.isBusy {
-                ProgressView().controlSize(.small).accessibilityLabel("Please wait")
-            }
-            if model.canStop {
-                Button("Cancel", action: model.stop).keyboardShortcut(.cancelAction)
-            }
-            if model.step == .done {
-                Button("Done", action: close).isDefaultButton()
-            } else {
-                Button(continueTitle) {
-                    model.start { await $0.next() }
-                }
+    @ViewBuilder private var footer: some View {
+        if model.canGoBack {
+            Button("Back") { model.start { await $0.back() } }.buttonStyle(.secondary)
+        } else if model.step == .destination && !model.isBusy {
+            Button("Restore from an Existing Backup…") { model.chooseExisting(true) }
+                .buttonStyle(.secondary)
+        }
+        Spacer(minLength: 0)
+        if model.isBusy {
+            ProgressView().controlSize(.small).accessibilityLabel("Please wait")
+        }
+        if model.canStop {
+            Button("Cancel", action: model.stop)
+                .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+        }
+        if model.step == .done {
+            Button("Done", action: close).isDefaultButton()
+        } else {
+            Button(continueTitle) { model.start { await $0.next() } }
                 .isDefaultButton()
                 .disabled(!model.canContinue)
-            }
         }
-        .controlSize(.large)
-        .padding(.horizontal, 24).padding(.vertical, 14)
     }
 
     private var continueTitle: LocalizedStringKey {
@@ -111,12 +124,12 @@ private struct DestinationStep: View {
     @Bindable var model: SetupModel
 
     var body: some View {
-        Picker("Backups go to", selection: $model.kind) {
-            Text("Disk").tag(SetupModel.Kind.disk)
-            Text("Server (SFTP)").tag(SetupModel.Kind.server)
-            Text("Cloud storage (S3)").tag(SetupModel.Kind.s3)
-        }
-        .pickerStyle(.segmented).labelsHidden()
+        SegmentedChoice(
+            "Backups go to", selection: $model.kind,
+            options: [
+                (.disk, "Disk"), (.server, "Server (SFTP)"), (.s3, "Cloud storage (S3)"),
+            ]
+        )
         .disabled(model.isBusy)
         Group {
             switch model.kind {
@@ -125,29 +138,52 @@ private struct DestinationStep: View {
             case .s3: s3
             }
             if model.opensExisting {
-                key
-            } else if model.isChange {
-                Point(
-                    "clock.arrow.circlepath",
-                    "Backfetch begins with new backups there. Those you have stay where they are. To get files back from them, click “Restore from an Existing Backup”."
-                )
+                field(
+                    "Recovery key", "From your recovery sheet", $model.typedKey,
+                    labelWidth: labelWidth,
+                    style: .code(14, lineHeight: 20))
             }
+            if !notes.isEmpty { Notes(notes) }
         }
         .disabled(model.isBusy)
     }
 
-    @ViewBuilder private var key: some View {
-        Grid(alignment: .leadingFirstTextBaseline) {
-            GridRow {
-                Text("Recovery key").accessibilityHidden(true)
-                TextField(
-                    "Recovery key", text: $model.typedKey, prompt: Text("From your recovery sheet")
-                )
-                .labelsHidden().textFieldStyle(.roundedBorder).font(.body.monospaced())
-            }
+    /// So that all fields below each other begin at the same place. Nil for a single one.
+    private var labelWidth: CGFloat? {
+        switch model.kind {
+        case .disk: nil
+        case .server: model.opensExisting ? 88 : 80
+        case .s3: 124
         }
-        Point("lock", "Backfetch does not save the key, and changes nothing in this backup.")
-        Point("folder", "Your files come back into a new folder. Nothing is overwritten.")
+    }
+
+    private var notes: [LocalizedStringKey] {
+        if model.opensExisting {
+            return [
+                "Backfetch does not save the key, and changes nothing in this backup.",
+                "Your files come back into a new folder. Nothing is overwritten.",
+            ]
+        }
+        var notes: [LocalizedStringKey] = []
+        if model.kind == .disk {
+            notes = [
+                "Your backups are encrypted. Nobody can read them without your recovery key.",
+                "Other files on the disk are not touched.",
+            ]
+        }
+        if model.isSecond {
+            notes.append(
+                model.kind == .disk
+                    ? "Connect this disk at least every three days, or Backfetch warns you."
+                    : "Best is a server or provider that you do not use for the first place."
+            )
+        }
+        if model.isChange {
+            notes.append(
+                "Backfetch begins with new backups there. Those you have stay where they are. To get files back from them, click “Restore from an Existing Backup”."
+            )
+        }
+        return notes
     }
 
     @ViewBuilder private var disk: some View {
@@ -156,38 +192,35 @@ private struct DestinationStep: View {
                 ? "Connect the disk with your backup, and choose the backup folder on it. Its name is “Backfetch”, unless you chose another one."
                 : "Choose a disk that you connect to this Mac, for example with USB. Backfetch makes a folder of its own on it."
         )
-        .fixedSize(horizontal: false, vertical: true)
-        GroupBox {
+        .textStyle(.body)
+        LinedGroup {
             HStack(spacing: 12) {
-                Image(systemName: "externaldrive").font(.title2).foregroundStyle(Palette.accent)
-                    .accessibilityHidden(true)
-                if let place = model.place {
-                    Text(
-                        model.short(
-                            (place.path(percentEncoded: false) as NSString).standardizingPath)
-                    )
-                    .lineLimit(2).truncationMode(.middle)
-                } else {
-                    Text(model.opensExisting ? "No folder chosen yet" : "No disk chosen yet")
-                        .foregroundStyle(.secondary)
+                Image(systemName: "externaldrive.fill").font(.system(size: 18))
+                    .foregroundStyle(Palette.accent).accessibilityHidden(true)
+                Group {
+                    if let place = model.place {
+                        Text(
+                            model.short(
+                                (place.path(percentEncoded: false) as NSString).standardizingPath)
+                        )
+                        .textStyle(.body)
+                    } else {
+                        Text(model.opensExisting ? "No folder chosen yet" : "No disk chosen yet")
+                            .textStyle(.body).foregroundStyle(Palette.secondaryText)
+                    }
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button(
                     model.opensExisting ? "Choose Folder…" : "Choose Disk…",
-                    action: model.pickFolder)
+                    action: model.pickFolder
+                )
+                .buttonStyle(.small)
             }
-            .padding(8)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .frame(minHeight: 56)
         }
-        if !model.opensExisting {
-            if model.place != nil {
-                Grid(alignment: .leadingFirstTextBaseline) {
-                    field("Name of the folder", "Backfetch", $model.folderName)
-                }
-            }
-            Point(
-                "lock",
-                "Your backups are encrypted. Nobody can read them without your recovery key.")
-            Point("folder", "Other files on the disk are not touched.")
+        if !model.opensExisting && model.place != nil {
+            field("Name of the folder", "Backfetch", $model.folderName)
         }
     }
 
@@ -195,35 +228,45 @@ private struct DestinationStep: View {
         Text(
             model.opensExisting
                 ? "These details are on your recovery sheet."
-                : "Your server or storage provider tells you these details.")
-        Grid(alignment: .leadingFirstTextBaseline, verticalSpacing: 10) {
-            field("Server", "backup.example.com", $model.server.host)
-            field("Port", "22", $model.server.port)
-            field("User name", "", $model.server.user)
-            field("Folder", "backups/mac", $model.server.path)
+                : "Your server or storage provider tells you these details."
+        )
+        .textStyle(.body)
+        VStack(spacing: 8) {
+            field("Server", "backup.example.com", $model.server.host, labelWidth: labelWidth)
+            field("Port", "22", $model.server.port, labelWidth: labelWidth)
+            field("User name", nil, $model.server.user, labelWidth: labelWidth)
+            field("Folder", "backups/mac", $model.server.path, labelWidth: labelWidth)
         }
         if let keys = model.sshKeys {
-            Text(
-                "1. Add this line to the file “authorized_keys” on the server, or paste it on your provider’s page for SSH keys:"
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .top) {
-                Text(keys.ours).font(.callout.monospaced()).lineLimit(2).truncationMode(.middle)
-                    .textSelection(.enabled)
-                Spacer()
-                Button("Copy") { model.copyOurKey() }.accessibilityLabel("Copy the line")
+            VStack(alignment: .leading, spacing: 8) {
+                Text(
+                    "1. Add this line to the file “authorized_keys” on the server, or paste it on your provider’s page for SSH keys:"
+                )
+                .textStyle(.body)
+                HStack(spacing: 12) {
+                    // “Copy” takes all of it.
+                    Text(keys.ours).textStyle(.code(12, lineHeight: 17))
+                        .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Copy") { model.copyOurKey() }
+                        .buttonStyle(.small).accessibilityLabel("Copy the line")
+                }
             }
-            Text(
-                "2. Compare this fingerprint with the one that your server or provider shows. Only then is it really your server:"
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            Text(keys.server.fingerprint).font(.callout.monospaced()).textSelection(.enabled)
-            Toggle(
-                "I have added the line, and the fingerprint is the same",
-                isOn: $model.isServerConfirmed)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(
+                    "2. Compare this fingerprint with the one that your server or provider shows. Only then is it really your server:"
+                )
+                .textStyle(.body)
+                Text(keys.server.fingerprint).textStyle(.code(12, lineHeight: 17))
+                    .textSelection(.enabled)
+            }
+            Toggle(isOn: $model.isServerConfirmed) {
+                Text("I have added the line, and the fingerprint is the same").textStyle(.body)
+            }
+            .toggleStyle(.tickBox)
         } else {
             Button("Connect") { model.start { await $0.connect() } }
-                .disabled(!model.server.isFilled)
+                .buttonStyle(.secondary).disabled(!model.server.isFilled)
         }
     }
 
@@ -233,26 +276,25 @@ private struct DestinationStep: View {
                 ? "These details are on your recovery sheet, except for the two access keys. You get those from your storage provider."
                 : "Your storage provider tells you these details. If you can, use keys that only work for this one bucket."
         )
-        .fixedSize(horizontal: false, vertical: true)
-        Grid(alignment: .leadingFirstTextBaseline, verticalSpacing: 10) {
-            field("Address", "https://s3.example.com", $model.s3.endpoint)
-            field("Region", "eu-central-1", $model.s3.region)
-            field("Bucket", "", $model.s3.bucket)
-            field("Folder (optional)", "", $model.s3.folder)
-            field("Access key", "", $model.s3.keyID)
-            GridRow {
-                Text("Secret key").accessibilityHidden(true)
-                SecureField("Secret key", text: $model.s3.secret, prompt: Text(""))
-                    .labelsHidden().textFieldStyle(.roundedBorder)
-            }
+        .textStyle(.body)
+        VStack(spacing: 10) {
+            field("Address", "https://s3.example.com", $model.s3.endpoint, labelWidth: labelWidth)
+            field("Region", "eu-central-1", $model.s3.region, labelWidth: labelWidth)
+            field("Bucket", nil, $model.s3.bucket, labelWidth: labelWidth)
+            field("Folder (optional)", nil, $model.s3.folder, labelWidth: labelWidth)
+            field("Access key", nil, $model.s3.keyID, labelWidth: labelWidth)
+            field("Secret key", nil, $model.s3.secret, labelWidth: labelWidth, isSecret: true)
         }
     }
 
-    private func field(_ name: String, _ example: String, _ text: Binding<String>) -> some View {
-        GridRow {
-            Text(name).accessibilityHidden(true)
-            TextField(name, text: text, prompt: Text(example))
-                .labelsHidden().textFieldStyle(.roundedBorder)
+    private func field(
+        _ name: LocalizedStringKey, _ example: String?, _ text: Binding<String>,
+        labelWidth: CGFloat? = nil, isSecret: Bool = false, style: TextStyle = .body
+    ) -> some View {
+        HStack(spacing: 12) {
+            Text(name).textStyle(.body).frame(width: labelWidth, alignment: .leading)
+                .accessibilityHidden(true)
+            InputField(name, text: text, placeholder: example, isSecret: isSecret, style: style)
         }
     }
 }
@@ -261,114 +303,110 @@ private struct FilesStep: View {
     @Bindable var model: SetupModel
 
     var body: some View {
-        Picker("What should be backed up?", selection: $model.scope) {
-            ForEach(Selection.Scope.allCases, id: \.self) { choice($0).tag($0) }
-        }
-        .pickerStyle(.radioGroup).labelsHidden()
-        Point(
-            "icloud",
-            "Files that are only in iCloud are included. Backfetch fetches them for the backup.")
-        Point("folder.badge.minus", "You can leave out folders later, in Settings.")
-        Point(
-            "externaldrive.badge.xmark",
+        RadioChoice(
+            "What should be backed up?", selection: $model.scope,
+            options: Selection.Scope.allCases.map {
+                ($0, $0 == .myFiles ? "\($0.title) (recommended)" : $0.title, $0.explanation)
+            })
+        Notes(
+            "Files that are only in iCloud are included. Backfetch fetches them for the backup.",
+            "You can leave out folders later, in Settings.",
             "Other disks, other cloud services and photos that are only in iCloud are not included yet."
         )
-    }
-
-    private func choice(_ scope: Selection.Scope) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(scope == .myFiles ? "\(scope.title) (recommended)" : scope.title)
-                .textStyle(.smallTitle)
-            Text(scope.explanation).foregroundStyle(.secondary).fixedSize(
-                horizontal: false, vertical: true)
-        }
-        .padding(.bottom, 8)
     }
 }
 
 private struct FoldersStep: View {
     var model: SetupModel
 
+    private var needsFullDiskAccess: Bool { model.scope == .everything }
+
     var body: some View {
-        if model.access == nil || !model.blocked.isEmpty {
-            if model.scope == .everything { fullDiskAccess } else { explanation }
-        }
+        if needsFullDiskAccess { fullDiskAccess } else { explanation }
         if model.isBusy {
             Text(
                 "Please answer the questions of macOS. They appear one after the other. If you cancel, you can start again here."
             )
-            .fixedSize(horizontal: false, vertical: true)
-        } else if let access = model.access {
-            answers(access)
+            .textStyle(.body)
+        } else {
+            answers
         }
-        if !model.isBusy {
-            Button(buttonTitle) {
-                model.start { await $0.askForFolders() }
+        HStack(spacing: 10) {
+            if needsFullDiskAccess {
+                Button("Open System Settings", action: model.openFullDiskAccess)
             }
-            .controlSize(.large)
+            if !model.isBusy {
+                Button(checkTitle) { model.start { await $0.askForFolders() } }
+            }
         }
+        .buttonStyle(.secondary)
     }
 
-    private var buttonTitle: LocalizedStringKey {
+    private var checkTitle: String {
         if model.access != nil { return "Check Again" }
-        return model.scope == .everything ? "Check Now" : "Ask Me Now"
+        return needsFullDiskAccess ? "Check Now" : "Ask Me Now"
     }
 
     @ViewBuilder private var explanation: some View {
         Text(
             "macOS protects your files and asks you about them, one place after the other. Click “Allow” each time."
         )
-        .fixedSize(horizontal: false, vertical: true)
-        Point("menubar.dock.rectangle", "Desktop, Documents and Downloads")
-        Point("icloud", "iCloud Drive and the files that apps keep in iCloud")
-        Point("photo.on.rectangle", "Music, films and photos")
-        Point("externaldrive", "Your backup disk, if you use one")
-        Text("Backfetch only opens the folders now. It does not read or download any files yet.")
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .textStyle(.body)
+        // Lower when the answers come below it.
+        let isDense = model.access != nil
+        LinedGroup {
+            GroupLine("Desktop, Documents and Downloads", isDense: isDense)
+            GroupLine("iCloud Drive and the files that apps keep in iCloud", isDense: isDense)
+            GroupLine("Music, films and photos", isDense: isDense)
+            GroupLine("Your backup disk, if you use one", isDense: isDense)
+        }
+        remark("Backfetch only opens the folders now. It does not read or download any files yet.")
     }
 
     @ViewBuilder private var fullDiskAccess: some View {
-        Text("For “Everything”, Backfetch needs Full Disk Access:")
-        VStack(alignment: .leading, spacing: 8) {
-            Text("1. Open System Settings with the button below.")
-            Text("2. Turn on Backfetch in the list. macOS asks for Touch ID or your password.")
-            Text("3. Come back here and click “Check Now”.")
+        Text("For “Everything”, Backfetch needs Full Disk Access:").textStyle(.body)
+        LinedGroup {
+            GroupLine("1. Open System Settings with the button below.")
+            GroupLine(
+                "2. Turn on Backfetch in the list. macOS asks for Touch ID or your password.")
+            GroupLine(
+                "3. Come back here and click “\(checkTitle)”.")
         }
-        .fixedSize(horizontal: false, vertical: true)
-        Button("Open System Settings", action: model.openFullDiskAccess).controlSize(.large)
-        Text("macOS may want to reopen Backfetch. Setup then begins again, and nothing is lost.")
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        remark("macOS may want to reopen Backfetch. Setup then begins again, and nothing is lost.")
     }
 
-    @ViewBuilder private func answers(_ access: [FolderAccess]) -> some View {
-        if model.blocked.isEmpty {
-            Label(
-                "Backfetch can open all folders that will be backed up.",
-                systemImage: "checkmark.circle.fill"
-            )
-            .foregroundStyle(Palette.accent)
-        } else {
+    @ViewBuilder private var answers: some View {
+        if !model.blocked.isEmpty {
             ProblemText(
                 """
                 Backfetch cannot open everything yet. Allow it in System Settings under “Privacy & \
                 Security”, or leave the folder out. Otherwise no backup would be complete.
                 """)
-            ForEach(model.blocked, id: \.path) { folder in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(model.short(folder.path)).lineLimit(1).truncationMode(.middle)
-                        Text(folder.answer == .refused ? "Not allowed" : "Not answered yet")
-                            .foregroundStyle(.secondary)
+            LinedGroup {
+                ForEach(model.blocked, id: \.path) { folder in
+                    GroupLine(
+                        model.short(folder.path),
+                        detail: folder.answer == .refused ? "Not allowed" : "Not answered yet",
+                        isDense: true
+                    ) {
+                        Button("Leave Out") { model.leaveOut(folder) }
+                            .buttonStyle(.small)
+                            .accessibilityLabel("Leave out \(model.short(folder.path))")
                     }
-                    Spacer()
-                    Button("Leave Out") { model.leaveOut(folder) }
-                        .accessibilityLabel("Leave out \(model.short(folder.path))")
                 }
             }
         }
-        ForEach(model.selection.leftOut, id: \.self) { path in
-            Text("Left out: \(model.short(path))").foregroundStyle(.secondary)
+        if !model.selection.leftOut.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(model.selection.leftOut, id: \.self) { path in
+                    remark("Left out: \(model.short(path))")
+                }
+            }
         }
+    }
+
+    private func remark(_ text: LocalizedStringKey) -> some View {
+        Text(text).textStyle(.body).foregroundStyle(Palette.secondaryText)
     }
 }
 
@@ -379,19 +417,25 @@ private struct SheetStep: View {
         Text(
             "If this Mac is lost or broken, you need this sheet to get your files back. Without the key on it, nobody can open your backups. We do not have a copy."
         )
-        .fixedSize(horizontal: false, vertical: true)
+        .textStyle(.body)
         if let sheet = model.sheet { SheetCard(sheet: sheet) }
-        Text("Keep this somewhere other than on this Mac.").textStyle(.smallTitle)
-        Text(
-            "Do not save it as a file on this Mac or in iCloud Drive. You can also put the key into a password manager that you can open without this Mac."
-        )
-        .fixedSize(horizontal: false, vertical: true)
-        HStack {
-            Button("Print…") { model.start { await $0.printSheet() } }
-                .buttonStyle(.primary)
-            Button("Copy Key", action: model.copyKey)
+        if model.isSecond {
+            Text(
+                "The key is the same as for your first place, but the place is another. Keep both sheets."
+            )
+            .textStyle(.body)
         }
-        .controlSize(.large)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Keep this somewhere other than on this Mac.").textStyle(.smallTitle)
+            Text(
+                "Do not save it as a file on this Mac or in iCloud Drive. You can also put the key into a password manager that you can open without this Mac."
+            )
+            .textStyle(.body).foregroundStyle(Palette.secondaryText)
+        }
+        HStack(spacing: 10) {
+            Button("Print…") { model.start { await $0.printSheet() } }.buttonStyle(.primary)
+            Button("Copy Key", action: model.copyKey).buttonStyle(.secondary)
+        }
         .disabled(model.sheet == nil)
     }
 }
@@ -401,27 +445,42 @@ struct SheetCard: View {
     var sheet: RecoverySheet
 
     var body: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Recovery key").textStyle(.smallTitle)
-                Text(key).font(.title3.monospaced()).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Where the backup is").textStyle(.smallTitle)
-                Text(place).font(.callout.monospaced()).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 16) {
+            part("Recovery key") {
+                ViewThatFits(in: .horizontal) {
+                    key(sheet.key.text).fixedSize()
+                    key(onTwoLines)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
+            part("Where the backup is") {
+                Text(place).textStyle(.code(13, lineHeight: 19)).textSelection(.enabled)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func part(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View)
+        -> some View
+    {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).textStyle(.smallTitle)
+            content()
+        }
+    }
+
+    private func key(_ text: String) -> some View {
+        Text(text).tracking(-0.15).textStyle(.code(15, lineHeight: 22)).textSelection(.enabled)
     }
 
     private var place: String {
         sheet.place.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
     }
 
-    /// On two lines, broken between the groups.
-    private var key: String {
-        let groups = sheet.key.text.split(separator: "-")
+    /// Broken between the groups.
+    private var onTwoLines: String {
+        let groups = sheet.key.groups
         let half = groups.count / 2
         return groups.prefix(half).joined(separator: "-") + "-\n"
             + groups.dropFirst(half).joined(separator: "-")
@@ -433,43 +492,60 @@ private struct CheckStep: View {
 
     var body: some View {
         Text(
-            "The recovery key on your sheet has \(RecoveryKey.groupCount) groups of four characters. Type in these three. This makes sure that the sheet is there and can be read."
+            "The recovery key on your sheet has \(RecoveryKey.groupCount) groups of \(RecoveryKey.groupLength) characters. Type in these three. This makes sure that the sheet is there and can be read."
         )
-        .fixedSize(horizontal: false, vertical: true)
-        Grid(alignment: .leadingFirstTextBaseline, verticalSpacing: 12) {
-            ForEach(model.groups, id: \.self) { number in
-                GridRow {
-                    Text("Group \(number)").accessibilityHidden(true)
-                    TextField(
-                        "Group \(number)",
-                        text: Binding(
-                            get: { model.typed[number] ?? "" }, set: { model.typed[number] = $0 })
-                    )
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-                    .font(.title3.monospaced())
-                    .autocorrectionDisabled()
-                    .frame(width: 120)
-                }
-            }
+        .textStyle(.body)
+        LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(1...RecoveryKey.groupCount, id: \.self) { group($0) }
         }
         .disabled(model.isBusy)
         Text(
             "Count the groups from the left. The first backup starts after this. To print the sheet again, go back."
         )
-        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .textStyle(.body).foregroundStyle(Palette.secondaryText)
+    }
+
+    private static let style = TextStyle.code(16, lineHeight: 21)
+
+    /// Four beside each other, or fewer if the groups are long.
+    private var columns: [GridItem] {
+        // A character of this font is not wider than 10 points, and a field has a margin.
+        let needed = Double(RecoveryKey.groupLength) * 10 + 24
+        return [GridItem(.adaptive(minimum: max(100, needed)), spacing: 10)]
+    }
+
+    /// Without a text of the key, it has to be typed in.
+    @ViewBuilder private func group(_ number: Int) -> some View {
+        if let text = model.shownGroups[number] {
+            Text(text).textStyle(Self.style)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityLabel("Group \(number): \(text)")
+                .speechSpellsOutCharacters()
+        } else {
+            InputField(
+                "Group \(number)",
+                text: Binding(
+                    get: { model.typed[number] ?? "" }, set: { model.typed[number] = $0 }),
+                style: Self.style, height: 40, alignment: .center
+            )
+            .autocorrectionDisabled()
+        }
     }
 }
 
 private struct DoneStep: View {
+    var isSecond: Bool
+
     var body: some View {
         Text(
             "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. If it is interrupted, Backfetch tries again within an hour."
         )
-        .fixedSize(horizontal: false, vertical: true)
-        Point("clock", "After that, Backfetch backs up every hour by itself.")
-        Point(
-            "pawprint",
+        .textStyle(.body)
+        Notes(
+            isSecond
+                ? "After that, Backfetch backs up to both places every hour by itself."
+                : "After that, Backfetch backs up every hour by itself.",
             "The dog in the menu bar shows how things are. It asks for you if something is wrong.")
     }
 }

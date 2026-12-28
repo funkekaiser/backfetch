@@ -6,27 +6,33 @@ struct TurnOffSection: View {
     @State private var isAsking = false
 
     var body: some View {
-        Section {
-            if app.isTurnedOff {
-                LabeledContent {
-                    Button("Turn On") { Task { await app.turnOn() } }
-                        .disabled(app.switching != nil)
-                        .accessibilityLabel("Turn Backfetch on")
-                } label: {
-                    Text("Backfetch is turned off")
-                    Text("No backups are being made. Your stored backups stay where they are.")
+        VStack(alignment: .leading, spacing: 10) {
+            LinedGroup {
+                if app.isTurnedOff {
+                    GroupLine(
+                        "Backfetch is turned off",
+                        detail:
+                            "No backups are being made. Your stored backups stay where they are."
+                    ) {
+                        Button("Turn On") { Task { await app.turnOn() } }
+                            .buttonStyle(.small)
+                            .disabled(app.switching != nil)
+                            .accessibilityLabel("Turn Backfetch on")
+                    }
+                } else {
+                    GroupLine(
+                        "Stop making backups", detail: "You can turn it on again at any time."
+                    ) {
+                        Button("Turn Backfetch Off…") { isAsking = true }
+                            .buttonStyle(.small).disabled(!app.canTurnOff)
+                    }
                 }
-            } else {
-                LabeledContent {
-                    Button("Turn Backfetch Off…") { isAsking = true }.disabled(!app.canTurnOff)
-                } label: {
-                    Text("Stop making backups")
-                    Text("You can turn it on again at any time.")
+                if let problem = app.problem ?? app.jobProblem {
+                    ProblemText(problem).padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
-            if let problem = app.problem ?? app.jobProblem { ProblemText(problem) }
-        } footer: {
-            Text(AppVersion.text).textSelection(.enabled)
+            Text(AppVersion.text).textStyle(.small).foregroundStyle(Palette.secondaryText)
+                .textSelection(.enabled)
         }
         .sheet(isPresented: $isAsking) { TurnOffView(app: app) { isAsking = false } }
     }
@@ -38,28 +44,23 @@ struct TurnOffView: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Turn Backfetch off?").textStyle(.title).accessibilityAddTraits(.isHeader)
-            Point(
-                "moon.zzz",
-                "No more backups are made until you turn it on again. If one is running, it is stopped."
-            )
-            Point("bell.slash", "Backfetch no longer opens at login, and no longer warns you.")
-            Point(
-                "externaldrive",
-                "Your backups stay where they are. Your settings and the recovery key stay on this Mac."
-            )
-            Point(
-                "trash",
-                "If you want to delete the app, turn it off first. Then quit it in its menu and move it from the Applications folder to the Trash. Keep your recovery sheet: it says how to restore your files on any Mac."
-            )
-            HStack {
+            Notes(
+                "No more backups are made until you turn it on again. If one is running, it is stopped.",
+                "Backfetch no longer opens at login, and no longer warns you.",
+                "Your backups stay where they are. Your settings and the recovery key stay on this Mac.",
+                "If you want to delete the app, turn it off first. Then quit it in its menu and move it from the Applications folder to the Trash. Keep your recovery sheet: it says how to restore your files on any Mac.",
+                color: Palette.text)
+            HStack(spacing: 10) {
                 if app.switching != nil {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
-                    Text("Turning off. This can take a minute.").foregroundStyle(.secondary)
+                    Text("Turning off. This can take a minute.").textStyle(.small)
+                        .foregroundStyle(Palette.secondaryText)
                 }
                 Spacer()
-                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: close)
+                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
                 Button("Turn Off") {
                     Task {
                         await app.turnOff()

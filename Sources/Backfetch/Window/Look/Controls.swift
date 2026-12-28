@@ -52,6 +52,34 @@ extension ButtonStyle where Self == PillButton {
     static var small: PillButton { PillButton(kind: .small) }
 }
 
+/// A round button with only a symbol, which needs an `accessibilityLabel`.
+struct RoundButton: ButtonStyle {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        Round(configuration: configuration)
+    }
+
+    private struct Round: View {
+        var configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 28, height: 28)
+                .background(Palette.control, in: Circle())
+                .overlay { Circle().fill(Palette.text).opacity(configuration.isPressed ? 0.14 : 0) }
+                .opacity(isEnabled ? 1 : 0.5)
+                .contentShape(Circle())
+                .contentShape(.focusEffect, Circle())
+        }
+    }
+}
+
+extension ButtonStyle where Self == RoundButton {
+    static var round: RoundButton { RoundButton() }
+}
+
 extension View {
     /// The button that the Return key presses.
     func isDefaultButton() -> some View {
@@ -75,6 +103,11 @@ extension ButtonStyle where Self == TextLink {
 }
 
 // MARK: Choices
+
+/// Only its label. The plain style of macOS fades a button that is disabled until it is hard to read.
+private struct BareButton: ButtonStyle {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View { configuration.label }
+}
 
 /// One of a few options, side by side. Keyboard: the arrow keys. For VoiceOver it is the control of macOS.
 struct SegmentedChoice<Value: Hashable>: View {
@@ -101,13 +134,12 @@ struct SegmentedChoice<Value: Hashable>: View {
                 } label: {
                     segment(option.title, isChosen: option.value == selection)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BareButton())
                 .focused($focused, equals: option.value)
             }
         }
         .padding(3)
         .background(Palette.control, in: Capsule())
-        .opacity(isEnabled ? 1 : 0.6)
         .onMoveCommand { direction in
             switch direction {
             case .left: move(by: -1)
@@ -127,7 +159,7 @@ struct SegmentedChoice<Value: Hashable>: View {
         Text(title)
             .font((isChosen ? TextStyle.strong : .body).font)
             .lineLimit(1)
-            .foregroundStyle(isChosen ? Palette.text : Palette.secondaryText)
+            .foregroundStyle(isChosen && isEnabled ? Palette.text : Palette.secondaryText)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 30)
             .background {
@@ -138,11 +170,11 @@ struct SegmentedChoice<Value: Hashable>: View {
     }
 
     private func move(by step: Int) {
-        guard let old = options.firstIndex(where: { $0.value == selection }),
-            options.indices.contains(old + step)
-        else { return }
-        selection = options[old + step].value
-        focused = selection
+        guard let new = neighbour(of: selection, in: options.map(\.value), by: step) else {
+            return
+        }
+        selection = new
+        focused = new
     }
 
     /// Side by side. What is left of the width is shared out equally.
@@ -170,6 +202,175 @@ struct SegmentedChoice<Value: Hashable>: View {
                 x += width + share
             }
         }
+    }
+}
+
+/// The value that an arrow key leads to, or nil at the end.
+private func neighbour<Value: Equatable>(of value: Value, in values: [Value], by step: Int)
+    -> Value?
+{
+    guard let old = values.firstIndex(of: value), values.indices.contains(old + step) else {
+        return nil
+    }
+    return values[old + step]
+}
+
+/// One of a few options with explanations, below each other. Keyboard: the arrow keys. For VoiceOver it is the
+/// control of macOS.
+struct RadioChoice<Value: Hashable>: View {
+    var label: LocalizedStringKey
+    @Binding var selection: Value
+    var options: [(value: Value, title: String, detail: String)]
+    @FocusState private var focused: Value?
+
+    init(
+        _ label: LocalizedStringKey, selection: Binding<Value>,
+        options: [(value: Value, title: String, detail: String)]
+    ) {
+        self.label = label
+        _selection = selection
+        self.options = options
+    }
+
+    var body: some View {
+        LinedGroup {
+            ForEach(options, id: \.value) { option in
+                Button {
+                    selection = option.value
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        mark(isChosen: option.value == selection).padding(.top, 3)
+                        text(option.title, option.detail)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(BareButton())
+                .focused($focused, equals: option.value)
+            }
+        }
+        .onMoveCommand { direction in
+            switch direction {
+            case .up: move(by: -1)
+            case .down: move(by: 1)
+            default: break
+            }
+        }
+        .accessibilityRepresentation {
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.value) { text($0.title, $0.detail).tag($0.value) }
+            }
+            .pickerStyle(.radioGroup)
+        }
+    }
+
+    private func text(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).textStyle(.strong)
+            Text(detail).textStyle(.body).foregroundStyle(Palette.secondaryText)
+        }
+    }
+
+    private func mark(isChosen: Bool) -> some View {
+        Circle().fill(Palette.paper)
+            .overlay {
+                Circle().strokeBorder(isChosen ? Palette.accent : Palette.border)
+                if isChosen { Circle().fill(Palette.accent).padding(3) }
+            }
+            .frame(width: 16, height: 16)
+    }
+
+    private func move(by step: Int) {
+        guard let new = neighbour(of: selection, in: options.map(\.value), by: step) else {
+            return
+        }
+        selection = new
+        focused = new
+    }
+}
+
+/// A box to tick in front of a sentence. The tick of macOS is white, which is hard to see on our colour in dark
+/// mode.
+struct TickBoxStyle: ToggleStyle {
+    func makeBody(configuration: ToggleStyleConfiguration) -> some View {
+        TickBox(configuration: configuration)
+    }
+
+    private struct TickBox: View {
+        var configuration: ToggleStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            Button {
+                configuration.isOn.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    box
+                    configuration.label
+                        .foregroundStyle(isEnabled ? Palette.text : Palette.secondaryText)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(BareButton())
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox)
+            }
+        }
+
+        private var box: some View {
+            let shape = RoundedRectangle(cornerRadius: 4)
+            return shape.fill(configuration.isOn ? Palette.accent : Palette.paper)
+                .overlay {
+                    if configuration.isOn {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Palette.onAccent)
+                    } else {
+                        shape.strokeBorder(Palette.border)
+                    }
+                }
+                .frame(width: 16, height: 16)
+        }
+    }
+}
+
+extension ToggleStyle where Self == TickBoxStyle {
+    static var tickBox: TickBoxStyle { TickBoxStyle() }
+}
+
+/// One of a few options, in a menu that opens at the end of a line.
+struct MenuChoice<Value: Hashable>: View {
+    var label: LocalizedStringKey
+    @Binding var selection: Value
+    var options: [(value: Value, title: String)]
+
+    init(
+        _ label: LocalizedStringKey, selection: Binding<Value>,
+        options: [(value: Value, title: String)]
+    ) {
+        self.label = label
+        _selection = selection
+        self.options = options
+    }
+
+    var body: some View {
+        let chosen = options.first { $0.value == selection }?.title ?? ""
+        Menu {
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 8) {
+                Text(chosen)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .padding(.trailing, -4)
+        }
+        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.small).fixedSize()
+        .accessibilityLabel(label)
+        .accessibilityValue(chosen)
     }
 }
 
@@ -222,7 +423,8 @@ extension ToggleStyle where Self == SwitchStyle {
 struct InputField: View {
     var label: LocalizedStringKey
     @Binding var text: String
-    var placeholder: LocalizedStringKey?
+    /// Not a `LocalizedStringKey`, which would turn an address into a link.
+    var placeholder: String?
     var isSecret = false
     /// ``TextStyle/code(_:lineHeight:)`` for keys.
     var style = TextStyle.body
@@ -233,7 +435,7 @@ struct InputField: View {
 
     /// - Parameter label: only for VoiceOver.
     init(
-        _ label: LocalizedStringKey, text: Binding<String>, placeholder: LocalizedStringKey? = nil,
+        _ label: LocalizedStringKey, text: Binding<String>, placeholder: String? = nil,
         isSecret: Bool = false, style: TextStyle = .body, height: Double = 34,
         alignment: TextAlignment = .leading
     ) {
@@ -262,11 +464,11 @@ struct InputField: View {
         .multilineTextAlignment(alignment)
         .foregroundStyle(isEnabled ? Palette.text : Palette.secondaryText)
         .focused($isFocused)
-        .accessibilityHint(placeholder.map { Text($0) } ?? Text(verbatim: ""))
+        .accessibilityHint(Text(verbatim: placeholder ?? ""))
         .overlay(alignment: alignment == .center ? .center : .leading) {
             // macOS draws its own in a grey that is hard to read, whatever colour it is given.
             if text.isEmpty, let placeholder {
-                Text(placeholder).font(style.font).lineLimit(1)
+                Text(verbatim: placeholder).font(style.font).lineLimit(1)
                     .foregroundStyle(Palette.secondaryText)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }

@@ -9,36 +9,37 @@ struct VersionsView: View {
     static let mayBeUnusable =
         "This copy may be unusable, because the file may have been in use during the backup."
 
-    private static let dateWidth = 190.0
+    private static let dateWidth = 200.0
     private static let sizeWidth = 90.0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("All versions of “\(restore.name(of: model.path))”").textStyle(.title)
-                    .accessibilityAddTraits(.isHeader)
-                Text(restore.short(model.path)).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+        WindowFrame(title: AppWindow.restore.title) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("All versions of “\(restore.name(of: model.path))”").textStyle(.title)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(restore.short(model.path)).textStyle(.small)
+                        .foregroundStyle(Palette.secondaryText)
+                        .textSelection(.enabled)
+                }
                 if let problem = restore.listProblem { ProblemText(problem) }
                 if let unsearchedText { ProblemText(unsearchedText) }
             }
-            .padding(12)
-            Divider()
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            HStack {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 8, leading: 28, bottom: 14, trailing: 28))
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            HStack(spacing: 20) {
                 Button(
                     isSearching ? "Cancel" : "Back to the Backups", action: restore.closeVersions
                 )
-                .keyboardShortcut(.cancelAction)
-                Spacer()
+                .buttonStyle(.secondary).fixedSize().keyboardShortcut(.cancelAction)
                 Text("Versions from before the file was renamed or moved are not in this list.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer()
+                    .textStyle(.small).foregroundStyle(Palette.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Restore This Version…", action: restore.pickPlaceAndRestoreVersion)
-                    .buttonStyle(.primary).disabled(model.version == nil)
+                    .buttonStyle(.primary).fixedSize().disabled(model.version == nil)
             }
-            .padding(12)
+            .padding(EdgeInsets(top: 12, leading: 28, bottom: 20, trailing: 28))
         }
         .task(id: model.attempt) { await model.load() }
     }
@@ -61,29 +62,31 @@ struct VersionsView: View {
         switch model.search {
         case .running(let progress): running(progress)
         case .failed(let reason):
-            VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 18) {
                 ProblemText(reason)
-                Button("Try Again", action: model.tryAgain)
+                Button("Try Again", action: model.tryAgain).buttonStyle(.secondary)
             }
-            .padding(24)
+            .padding(.horizontal, 28)
         case .done(let found):
             if found.versions.isEmpty {
-                Text("No version of this file was found.").foregroundStyle(.secondary)
+                Text("No version of this file was found.").textStyle(.body)
+                    .foregroundStyle(Palette.secondaryText).padding(.horizontal, 28)
             } else {
                 VStack(spacing: 0) {
                     header
-                    List(
-                        found.versions, id: \.snapshot.id, selection: $model.selected,
-                        rowContent: row
-                    )
+                    List(found.versions, id: \.snapshot.id, selection: $model.selected) {
+                        row($0, isLast: $0.snapshot.id == found.versions.last?.snapshot.id)
+                    }
+                    .plainList()
                     .accessibilityLabel("Versions, newest first")
                 }
+                .padding(.horizontal, 16)
             }
         }
     }
 
     private func running(_ progress: SearchProgress?) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             if let progress, progress.total > 0 {
                 ProgressBar(
                     done: Double(progress.done) / Double(progress.total), label: "Search progress")
@@ -92,57 +95,62 @@ struct VersionsView: View {
                         ? "Comparing versions: \(progress.done.formatted()) of \(progress.total.formatted())"
                         : "\(progress.done.formatted()) of \(progress.total.formatted()) backups searched"
                 )
-                .monospacedDigit()
+                .textStyle(.body).monospacedDigit()
             } else {
-                ProgressView().progressViewStyle(.linear).accessibilityLabel("Search progress")
-                Text("Getting ready")
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small).accessibilityLabel("Search progress")
+                    Text("Getting ready").textStyle(.body)
+                }
             }
         }
-        .frame(maxWidth: 360)
-        .padding(24)
+        .padding(.horizontal, 28)
     }
 
     private var header: some View {
-        HStack {
-            Text("Backup").frame(width: Self.dateWidth, alignment: .leading)
-            Text("File last changed")
-            Spacer()
-            Text("Size").frame(width: Self.sizeWidth, alignment: .trailing)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Backup").textStyle(.small).frame(width: Self.dateWidth, alignment: .leading)
+                Text("File last changed").textStyle(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Size").textStyle(.small).frame(width: Self.sizeWidth, alignment: .trailing)
+            }
+            .padding(.bottom, 6)
+            Line()
         }
-        .font(.callout).foregroundStyle(.secondary)
-        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 4)
+        .foregroundStyle(Palette.secondaryText)
+        .padding(.horizontal, 12)
         .accessibilityHidden(true)
     }
 
-    private func row(_ version: FileVersion) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(date(version.snapshot.time))
-                    .frame(width: Self.dateWidth, alignment: .leading)
+    private func row(_ version: FileVersion, isLast: Bool) -> some View {
+        let isSelected = version.snapshot.id == model.selected
+        let detail = isSelected ? Palette.text : Palette.secondaryText
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 12) {
+                Text(date(version.snapshot.time)).textStyle(isSelected ? .strong : .body)
+                    .lineLimit(1).frame(width: Self.dateWidth, alignment: .leading)
                     .accessibilityLabel("Backup of \(date(version.snapshot.time))")
-                Text(date(version.file.modified)).foregroundStyle(.secondary)
+                Text(date(version.file.modified)).textStyle(.small).foregroundStyle(detail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("File last changed \(date(version.file.modified))")
-                Spacer()
                 Text((version.file.size ?? 0).formatted(.byteCount(style: .file)))
-                    .foregroundStyle(.secondary)
+                    .textStyle(.small).foregroundStyle(detail)
                     .frame(width: Self.sizeWidth, alignment: .trailing)
             }
-            .monospacedDigit()
             if !version.snapshot.isComplete {
-                Label {
+                HStack(alignment: .top, spacing: 6) {
+                    WarningSign(size: 12).foregroundStyle(Palette.warning).frame(height: 20)
+                        .accessibilityHidden(true)
                     Text(
                         version.mayBeUnusable
                             ? "Incomplete backup. \(Self.mayBeUnusable)" : "Incomplete backup"
                     )
-                    .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Palette.warning)
+                    .textStyle(.small)
                 }
-                .font(.callout)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .listRow(isSelected: isSelected, on: Palette.paper, hasLine: !isLast)
         .accessibilityElement(children: .combine)
     }
 

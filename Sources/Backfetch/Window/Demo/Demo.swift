@@ -66,10 +66,9 @@
         let home = DemoData.home
         var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         var allowsNotifications = true
+        var folder = URL(filePath: "/Volumes/Backup Disk", directoryHint: .isDirectory)
 
-        func pickFolder(message: String, button: String) -> URL? {
-            URL(filePath: "/Volumes/Backup Disk", directoryHint: .isDirectory)
-        }
+        func pickFolder(message: String, button: String) -> URL? { folder }
         func pickItems(message: String, button: String) -> [URL] {
             [URL(filePath: "\(home)/Projects", directoryHint: .isDirectory)]
         }

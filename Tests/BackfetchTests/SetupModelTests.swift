@@ -13,9 +13,8 @@ struct SetupModelTests {
         let model = SetupModel(backend: backend, mac: mac)
         model.pickFolder()
         while model.step != step {
-            if model.step == .folders { await model.askForFolders() }
             let before = model.step
-            await model.next()
+            if before == .folders { await model.askForFolders() } else { await model.next() }
             guard model.step != before else {
                 Issue.record("Setup is stuck at \(before)")
                 break
@@ -25,8 +24,7 @@ struct SetupModelTests {
     }
 
     private func typeKey(into model: SetupModel) {
-        let groups = backend.key.text.split(separator: "-").map(String.init)
-        for number in model.groups { model.typed[number] = groups[number - 1] }
+        for number in model.groups { model.typed[number] = backend.key.groups[number - 1] }
     }
 
     @Test func theStepsComeInThisOrder() async {
@@ -96,6 +94,26 @@ struct SetupModelTests {
         #expect(model.step == .done)
     }
 
+    @Test func theCheckShowsAllGroupsButTheThree() async {
+        let model = await model(at: .check)
+        #expect(model.groups.count == 3)
+        let shown = Set(1...RecoveryKey.groupCount).subtracting(model.groups)
+        #expect(Set(model.shownGroups.keys) == shown)
+        #expect(model.shownGroups.allSatisfy { $1 == backend.key.groups[$0 - 1] })
+        // The same three are missing after another look at the sheet.
+        for _ in 0..<2 { await model.back() }
+        #expect(model.step == .folders)
+        for _ in 0..<2 { await model.next() }
+        #expect(model.step == .check && Set(model.shownGroups.keys) == shown)
+
+        typeKey(into: model)
+        await model.next()
+        #expect(model.step == .done && model.shownGroups.isEmpty)
+        let closed = await self.model(at: .check)
+        closed.cancel()
+        #expect(closed.shownGroups.isEmpty)
+    }
+
     @Test func aStepThatFailsIsNotLeft() async {
         await backend.set(isFailing: true)
         let model = SetupModel(backend: backend, mac: mac)
@@ -121,10 +139,40 @@ struct SetupModelTests {
         #expect(model.selection.leftOut == [blocked.path])
     }
 
+    @Test func ifAllFoldersCanBeOpenedSetupGoesOnByItself() async {
+        let model = await model(at: .folders)
+        await model.askForFolders()
+        #expect(model.step == .sheet && model.sheet != nil)
+        // The step can be seen again, and left in both directions.
+        await model.back()
+        #expect(model.step == .folders && model.canContinue && model.canGoBack && !model.isBusy)
+        await model.next()
+        #expect(model.step == .sheet)
+        for _ in 0..<2 { await model.back() }
+        #expect(model.step == .files)
+        await model.next()
+        #expect(model.step == .folders && model.canContinue)
+        #expect(await backend.calls.count { $0 == .askForFolders } == 1)
+        // A folder that cannot be opened any more keeps setup there.
+        await backend.set(access: [.init(path: "\(mac.home)/Music", answer: .refused)])
+        await model.askForFolders()
+        #expect(model.step == .folders && !model.canContinue)
+    }
+
+    @Test func ifTheFoldersCannotBeCheckedSetupDoesNotGoOn() async {
+        let model = await model(at: .folders)
+        await backend.set(isFailing: true)
+        await model.askForFolders()
+        #expect(model.step == .folders && model.problem == "It did not work.")
+        await backend.set(isFailing: false)
+        await model.askForFolders()
+        #expect(model.step == .sheet && model.problem == nil)
+    }
+
     @Test func anotherChoiceOfFilesAsksForTheFoldersAgain() async {
         let model = await model(at: .folders)
         await model.askForFolders()
-        await model.back()
+        for _ in 0..<2 { await model.back() }
         model.scope = .everything
         await model.next()
         #expect(model.step == .folders && !model.canContinue)
@@ -183,7 +231,7 @@ struct SetupModelTests {
         #expect(model.step == .folders && model.problem == nil && !model.canContinue)
         await backend.set(isWaitingForAnswer: false)
         await model.askForFolders()
-        #expect(model.canContinue)
+        #expect(model.step == .sheet)
     }
 
     /// Setup is finished then and cannot be done again.
@@ -195,7 +243,7 @@ struct SetupModelTests {
         model.pickFolder()
         for _ in 0..<2 { await model.next() }
         await model.askForFolders()
-        for _ in 0..<2 { await model.next() }
+        await model.next()
         typeKey(into: model)
         model.start { await $0.next() }
         while !model.isBusy && model.step == .check { await Task.yield() }
@@ -243,7 +291,6 @@ struct SetupModelTests {
         fillInStorage(model)
         for _ in 0..<2 { await model.next() }
         await model.askForFolders()
-        await model.next()
         #expect(model.step == .space)
         return model
     }
@@ -276,7 +323,6 @@ struct SetupModelTests {
         await backend.set(filesSize: 10_000_000_000)
         await model.next()
         await model.askForFolders()
-        await model.next()
         #expect(model.step == .space && model.sizeLimit.gigabytes == "20")
         #expect(await backend.calls.last == .filesSize(Selection(scope: .everything)))
 

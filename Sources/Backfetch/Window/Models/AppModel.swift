@@ -301,11 +301,10 @@ final class AppModel {
     /// Begins afresh the next time. That also forgets the key of other backups.
     func restoreWindowClosed() { show(backend, areOthers: false) }
 
-    /// From where the restore window restores. Without a word about it if there is only one place.
-    var restoreTitle: String {
-        if restoresOthers { return "Restore" }
-        return name.map { "Restore from “\($0)”" } ?? "Restore"
-    }
+    /// From which place the restore window restores, or nil if there is only one, or for other backups.
+    var restoreName: String? { restoresOthers ? nil : name }
+
+    var restoreTitle: String { restoreName.map { "Restore from “\($0)”" } ?? "Restore" }
 
     /// Before setup there is nothing to restore from, except what was opened there.
     var canOpenRestore: Bool { !needsSetup || restore.isRunning || restore.work != .none }

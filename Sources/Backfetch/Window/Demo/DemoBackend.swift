@@ -60,6 +60,7 @@
                 self.start = nil
                 scene = .complete
             }
+            _ = try settings()
             return try DemoData.situation(scene, now: now)
         }
 
@@ -144,7 +145,9 @@
 
         func settings() throws -> Configuration? {
             if scene == .notSetUp { return nil }
-            if scene == .damagedSettings { throw DamagedSettings() }
+            if scene == .damagedSettings {
+                throw DamagedSettings(place: first == nil ? .first : .second)
+            }
             if configuration == nil { configuration = try DemoData.configuration() }
             return configuration
         }

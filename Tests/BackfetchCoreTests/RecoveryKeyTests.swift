@@ -16,7 +16,7 @@ private struct PredictableGenerator: RandomNumberGenerator {
 }
 
 struct RecoveryKeyTests {
-    private let example = "abcd-efgh-jkmn-pqrs-tuvw-xyz2-3456-789a"
+    private let example = "abcde-fghjk-mnpqr-stuvw-xyz23-45678-9abcd-efghj"
 
     @Test func hasTheAgreedForm() {
         #expect(RecoveryKey.alphabet.count == 31)
@@ -25,7 +25,7 @@ struct RecoveryKeyTests {
         for _ in 0..<100 {
             let groups = RecoveryKey.random().text.split(
                 separator: "-", omittingEmptySubsequences: false)
-            #expect(groups.map(\.count) == Array(repeating: 4, count: 8))
+            #expect(groups.map(\.count) == Array(repeating: 5, count: 8))
             #expect(groups.joined().allSatisfy(RecoveryKey.alphabet.contains))
         }
     }
@@ -43,18 +43,18 @@ struct RecoveryKeyTests {
                 counts[character, default: 0] += 1
             }
         }
-        let expected = 320_000.0 / 31
+        let expected = 400_000.0 / 31
         #expect(counts.count == 31)
         #expect(counts.values.allSatisfy { abs(Double($0) - expected) < expected * 0.05 })
     }
 
     @Test(arguments: [
-        "abcd-efgh-jkmn-pqrs-tuvw-xyz2-3456-789a",
-        "ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-789A",
-        "abcdefghjkmnpqrstuvwxyz23456789a",
-        "  abcd efgh jkmn pqrs\ntuvw\txyz2 3456 789a \r\n",
-        "ab-cdefgh--jkmn-pqrstuvw-xyz2-3456789-a-",
-        "abcd\u{2013}efgh\u{2014}jkmn\u{2011}pqrs\u{2212}tuvw\u{00A0}xyz2\u{200B}3456\u{00AD}789a",
+        "abcde-fghjk-mnpqr-stuvw-xyz23-45678-9abcd-efghj",
+        "ABCDE-FGHJK-MNPQR-STUVW-XYZ23-45678-9ABCD-EFGHJ",
+        "abcdefghjkmnpqrstuvwxyz23456789abcdefghj",
+        "  abcde fghjk mnpqr stuvw\nxyz23\t45678 9abcd efghj \r\n",
+        "ab-cdefgh--jkmnp-qrstuvw-xyz2-3456789-abcdefgh-j-",
+        "abcde\u{2013}fghjk\u{2014}mnpqr\u{2011}stuvw\u{2212}xyz23\u{00A0}45678\u{200B}9abcd\u{00AD}efghj",
     ])
     func readsTypedKeys(input: String) throws {
         #expect(try RecoveryKey(typed: input).text == example)
@@ -75,10 +75,10 @@ struct RecoveryKeyTests {
 
     @Test func reportsAWrongLength() {
         #expect(throws: RecoveryKey.TypingError.wrongLength(0)) { try RecoveryKey(typed: " - ") }
-        #expect(throws: RecoveryKey.TypingError.wrongLength(31)) {
+        #expect(throws: RecoveryKey.TypingError.wrongLength(39)) {
             try RecoveryKey(typed: String(example.dropLast()))
         }
-        #expect(throws: RecoveryKey.TypingError.wrongLength(33)) {
+        #expect(throws: RecoveryKey.TypingError.wrongLength(41)) {
             try RecoveryKey(typed: example + "a")
         }
     }
@@ -101,14 +101,15 @@ struct RecoveryKeyTests {
 
     @Test func confirmsGroupsOfThisKeyOnly() throws {
         let key = try RecoveryKey(typed: example)
-        try key.confirm([1: "abcd", 3: " JK-mn ", 8: "789a"])
+        try key.confirm([1: "abcde", 3: " MN-pqr ", 8: "efghj"])
         for (typed, wrong) in [
-            ([1: "abcd", 3: "jkmm", 8: "789"], [3, 8]),
-            ([1: "efgh", 2: "abcd", 3: "jkmn"], [1, 2]),
-            ([1: "abcd", 2: "", 3: "jkmn"], [2]), ([0: "abcd", 1: "abcd", 9: "789a"], [0, 9]),
+            ([1: "abcde", 3: "mnpqq", 8: "efgh"], [3, 8]),
+            ([1: "fghjk", 2: "abcde", 3: "mnpqr"], [1, 2]),
+            ([1: "abcde", 2: "", 3: "mnpqr"], [2]),
+            ([0: "abcde", 1: "abcde", 9: "efghj"], [0, 9]),
             // Too few or too many.
-            ([:], []), ([1: "abcd", 2: "efgh"], []),
-            ([1: "abcd", 2: "efgh", 3: "jkmn", 4: "pqrs"], []),
+            ([:], []), ([1: "abcde", 2: "fghjk"], []),
+            ([1: "abcde", 2: "fghjk", 3: "mnpqr", 4: "stuvw"], []),
         ] as [([Int: String], [Int])] {
             #expect(throws: RecoveryKey.WrongGroups(numbers: wrong)) { try key.confirm(typed) }
         }

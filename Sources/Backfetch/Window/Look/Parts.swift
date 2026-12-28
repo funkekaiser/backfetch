@@ -19,21 +19,37 @@ struct LinedGroup<Content: View>: View {
 struct GroupLine<Control: View>: View {
     var title: String
     var detail: String?
+    /// What is chosen now, in front of the control. It can take several lines.
+    var value: String?
+    /// Lower, where a window has much to show.
+    var isDense: Bool
     @ViewBuilder var control: Control
 
-    init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
+    init(
+        _ title: String, detail: String? = nil, value: String? = nil, isDense: Bool = false,
+        @ViewBuilder control: () -> Control = { EmptyView() }
+    ) {
         self.title = title
         self.detail = detail
+        self.value = value
+        self.isDense = isDense
         self.control = control()
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            LineText(title, detail: detail).frame(maxWidth: .infinity, alignment: .leading)
+            if let value {
+                Text(title).textStyle(.body).layoutPriority(1)
+                Text(value).textStyle(.small).foregroundStyle(Palette.secondaryText)
+                    .multilineTextAlignment(.trailing).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                LineText(title, detail: detail).frame(maxWidth: .infinity, alignment: .leading)
+            }
             control.layoutPriority(1)
         }
-        .padding(.horizontal, 16).padding(.vertical, detail == nil ? 8 : 10)
-        .frame(minHeight: 44)
+        .padding(.horizontal, 16).padding(.vertical, isDense ? 6 : detail == nil ? 8 : 10)
+        .frame(minHeight: isDense ? 36 : 44)
         // Or a parent could make several lines as low as one.
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -62,13 +78,21 @@ struct LineText: View {
 /// Remarks, one below the other, with lines between them.
 struct Notes: View {
     var texts: [LocalizedStringKey]
+    var color: Palette.Pair
 
-    init(_ texts: LocalizedStringKey...) { self.texts = texts }
+    init(_ texts: LocalizedStringKey..., color: Palette.Pair = Palette.secondaryText) {
+        self.init(texts, color: color)
+    }
+
+    init(_ texts: [LocalizedStringKey], color: Palette.Pair = Palette.secondaryText) {
+        self.texts = texts
+        self.color = color
+    }
 
     var body: some View {
         Lined(inset: 0) {
             ForEach(texts.indices, id: \.self) { index in
-                Text(texts[index]).textStyle(.body).foregroundStyle(Palette.secondaryText)
+                Text(texts[index]).textStyle(.body).foregroundStyle(color)
                     .padding(.vertical, 9)
             }
         }
@@ -76,8 +100,8 @@ struct Notes: View {
 }
 
 /// Views below each other, with a line between each two.
-private struct Lined<Content: View>: View {
-    var inset: Double
+struct Lined<Content: View>: View {
+    var inset = 0.0
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -91,6 +115,33 @@ private struct Lined<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// In front of the name of a folder or file.
+struct FileSymbol: View {
+    var isFolder = true
+    var size = 20.0
+
+    var body: some View {
+        Canvas { context, _ in
+            context.scaleBy(x: size / 16, y: size / 16)
+            if isFolder {
+                context.fill(Self.folder, Palette.accent)
+            } else {
+                context.fill(Self.file, Palette.border)
+                context.stroke(Self.lines, Palette.paper, width: 1.2)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    // In a square of 16 x 16.
+    private static let folder =
+        "M1.5 4.2Q1.5 2.5 3.2 2.5L5.7 2.5Q6.4 2.5 6.9 3L7.9 4L12.8 4Q14.5 4 14.5 5.7L14.5 11.8Q14.5 13.5 12.8 13.5L3.2 13.5Q1.5 13.5 1.5 11.8Z"
+    private static let file =
+        "M4.7 1.5L9 1.5L13 5.5L13 12.8Q13 14.5 11.3 14.5L4.7 14.5Q3 14.5 3 12.8L3 3.2Q3 1.5 4.7 1.5Z"
+    private static let lines = "M5.5 8.5L10.5 8.5M5.5 11L9 11"
 }
 
 /// The sign that something is wrong.
@@ -144,24 +195,5 @@ struct ProgressBar: View {
         .accessibilityLabel(label)
         .accessibilityValue(done.formatted(.percent.precision(.fractionLength(0))))
         .accessibilityAddTraits(.updatesFrequently)
-    }
-}
-
-/// A sentence with a symbol in front of it.
-struct Point: View {
-    var symbol: String
-    var text: LocalizedStringKey
-
-    init(_ symbol: String, _ text: LocalizedStringKey) {
-        self.symbol = symbol
-        self.text = text
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(Palette.accent).frame(width: 20)
-                .accessibilityHidden(true)
-            Text(text).textStyle(.body)
-        }
     }
 }

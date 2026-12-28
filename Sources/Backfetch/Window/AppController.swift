@@ -136,6 +136,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         let window = NSWindow(title: title, content: view(for: kind, place, title: title))
         window.isReleasedWhenClosed = false
         window.delegate = self
+        // The settings are higher than a small screen, and scroll.
+        if let room = NSScreen.main?.visibleFrame.height, window.frame.height > room {
+            window.setContentSize(NSSize(width: window.frame.width, height: room))
+        }
         window.center()
         windows[id] = window
         window.makeKeyAndOrderFront(nil)
@@ -180,7 +184,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 onFinish: { await model.setupFinished(jobProblem: $0) })
             setups[place] = setup
             return AnyView(
-                SetupView(model: setup) { [weak self] in
+                SetupView(model: setup, title: title) { [weak self] in
                     self?.window(.setup, place)?.performClose(nil)
                 })
         case .details:
@@ -189,7 +193,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     model: model, settings: SettingsModel(backend: backend, mac: mac), title: title
                 ))
         case .restore:
-            return AnyView(RestoreView(model: model.restore, title: title))
+            return AnyView(RestoreView(model: model.restore, name: model.restoreName))
         case .settings:
             let settings = SettingsModel(backend: backend, mac: mac)
             self.settings = settings

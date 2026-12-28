@@ -4,7 +4,8 @@ import SwiftUI
 /// The restore window: backups on the left, what is in one on the right.
 struct RestoreView: View {
     @Bindable var model: RestoreModel
-    var title = AppWindow.restore.title
+    /// The name of the place, if there are two.
+    var name: String?
 
     var body: some View {
         Group {
@@ -21,41 +22,48 @@ struct RestoreView: View {
             case .failed(let reason): failed(reason)
             }
         }
-        .frame(minWidth: 760, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
-        .inWindowFrame(title: title)
+        .frame(
+            minWidth: 760, idealWidth: 820, maxWidth: .infinity, minHeight: 480, idealHeight: 580,
+            maxHeight: .infinity
+        )
         .task { if model.snapshots == nil { await model.load() } }
     }
 
     // MARK: Looking around
 
-    @ViewBuilder private var browser: some View {
-        if let snapshots = model.snapshots, !snapshots.isEmpty {
-            VStack(spacing: 0) {
-                if let problem = model.listProblem {
-                    ProblemText(problem).padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Divider()
-                }
-                HStack(spacing: 0) {
-                    backups(snapshots).frame(width: 250)
-                    Divider()
-                    files
-                }
+    private var browser: some View {
+        SideListWindow(title: AppWindow.restore.title) {
+            if let name {
+                Text("From “\(name)”").textStyle(.small).lineLimit(2)
+                    .foregroundStyle(Palette.secondaryText)
+                    .padding(.horizontal, 20).padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-        } else {
-            VStack(spacing: 14) {
-                if let problem = model.problem {
-                    ProblemText(problem)
-                    Button("Try Again") { Task { await model.load() } }
-                } else if model.snapshots == nil {
-                    ProgressView()
-                    Text("Reading the list of backups")
-                } else {
-                    Text("There are no backups yet.")
+            if let snapshots = model.snapshots, !snapshots.isEmpty { backups(snapshots) }
+        } content: {
+            if let snapshots = model.snapshots, !snapshots.isEmpty {
+                files
+            } else {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let problem = model.problem {
+                        ProblemText(problem)
+                        Button("Try Again") { Task { await model.load() } }
+                            .buttonStyle(.secondary)
+                    } else if model.snapshots == nil {
+                        waiting("Reading the list of backups")
+                    } else {
+                        Text("There are no backups yet.").textStyle(.body)
+                    }
                 }
+                .padding(.horizontal, 28).padding(.top, 52)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func waiting(_ text: LocalizedStringKey) -> some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text(text).textStyle(.body)
         }
     }
 
@@ -69,52 +77,55 @@ struct RestoreView: View {
                     Task { await model.open(new) }
                 })
         ) { snapshot in
-            VStack(alignment: .leading, spacing: 2) {
+            let isSelected = snapshot.id == model.snapshot?.id
+            VStack(alignment: .leading, spacing: 0) {
                 Text(snapshot.time.formatted(date: .abbreviated, time: .shortened))
+                    .textStyle(isSelected ? .strong : .body)
                 if snapshot.isComplete {
-                    Text("Complete").font(.callout).foregroundStyle(.secondary)
+                    Text("Complete").textStyle(.small)
+                        .foregroundStyle(isSelected ? Palette.text : Palette.secondaryText)
                 } else {
-                    Label {
-                        Text("Incomplete")
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Palette.warning)
+                    HStack(spacing: 6) {
+                        WarningSign(size: 12).foregroundStyle(Palette.warning)
+                            .accessibilityHidden(true)
+                        Text("Incomplete").textStyle(.small)
                     }
-                    .font(.callout)
                 }
             }
-            .padding(.vertical, 3)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .listRow(isSelected: isSelected, on: Palette.card)
+            .padding(.bottom, 2)
             .accessibilityElement(children: .combine)
         }
+        .plainList()
+        .padding(.horizontal, 8).padding(.top, 12)
         .accessibilityLabel("Backups")
     }
 
     private var files: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let snapshot = model.snapshot, !snapshot.isComplete {
-                ProblemText(
-                    "This backup is incomplete. Something you look for may be missing here but be in another one."
-                )
-                .padding(12)
-                Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                heading
+                if let problem = model.listProblem { ProblemText(problem) }
+                if let snapshot = model.snapshot, !snapshot.isComplete {
+                    ProblemText(
+                        "This backup is incomplete. Something you look for may be missing here but be in another one."
+                    )
+                }
             }
-            trail.padding(12)
-            Divider()
-            list.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            if model.items != nil, let problem = model.problem {
-                ProblemText(problem).padding([.horizontal, .top], 12)
+            .padding(EdgeInsets(top: 18, leading: 28, bottom: 10, trailing: 28))
+            list.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 12) {
+                if model.items != nil, let problem = model.problem { ProblemText(problem) }
+                HStack(spacing: 20) {
+                    Text("Files come back into a new folder. Nothing is overwritten.")
+                        .textStyle(.small).foregroundStyle(Palette.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(restoreTitle, action: model.pickPlaceAndRestore)
+                        .buttonStyle(.primary).fixedSize().disabled(!model.canRestore)
+                }
             }
-            HStack {
-                Text("Files come back into a new folder. Nothing is overwritten.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button("Show All Versions", action: model.showVersions)
-                    .disabled(!model.canShowVersions)
-                Button(restoreTitle, action: model.pickPlaceAndRestore)
-                    .buttonStyle(.primary).disabled(!model.canRestore)
-            }
-            .padding(12)
+            .padding(EdgeInsets(top: 12, leading: 28, bottom: 20, trailing: 28))
         }
     }
 
@@ -126,89 +137,119 @@ struct RestoreView: View {
         }
     }
 
+    /// The folder on the screen, with the way to it above.
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if model.trail.count > 1 { trail }
+            HStack(spacing: 12) {
+                Text(model.name(of: model.folder)).textStyle(.title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                if model.canShowVersions {
+                    Button("Show All Versions", action: model.showVersions)
+                        .buttonStyle(.small).fixedSize()
+                }
+            }
+        }
+        .background {
+            Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture())
+        }
+    }
+
     private var trail: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(model.trail, id: \.self) { folder in
-                    if folder == model.folder {
-                        Text(model.name(of: folder)).textStyle(.smallTitle)
-                            .accessibilityAddTraits(.isHeader)
-                    } else {
-                        Button(model.name(of: folder)) { Task { await model.open(folder: folder) } }
-                            .buttonStyle(.link).foregroundStyle(Palette.accent)
-                        Image(systemName: "chevron.right").font(.caption)
-                            .foregroundStyle(.secondary).accessibilityHidden(true)
-                    }
+                ForEach(model.trail.dropLast(), id: \.self) { folder in
+                    Button(model.name(of: folder)) { Task { await model.open(folder: folder) } }
+                        .buttonStyle(.textLink)
+                    chevron
                 }
             }
         }
         .defaultScrollAnchor(.trailing, for: .initialOffset)
     }
 
+    private var chevron: some View {
+        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Palette.border).frame(width: 12).accessibilityHidden(true)
+    }
+
     @ViewBuilder private var list: some View {
         if let items = model.items {
             if items.isEmpty {
-                Text("This folder is empty.").foregroundStyle(.secondary)
+                Text("This folder is empty.").textStyle(.body)
+                    .foregroundStyle(Palette.secondaryText).padding(.horizontal, 28)
             } else {
-                List(items, id: \.path, selection: $model.selected) { item in row(item) }
-                    .contextMenu(forSelectionType: String.self) { _ in
-                    } primaryAction: { paths in
-                        guard let path = paths.first, paths.count == 1,
-                            items.contains(where: { $0.path == path && $0.kind == .folder })
-                        else { return }
-                        Task { await model.open(folder: path) }
-                    }
-                    .accessibilityLabel("Files in this backup")
+                List(items, id: \.path, selection: $model.selected) { item in
+                    row(item, isLast: item.path == items.last?.path)
+                }
+                .plainList()
+                .contextMenu(forSelectionType: String.self) { _ in
+                } primaryAction: { paths in
+                    guard let path = paths.first, paths.count == 1,
+                        items.contains(where: { $0.path == path && $0.kind == .folder })
+                    else { return }
+                    Task { await model.open(folder: path) }
+                }
+                .padding(.horizontal, 16)
+                .accessibilityLabel("Files in this backup")
             }
         } else if let problem = model.problem {
-            VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 18) {
                 ProblemText(problem)
                 Button("Try Again") { Task { await model.open(folder: model.folder) } }
+                    .buttonStyle(.secondary)
             }
-            .padding(24)
+            .padding(.horizontal, 28)
         } else {
-            ProgressView().accessibilityLabel("Reading the folder")
+            waiting("Reading the folder").padding(.horizontal, 28)
         }
     }
 
-    private func row(_ item: BackedUpItem) -> some View {
-        HStack {
-            Image(systemName: item.kind == .folder ? "folder.fill" : "doc")
-                .foregroundStyle(Palette.accent).frame(width: 20).accessibilityHidden(true)
-            Text(model.name(of: item.path)).lineLimit(1).truncationMode(.middle)
-            Spacer()
+    private func row(_ item: BackedUpItem, isLast: Bool) -> some View {
+        let isSelected = model.selected.contains(item.path)
+        let detail = isSelected ? Palette.text : Palette.secondaryText
+        return HStack(spacing: 12) {
+            FileSymbol(isFolder: item.kind == .folder)
+            Text(model.name(of: item.path)).textStyle(.body)
+                .lineLimit(1).truncationMode(.middle).help(model.name(of: item.path))
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let size = item.size {
-                Text(size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary)
+                Text(size.formatted(.byteCount(style: .file))).textStyle(.small)
+                    .foregroundStyle(detail).fixedSize()
             }
-            Text(item.modified.formatted(date: .abbreviated, time: .omitted))
-                .foregroundStyle(.secondary).frame(width: 100, alignment: .trailing)
+            Text(item.modified.formatted(date: .abbreviated, time: .omitted)).textStyle(.small)
+                .foregroundStyle(detail).lineLimit(1).fixedSize()
+                .frame(minWidth: 96, alignment: .trailing)
             if item.kind == .folder {
                 Button {
                     Task { await model.open(folder: item.path) }
                 } label: {
-                    Image(systemName: "chevron.right")
+                    chevron.frame(maxHeight: .infinity).contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .accessibilityLabel("Open \(model.name(of: item.path))")
             } else {
-                Image(systemName: "chevron.right").hidden()
+                Color.clear.frame(width: 12, height: 1)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 12)
+        .frame(height: 43)
+        .listRow(isSelected: isSelected, on: Palette.paper, hasLine: !isLast)
     }
 
     // MARK: Restoring
 
-    private func page(@ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 16, content: content)
-            .frame(maxWidth: 480, alignment: .leading)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func page(
+        _ heading: LocalizedStringKey, dogHasFile: Bool, @ViewBuilder content: () -> some View
+    ) -> some View {
+        PanelWindow(
+            title: AppWindow.restore.title, heading: heading, dogHasFile: dogHasFile, top: 80,
+            content: content, footer: { EmptyView() })
     }
 
     private func running(_ progress: RestoreProgress?) -> some View {
-        page {
-            Text("Restoring your files").textStyle(.title).accessibilityAddTraits(.isHeader)
+        page("Restoring your files", dogHasFile: true) {
             if let progress, progress.totalBytes > 0 {
                 ProgressBar(
                     done: Double(progress.bytesDone) / Double(progress.totalBytes),
@@ -220,24 +261,22 @@ struct RestoreView: View {
                     \(progress.totalBytes.formatted(.byteCount(style: .file)))
                     """
                 )
-                .monospacedDigit()
+                .textStyle(.body).monospacedDigit()
             } else {
-                ProgressView().progressViewStyle(.linear).accessibilityLabel("Restore progress")
-                Text("Getting ready")
+                waiting("Getting ready")
             }
-            Button("Stop", action: model.stop)
+            Button("Stop", action: model.stop).buttonStyle(.secondary)
         }
     }
 
-    private func done(_ result: RestoreResult, _ folder: URL) -> some View {
-        page {
-            switch result {
-            case .complete:
-                Text("Your files are back").textStyle(.title).accessibilityAddTraits(.isHeader)
+    @ViewBuilder private func done(_ result: RestoreResult, _ folder: URL) -> some View {
+        switch result {
+        case .complete:
+            page("Your files are back", dogHasFile: true) {
                 Text(
                     "Everything you chose is in the folder “\(folder.lastPathComponent)”, inside the same folders as before."
                 )
-                .fixedSize(horizontal: false, vertical: true)
+                .textStyle(.body)
                 if model.isFromIncompleteBackup {
                     ProblemText(
                         "But this backup is incomplete. If something is missing, look in another one."
@@ -246,43 +285,54 @@ struct RestoreView: View {
                 if model.versions?.version?.mayBeUnusable == true {
                     ProblemText(VersionsView.mayBeUnusable)
                 }
-            case .incomplete(let missed, let reason):
-                Text("Some files are missing").textStyle(.title).accessibilityAddTraits(.isHeader)
+                resultButtons(folder)
+            }
+        case .incomplete(let missed, let reason):
+            page("Some files are missing", dogHasFile: false) {
                 ProblemText("Not everything could be restored. Try the same with another backup.")
                 if let reason {
-                    Text(model.short(reason)).fixedSize(horizontal: false, vertical: true)
+                    Text(model.short(reason)).textStyle(.body).textSelection(.enabled)
                 }
-                if !missed.isEmpty {
-                    List(missed, id: \.path) { item in
-                        VStack(alignment: .leading) {
-                            Text(model.short(item.path)).lineLimit(2).truncationMode(.middle)
-                            Text(model.short(item.reason)).foregroundStyle(.secondary)
-                        }
-                        .textSelection(.enabled)
-                    }
-                    .listStyle(.bordered)
-                }
+                if !missed.isEmpty { list(of: missed) }
+                resultButtons(folder)
             }
-            resultButtons(folder)
         }
     }
 
+    private func list(of missed: [MissedItem]) -> some View {
+        ScrollView {
+            // Only draws what is visible, because thousands of files can be missing.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(missed, id: \.path) { item in
+                    if item.path != missed.first?.path { Line().padding(.horizontal, 16) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(model.short(item.path)).textStyle(.strong)
+                        Text(model.short(item.reason)).textStyle(.small)
+                            .foregroundStyle(Palette.secondaryText)
+                    }
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                }
+            }
+        }
+        .frame(height: 220)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private func stopped(_ folder: URL) -> some View {
-        page {
-            Text("The restore was stopped").textStyle(.title).accessibilityAddTraits(.isHeader)
+        page("The restore was stopped", dogHasFile: false) {
             Text(
                 "What was restored until then is in the folder “\(folder.lastPathComponent)”. The last files in it may be cut off."
             )
-            .fixedSize(horizontal: false, vertical: true)
+            .textStyle(.body)
             resultButtons(folder)
         }
     }
 
     private func failed(_ reason: String) -> some View {
-        page {
-            Text("The restore did not work").textStyle(.title).accessibilityAddTraits(.isHeader)
+        page("The restore did not work", dogHasFile: false) {
             ProblemText(reason)
-            Button(backTitle, action: model.closeResult).controlSize(.large)
+            Button(backTitle, action: model.closeResult).buttonStyle(.secondary)
         }
     }
 
@@ -292,11 +342,9 @@ struct RestoreView: View {
     }
 
     private func resultButtons(_ folder: URL) -> some View {
-        HStack {
-            Button("Show in Finder") { model.showInFinder(folder) }
-                .buttonStyle(.primary)
-            Button(backTitle, action: model.closeResult)
+        HStack(spacing: 10) {
+            Button("Show in Finder") { model.showInFinder(folder) }.buttonStyle(.primary)
+            Button(backTitle, action: model.closeResult).buttonStyle(.secondary)
         }
-        .controlSize(.large)
     }
 }

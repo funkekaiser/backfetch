@@ -26,12 +26,12 @@ final class SetupModel {
     }
 
     private(set) var step = Step.destination
-    /// Which place is set up.
-    let slot: Place
+    /// Whether this is for the second place.
+    let isSecond: Bool
     /// Whether this one was set up before, and now moves.
     let isChange: Bool
     /// What is backed up is only asked in the very first setup.
-    private var asksForFiles: Bool { slot == .first && !isChange }
+    private var asksForFiles: Bool { !isSecond && !isChange }
     /// Those of this setup.
     var steps: [Step] {
         Step.allCases.filter { step in
@@ -71,6 +71,8 @@ final class SetupModel {
     private(set) var sheet: RecoverySheet?
     /// The numbers of the groups to type in.
     private(set) var groups: [Int] = []
+    /// The other groups of the key, by their number. They show where the missing ones belong.
+    private(set) var shownGroups: [Int: String] = [:]
     /// What was typed, by the number of the group.
     var typed: [Int: String] = [:]
     /// Whether the first step opens backups that exist, to restore from them, instead of beginning new ones.
@@ -97,7 +99,7 @@ final class SetupModel {
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
         onFinish: @escaping (String?) async -> Void = { _ in }
     ) {
-        slot = place
+        isSecond = place == .second
         self.isChange = isChange
         self.first = first ?? backend
         self.onOpen = onOpen
@@ -171,6 +173,7 @@ final class SetupModel {
                     jobProblem = self.mac.words(for: error)
                 }
                 self.typed = [:]
+                self.shownGroups = [:]
                 self.step = .done
             }
             guard step == .done else { return }
@@ -220,6 +223,7 @@ final class SetupModel {
     func cancel() {
         stop()
         sheet = nil
+        shownGroups = [:]
         typed = [:]
         // Changing it would also clear a message from the last step.
         if !typedKey.isEmpty { typedKey = "" }
@@ -253,7 +257,7 @@ final class SetupModel {
             let url = mac.pickFolder(
                 message: opensExisting
                     ? "Choose the backup folder on your backup disk. It contains a file named “config”."
-                    : slot == .second
+                    : isSecond
                         ? "Choose another disk than for your first place, or a folder on it."
                         : "Choose your backup disk, or a folder on it.",
                 button: "Choose")
@@ -316,9 +320,11 @@ final class SetupModel {
         }
     }
 
-    /// Lets macOS ask about every folder, or looks again.
+    /// Lets macOS ask about every folder, or looks again. If all can be opened, setup goes on by itself.
     func askForFolders() async {
         await perform { self.access = try await self.backend.askForFolders(self.scope) }
+        // Only after a check. Whoever goes back to this step stays there until they go on.
+        if problem == nil, !Task.isCancelled, canContinue { await enterNextStep() }
     }
 
     /// The folders that still stand in the way of a complete backup.
@@ -358,6 +364,11 @@ final class SetupModel {
             let sheet = try await self.backend.recoverySheet(forSetup: true)
             try Task.checkCancellation()
             self.sheet = sheet
+            self.shownGroups = [:]
+            for (index, group) in sheet.key.groups.enumerated()
+            where !self.groups.contains(index + 1) {
+                self.shownGroups[index + 1] = group
+            }
             self.step = .sheet
         }
     }

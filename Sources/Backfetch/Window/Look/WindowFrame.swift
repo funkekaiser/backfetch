@@ -76,8 +76,10 @@ struct PanelWindow<Content: View, Footer: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) { content }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(EdgeInsets(top: top, leading: 32, bottom: 20, trailing: 32))
+                        .padding(EdgeInsets(top: top, leading: 32, bottom: 0, trailing: 32))
                 }
+                // Not a padding, so that something that is scrolled to does not touch the buttons.
+                .contentMargins(.bottom, 20, for: .scrollContent)
                 .scrollBounceBehavior(.basedOnSize)
                 if Footer.self != EmptyView.self {
                     HStack(spacing: 10) { footer }
@@ -124,6 +126,39 @@ struct PanelWindow<Content: View, Footer: View>: View {
         }
         .accessibilityHidden(true)
     }
+}
+
+/// A window with a list in an area of its own at the side.
+struct SideListWindow<Side: View, Content: View>: View {
+    var title: String
+    @ViewBuilder var side: Side
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Text(title).textStyle(.strong).lineLimit(1)
+                    .padding(.leading, TitleRow.afterButtons - Self.margin)
+                    // At the height of the three buttons.
+                    .frame(height: TitleRow.height - 2 * Self.margin)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .gesture(WindowDragGesture())
+                    .accessibilityHidden(true)
+                side
+            }
+            .frame(width: 256)
+            // Also if there is no list.
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Palette.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .padding([.vertical, .leading], Self.margin)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onPaper()
+    }
+
+    private static var margin: Double { 8 }
 }
 
 /// Breaks a heading into lines of about the same length.

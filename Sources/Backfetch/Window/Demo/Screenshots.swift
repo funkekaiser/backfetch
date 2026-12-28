@@ -10,6 +10,7 @@
             try await menus(into: folder)
             try await setup(into: folder)
             try await settings(into: folder)
+            try await secondPlace(into: folder)
             try await restore(into: folder)
             try await versions(into: folder)
             try await save(DogSheet(), "dog", into: folder)
@@ -136,6 +137,15 @@
             try await save(existing, "existing-problem")
             existing.kind = .server
             try await save(existing, "existing-server")
+            existing.server = server.server
+            await existing.connect()
+            existing.isServerConfirmed = true
+            existing.typedKey = "abcd-efgh"
+            // The problem is below the end of the window, which has to scroll to it.
+            try await window(
+                SetupView(model: existing, close: {}), .setup, "setup-existing-server-problem",
+                into: folder
+            ) { await existing.next() }
             existing.kind = .s3
             try await save(existing, "existing-s3")
 
@@ -155,20 +165,36 @@
             await model.askForFolders()
             try await save(model, "3-folders-refused")
             for blocked in model.blocked { model.leaveOut(blocked) }
-            try await save(model, "3-folders-done")
+            try await save(model, "3-folders-left-out")
             await model.next()
             try await save(model, "4-sheet")
             await model.next()
-            let groups = await backend.recoverySheet(forSetup: true).key.text.split(separator: "-")
-                .map(
-                    String.init)
+            try await save(model, "5-check-empty")
+            let groups = await backend.recoverySheet(forSetup: true).key.groups
             for number in model.groups { model.typed[number] = groups[number - 1] }
-            model.typed[model.groups[0]] = "abcd"
+            model.typed[model.groups[0]] = String(
+                repeating: "a", count: RecoveryKey.groupLength)
             await model.next()
             try await save(model, "5-check")
             model.typed[model.groups[0]] = groups[model.groups[0] - 1]
             await model.next()
             try await save(model, "6-done")
+
+            let refused = SetupModel(backend: backend, mac: mac)
+            refused.pickFolder()
+            await refused.next()
+            refused.scope = .everything
+            await refused.next()
+            await refused.askForFolders()
+            try await save(refused, "3-everything-refused")
+
+            let longPath = DemoMac()
+            longPath.folder = URL(
+                filePath:
+                    "/Volumes/Backup Disk/\(String(repeating: "A long folder name/", count: 6))")
+            let long = SetupModel(backend: backend, mac: longPath)
+            long.pickFolder()
+            try await save(long, "1-disk-long")
 
             let change = SetupModel(backend: backend, mac: mac, isChange: true)
             change.pickFolder()
@@ -191,6 +217,60 @@
             try await save(measuring, "4-space-cancelled")
         }
 
+        /// The setup and the settings of a second place.
+        private static func secondPlace(into folder: URL) async throws {
+            let mac = DemoMac()
+            let first = DemoBackend(scene: .complete, delay: .zero)
+            func save(_ model: SetupModel, _ name: String) async throws {
+                try await window(
+                    SetupView(model: model, title: "Second Backup Place", close: {}), .setup,
+                    "second-\(name)", into: folder)
+            }
+            let new = DemoBackend(scene: .notSetUp, delay: .zero, first: first)
+            let setup = SetupModel(place: .second, backend: new, first: first, mac: mac)
+            setup.pickFolder()
+            try await save(setup, "setup-1-disk")
+            setup.kind = .s3
+            try await save(setup, "setup-1-s3")
+            setup.kind = .disk
+            await setup.next()
+            try await save(setup, "setup-2-sheet")
+            await setup.next()
+            let groups = await new.recoverySheet(forSetup: true).key.groups
+            for number in setup.groups { setup.typed[number] = groups[number - 1] }
+            await setup.next()
+            try await save(setup, "setup-3-done")
+
+            for (scene, limit) in [
+                (DemoScene.complete, Int64(200_000_000_000)), (.damagedSettings, 0),
+            ] {
+                let backend = DemoBackend(
+                    scene: scene, configuration: try DemoData.onServer(sizeLimit: limit),
+                    delay: .zero, first: first)
+                let places = Places(
+                    first: AppModel(backend: first, mac: mac),
+                    second: AppModel(place: .second, backend: backend, mac: mac))
+                await places.refresh()
+                let settings = SettingsModel(backend: first, mac: mac)
+                let second = SettingsModel(backend: backend, mac: mac)
+                await settings.load()
+                await second.load()
+                try await window(
+                    SettingsView(
+                        model: settings, app: places.first, second: second,
+                        changePlace: { _ in }, height: 1240), .settings,
+                    "second-settings-\(scene.rawValue)", into: folder)
+                if scene != .complete { continue }
+                try await Self.save(
+                    RemovePlaceView(app: places.second, close: {}), "second-remove", into: folder)
+                let restore = RestoreModel(backups: backend, mac: mac)
+                await restore.load()
+                try await window(
+                    RestoreView(model: restore, name: places.second.restoreName), .restore,
+                    "second-restore", into: folder)
+            }
+        }
+
         private static func settings(into folder: URL) async throws {
             let backend = DemoBackend(scene: .complete, delay: .zero)
             let model = SettingsModel(backend: backend, mac: DemoMac())
@@ -201,8 +281,7 @@
             let off = AppModel(backend: DemoBackend(scene: .turnedOff), mac: DemoMac())
             await off.refresh()
             for (name, app) in [("on", app), ("off", off)] {
-                let view = Form { TurnOffSection(app: app) }.formStyle(.grouped)
-                    .frame(width: 540, height: 140)
+                let view = TurnOffSection(app: app).padding(28).frame(width: 580)
                 try await save(view, "settings-end-\(name)", into: folder)
             }
             try await window(
@@ -225,15 +304,30 @@
             await model.saveKeys()
             try await save(KeysView(model: model), "settings-keys", into: folder)
 
+            var cloud = try DemoData.onServer(sizeLimit: 500_000_000_000)
+            cloud.destination = .s3(
+                try .init(
+                    endpoint: "https://s3.eu-central-1.example.com", bucket: "anna-backup",
+                    prefix: "a/rather/long/path/to/the/backups/of/this/mac", region: "eu-central-1")
+            )
+            let s3 = SettingsModel(
+                backend: DemoBackend(scene: .complete, configuration: cloud, delay: .zero),
+                mac: DemoMac())
+            await s3.load()
+            try await window(
+                SettingsView(model: s3, app: app, changePlace: { _ in }, height: 1040), .settings,
+                "settings-s3", into: folder)
+            s3.isEnteringKeys = true
+            try await save(KeysView(model: s3), "settings-keys-s3", into: folder)
+
             let server = SettingsModel(
                 backend: DemoBackend(
                     scene: .complete, configuration: try DemoData.onServer(sizeLimit: nil),
                     delay: .zero), mac: DemoMac())
             await server.load()
             func saveServer(_ name: String) async throws {
-                // Tall enough for all of the form.
                 try await window(
-                    SettingsView(model: server, app: app, changePlace: { _ in }, height: 900),
+                    SettingsView(model: server, app: app, changePlace: { _ in }, height: 1040),
                     .settings,
                     "settings-\(name)", into: folder)
             }
@@ -261,6 +355,22 @@
                 SettingsView(model: empty, app: app, changePlace: { _ in }), .settings,
                 "settings-problem",
                 into: folder)
+
+            let many = SettingsModel(
+                backend: DemoBackend(scene: .complete, delay: .seconds(600)), mac: DemoMac())
+            await many.load()
+            await many.leaveOut(
+                paths: (1...9).map {
+                    "\(DemoData.home)/Documents/A folder with a name that is far too long for one line of this window \($0)"
+                })
+            let asking = Task { await many.setScope(.everything) }
+            while !many.isAskingForFolders { await Task.yield() }
+            try await window(
+                SettingsView(model: many, app: off, changePlace: { _ in }), .settings,
+                "settings-asking",
+                into: folder)
+            many.stopAsking()
+            await asking.value
         }
 
         private static func versions(into folder: URL) async throws {
@@ -306,6 +416,11 @@
             await model.open(folder: "\(mac.home)/Documents")
             model.selected = ["\(mac.home)/Documents/Contract.pdf", "\(mac.home)/Documents/Taxes"]
             try await save(model, "incomplete-backup")
+            let deep =
+                "\(mac.home)/Library/Mobile Documents/com~apple~CloudDocs/Family/A folder with a long name for the photos of our summer holiday"
+            await model.open(folder: deep)
+            model.selected = ["\(deep)/Photo.heic"]
+            try await save(model, "one-file")
 
             let incomplete = RestoreModel(
                 backups: DemoBackend(scene: .complete, delay: .zero), mac: mac)
@@ -328,7 +443,8 @@
                 filePath: "/Users/anna/Desktop/Restored by Backfetch 2026-12-28 at 14.30.05")
             let unfinished = RestoreResult.unfinished(place)
             for (name, work) in [
-                ("running", RestoreModel.Work.running(DemoData.restoreProgress(0.6))),
+                ("getting-ready", RestoreModel.Work.running(nil)),
+                ("running", .running(DemoData.restoreProgress(0.6))),
                 ("done", .done(.complete, place)), ("stopped", .stopped(unfinished)),
                 ("failed", .failed("The new folder could not be created.")),
                 (
@@ -355,15 +471,18 @@
             var description: String { "The picture “\(name)” could not be drawn." }
         }
 
+        /// - Parameter change: what happens while the window is there.
         private static func window(
-            _ view: some View, _ kind: AppWindow, _ name: String, into folder: URL
+            _ view: some View, _ kind: AppWindow, _ name: String, into folder: URL,
+            change: () async -> Void = {}
         ) async throws {
-            try await save(view, name, title: kind.title, into: folder)
+            try await save(view, name, title: kind.title, into: folder, change: change)
         }
 
         /// Without a title, the view is drawn without a window around it.
         private static func save(
-            _ view: some View, _ name: String, title: String? = nil, into folder: URL
+            _ view: some View, _ name: String, title: String? = nil, into folder: URL,
+            change: () async -> Void = {}
         ) async throws {
             let window =
                 if let title {
@@ -375,6 +494,7 @@
             if title == nil { window.styleMask = .borderless }
             defer { window.contentViewController = nil }
             try await settle(window)
+            await change()
             for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 // Some controls take their colour from the app and not from the window.
                 NSApp.appearance = NSAppearance(named: appearance)

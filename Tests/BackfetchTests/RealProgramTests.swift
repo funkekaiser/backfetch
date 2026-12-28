@@ -2,6 +2,7 @@ import BackfetchCore
 import Foundation
 import Testing
 
+@testable import Backfetch
 @testable import BackfetchEngine
 
 /// The job and the Terminal commands together, as a user has them.
@@ -44,8 +45,8 @@ struct RealProgramTests {
         #expect(absent.code != 0 && absent.output.contains("Not in this snapshot"))
     }
 
-    /// From nothing to restored files, with the settings that setup saves.
-    @Test func setUpBackUpAndRestore() async throws {
+    /// From nothing to restored files, through the windows.
+    @Test @MainActor func setUpBackUpAndRestore() async throws {
         let program = try RealProgram(isSetUp: false)
         let home = program.folder.appending(path: "home")
         let files = [
@@ -58,31 +59,74 @@ struct RealProgramTests {
             at: program.folder.appending(path: "disk"), withIntermediateDirectories: false)
         #expect(try program.run("cli", "status").output.contains("not set up"))
 
-        // As the windows do it.
         let backend = try program.backend()
-        try await backend.prepare(.folder(program.folder.appending(path: "disk")))
-        let access = try await backend.askForFolders(.myFiles)
-        #expect(!access.isEmpty && access.allSatisfy { $0.answer == .allowed })
-        let groups = try await backend.recoverySheet().key.text.split(separator: "-")
+        let mac = TestMac(home: home.path)
+        mac.folder = program.folder.appending(path: "disk")
+        let app = AppModel(backend: backend, mac: mac)
+        await app.repairJob()
+        #expect(app.needsSetup && app.jobProblem == nil)
+        #expect(!FileManager.default.fileExists(atPath: backend.launchJob.folder.path))
+
+        let setup = SetupModel(backend: backend, mac: mac) {
+            await app.setupFinished(jobProblem: $0)
+        }
+        setup.pickFolder()
+        for _ in 0..<2 { await setup.next() }
+        await setup.askForFolders()
+        #expect(setup.access?.isEmpty == false && setup.blocked.isEmpty)
+        await setup.next()
+        let groups = try #require(setup.sheet).key.text.split(separator: "-").map(String.init)
+        await setup.next()
+        for number in setup.groups { setup.typed[number] = groups[number - 1] }
         #expect(try program.run("cli", "status").output.contains("not set up"))
-        let typed = RecoveryKey.randomGroups().map { ($0, String(groups[$0 - 1])) }
-        try await backend.finishSetup(
-            keyGroups: Dictionary(uniqueKeysWithValues: typed), selection: Selection())
+        await setup.next()
+        #expect(setup.step == .done && setup.problem == nil)
 
         // Nobody asked for the first backup.
         try program.waitForJob()
         #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
         #expect(try await backend.situation() == .idle(#require(try program.status())))
         #expect(try program.run("cli", "status").output.contains("was complete"))
-        #expect(try await backend.snapshots().map(\.isComplete) == [true])
+        await app.repairJob()
+        #expect(app.title == "Backed up" && !app.needsAttention && mac.notices.isEmpty)
 
-        #expect(try program.run("cli", "restore", home.path, "--into", "restored").code == 0)
+        let restore = RestoreModel(backend: backend, mac: mac)
+        await restore.load()
+        #expect(restore.snapshots?.map(\.isComplete) == [true])
+        #expect(restore.trail == [home.path] && restore.items?.count == 3)
+        await restore.restore(
+            restore.toRestore, from: try #require(restore.snapshot), into: program.folder)
+        guard case .done(.complete, let restored) = restore.work else {
+            Issue.record("\(restore.work)")
+            return
+        }
         // Everything else has to be the same.
         try FileManager.default.removeItem(at: home.appending(path: "Library/Mail"))
         #expect(
             FileManager.default.contentsEqual(
-                atPath: home.path,
-                andPath: program.folder.appending(path: "restored" + home.path).path))
+                atPath: home.path, andPath: restored.path + home.path))
+
+        // The other choice counts from the next backup on.
+        try program.write("mail", to: "../home/Library/Mail/new")
+        let settings = SettingsModel(backend: backend, mac: mac)
+        await settings.load()
+        #expect(settings.opensAtLogin && settings.scope == .myFiles)
+        await settings.setScope(.everything)
+        await settings.setOpensAtLogin(false)
+        #expect(settings.problem == nil)
+        let first = try program.status()?.lastSnapshot
+        await app.backUpNow()
+        #expect(app.problem == nil)
+        try program.wait { try program.status()?.lastSnapshot != first }
+        try program.waitForJob()
+        let newest = try #require(try await backend.snapshots().first)
+        #expect(
+            try await backend.files(in: newest.id, folder: "\(home.path)/Library/Mail").count == 1)
+        await app.repairJob()
+        #expect(app.jobProblem == nil)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: backend.launchJob.folder.path)
+                == ["app.backfetch.job.plist"])
     }
 
     @Test func theJobOnlyBacksUpIfItIsTime() throws {
@@ -214,7 +258,7 @@ struct RealProgramTests {
     }
 
     @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {
-        for arguments in [["run"], ["cli", "status"]] {
+        for arguments in [["run"], ["cli", "status"], []] {
             let (process, output) = try program.start(arguments, hasTestFolder: false)
             process.waitUntilExit()
             #expect(process.terminationStatus != 0)

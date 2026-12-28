@@ -58,6 +58,42 @@ struct AppModelTests {
         #expect(mac.notices.count == 1)
     }
 
+    @Test func damagedSettingsLeadToSetup() async {
+        await backend.damageSettings()
+        let model = AppModel(backend: backend, mac: mac)
+        await model.repairJob()
+        #expect(model.needsSetup && model.needsAttention && !model.canBackUp)
+        #expect(model.text == DamagedSettings().description)
+        #expect(mac.notices.count == 1)
+        #expect(!model.quitText(isRestoring: false).contains("go on"))
+    }
+
+    @Test func aJobThatCannotBeRepairedIsAProblemUntilItIsSolved() async {
+        await backend.set(jobProblem: TestBackend.Failure())
+        let model = await model(.idle(.after((now, .complete(vanished: [])))))
+        #expect(!model.needsAttention)
+        await model.repairJob()
+        #expect(model.needsAttention && model.dog == .needsAttention)
+        #expect(model.title == "Needs your attention")
+        #expect(model.text.hasPrefix("It did not work. The last backup was complete"))
+        #expect(mac.notices.map(\.text) == [model.text])
+        // It does not go away by looking at it, and is told again only after a day.
+        model.menuChanged(isOpen: false)
+        await model.refresh()
+        #expect(model.needsAttention && mac.notices.count == 1)
+        await backend.set(jobProblem: nil)
+        await model.backUpNow()
+        #expect(model.jobProblem == nil)
+    }
+
+    @Test func theMessageCanBeCopied() async {
+        let model = await model(.idle(.after((now, .failed(reason: "The disk is broken.")))))
+        model.copyMessage()
+        #expect(mac.copied == [model.text] && model.hasCopied)
+        #expect(mac.copied[0].contains("The disk is broken."))
+        #expect(mac.secrets.isEmpty)
+    }
+
     @Test func itLooksMoreOftenWhileSomethingHappens() async {
         let idle = await model(.idle(.after((now, .complete(vanished: [])))))
         #expect(idle.interval == .seconds(10))

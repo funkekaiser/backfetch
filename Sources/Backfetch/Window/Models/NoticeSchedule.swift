@@ -21,6 +21,7 @@ struct NoticeSchedule {
         case damaged
         case cannotTidyUp
         case tooOld
+        case jobProblem
     }
 
     /// Everything that the user has been told about since things were last fine.
@@ -28,9 +29,14 @@ struct NoticeSchedule {
     private var last: Date?
 
     /// The notification that is due now, if any. Counts as shown.
-    mutating func notice(for state: AppModel.State, now: Date) -> Notice? {
+    ///
+    /// - Parameter jobProblem: why macOS may not start the backups.
+    mutating func notice(
+        for state: AppModel.State, jobProblem: String? = nil, now: Date
+    ) -> Notice? {
         guard let problems = Self.problems(in: state) else { return nil }
         let all = problems.union(tooOld(state, now: now))
+            .union(jobProblem == nil ? [] : [.jobProblem])
         guard !all.isEmpty else {
             told = []
             last = nil
@@ -41,12 +47,12 @@ struct NoticeSchedule {
         told.formUnion(all)
         guard let last else {
             self.last = now
-            return isNew ? Self.notice(for: state, now: now) : nil
+            return isNew ? Self.notice(for: state, jobProblem: jobProblem, now: now) : nil
         }
         // A last time in the future means that the clock was wrong.
         guard isNew || now < last || now.timeIntervalSince(last) >= Self.day else { return nil }
         self.last = now
-        return Self.notice(for: state, now: now)
+        return Self.notice(for: state, jobProblem: jobProblem, now: now)
     }
 
     /// Nil if this says nothing about whether the problems are solved.
@@ -54,7 +60,7 @@ struct NoticeSchedule {
         let status: Status
         switch state {
         case .loading: return nil
-        case .unreadable: return [.unreadable]
+        case .unreadable, .damagedSettings: return [.unreadable]
         case .known(.notSetUp): return []
         case .known(.running(_, let before)):
             guard before.lastAttempt != nil else { return nil }
@@ -80,7 +86,9 @@ struct NoticeSchedule {
         return [.tooOld]
     }
 
-    private static func notice(for state: AppModel.State, now: Date) -> Notice {
+    private static func notice(
+        for state: AppModel.State, jobProblem: String?, now: Date
+    ) -> Notice {
         guard let status = state.status else {
             return Notice(title: "Backfetch needs your attention", text: state.words(now: now))
         }
@@ -94,6 +102,7 @@ struct NoticeSchedule {
                 case .complete, .waitingForDisk, nil: "Backfetch needs your attention"
                 }
             }
-        return Notice(title: title, text: Situation.idle(status).words(now: now))
+        let words = Situation.idle(status).words(now: now)
+        return Notice(title: title, text: jobProblem.map { "\($0) \(words)" } ?? words)
     }
 }

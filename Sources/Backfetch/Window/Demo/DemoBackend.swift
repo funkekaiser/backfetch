@@ -1,5 +1,6 @@
 #if DEBUG
     import BackfetchCore
+    import BackfetchEngine
     import Foundation
 
     /// Made-up data for demo mode and the pictures. Touches no folder, no Keychain and no launchd.
@@ -50,7 +51,9 @@
             if scene == .running || scene == .checking { scene = .complete }
         }
 
-        func repairBackgroundJob() {}
+        func repairBackgroundJob() throws {
+            if scene == .backupsOff { throw LaunchProblem.notTurnedOn(5) }
+        }
 
         // MARK: Setup
 
@@ -96,6 +99,7 @@
 
         func settings() throws -> Configuration? {
             if scene == .notSetUp { return nil }
+            if scene == .damagedSettings { throw DamagedSettings() }
             if configuration == nil { configuration = try DemoData.configuration() }
             return configuration
         }
@@ -103,6 +107,11 @@
         func change(_ selection: Selection) throws {
             _ = try settings()
             configuration?.selection = selection
+        }
+
+        func setOpensAtLogin(_ isOn: Bool) throws {
+            _ = try settings()
+            configuration?.opensAtLogin = isOn
         }
 
         // MARK: Restoring

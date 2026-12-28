@@ -31,13 +31,17 @@ struct SetupModelTests {
 
     @Test func theStepsComeInThisOrder() async {
         let model = await model(at: .check)
-        #expect(await backend.calls == [.prepare, .askForFolders, .recoverySheet])
+        #expect(
+            await backend.calls == [
+                .prepare(.folder(URL(filePath: "/Volumes/Disk/Backfetch/"))), .askForFolders,
+                .recoverySheet,
+            ])
         typeKey(into: model)
         let typed = model.typed
         await model.next()
         #expect(model.step == .done)
         #expect(await backend.calls.last == .finishSetup(typed, Selection()))
-        #expect(mac.opensAtLogin && mac.isAskedToNotify)
+        #expect(model.problem == nil && mac.isAskedToNotify)
     }
 
     @Test func noBackupStartsBeforeTheKeyIsChecked() async {
@@ -55,7 +59,7 @@ struct SetupModelTests {
         await model.next()
         #expect(model.step == .check)
         #expect(model.problem?.contains("Group \(model.groups[1])") == true)
-        #expect(!mac.opensAtLogin)
+        #expect(!mac.isAskedToNotify)
 
         typeKey(into: model)
         await model.next()
@@ -116,6 +120,59 @@ struct SetupModelTests {
         let model = await model(at: .sheet)
         model.copyKey()
         #expect(mac.secrets == [backend.key.text])
+    }
+
+    @Test func suggestsAFolderOfItsOwn() async {
+        let model = SetupModel(backend: backend, mac: mac)
+        #expect(model.folder == nil && !model.canContinue)
+        model.pickFolder()
+        #expect(model.folder?.path == "/Volumes/Disk/Backfetch" && model.canContinue)
+        model.folderName = " "
+        #expect(!model.canContinue)
+        for name in ["a/b", ".", ".."] {
+            model.folderName = name
+            await model.next()
+            #expect(model.step == .destination && model.problem != nil)
+        }
+        #expect(await backend.calls.isEmpty)
+        model.folderName = " My Mac "
+        #expect(model.folder?.path == "/Volumes/Disk/My Mac" && model.problem == nil)
+        await model.next()
+        #expect(await backend.calls == [.prepare(.folder(URL(filePath: "/Volumes/Disk/My Mac/")))])
+    }
+
+    @Test func theQuestionsAboutFoldersCanBeCancelled() async {
+        let model = await model(at: .folders)
+        await backend.set(isWaitingForAnswer: true)
+        #expect(!model.canStop)
+        model.start { await $0.askForFolders() }
+        while await !backend.calls.contains(.askForFolders) { await Task.yield() }
+        #expect(model.canStop)
+        model.stop()
+        while model.isBusy { await Task.yield() }
+        #expect(model.step == .folders && model.problem == nil && !model.canContinue)
+        await backend.set(isWaitingForAnswer: false)
+        await model.askForFolders()
+        #expect(model.canContinue)
+    }
+
+    /// Setup is finished then and cannot be done again.
+    @Test func ifMacOSDoesNotStartTheBackupsSetupStillEndsAndSaysSo() async {
+        await backend.set(jobProblem: TestBackend.Failure())
+        var reasons: [String?] = []
+        let model = SetupModel(backend: backend, mac: mac) { reasons.append($0) }
+        model.pickFolder()
+        for _ in 0..<2 { await model.next() }
+        await model.askForFolders()
+        for _ in 0..<2 { await model.next() }
+        typeKey(into: model)
+        model.start { await $0.next() }
+        while !model.isBusy && model.step == .check { await Task.yield() }
+        // Closing the window does not lose the message.
+        model.cancel()
+        while model.step != .done || reasons.isEmpty { await Task.yield() }
+        #expect(model.problem?.contains("nothing is being backed up yet") == true)
+        #expect(reasons == [model.problem])
     }
 
     @Test func aServerHasToBeConfirmedAndEachNewOneAgain() async {

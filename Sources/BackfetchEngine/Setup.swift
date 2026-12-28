@@ -169,7 +169,8 @@ public final class Setup: Sendable {
         let destination: Destination
         var s3Secrets: [String: String] = [:]
         switch new {
-        case .folder(let folder): destination = .folder(try checked(folder, shouldStop: shouldStop))
+        case .folder(let folder):
+            destination = .folder(try checkedOrNew(folder, shouldStop: shouldStop))
         case .sftp(let server): destination = .sftp(server)
         case .s3(let bucket, let keys):
             destination = .s3(bucket)
@@ -189,11 +190,32 @@ public final class Setup: Sendable {
         prepared.withLock { $0 = Prepared(destination: destination, repositoryID: repositoryID) }
     }
 
+    /// Creates the folder if it is not there, and removes it again if it is refused.
+    private func checkedOrNew(
+        _ folder: URL, shouldStop: () -> String?
+    ) throws -> Destination.Folder {
+        // First, because opening it can make macOS ask, and a disk can hang.
+        try FolderCheck.run(
+            [folder.deletingLastPathComponent().path], system: questions.system,
+            limit: questions.limit, shouldStop: shouldStop)
+        let isNew = mkdir(folder.path, 0o700) == 0
+        if !isNew, errno != EEXIST {
+            let failure = POSIXFailure("mkdir")
+            throw failure.code == ENOENT ? SetupProblem.diskIsGone : SetupProblem.noAccess(failure)
+        }
+        do {
+            return try checked(folder, shouldStop: shouldStop)
+        } catch {
+            // Only removes an empty folder.
+            if isNew { rmdir(folder.path) }
+            throw error
+        }
+    }
+
     /// Refuses a folder that could not be used, or that no backup would find again.
     private func checked(
         _ folder: URL, shouldStop: () -> String?
     ) throws -> Destination.Folder {
-        // First, because opening it can make macOS ask, and a disk can hang.
         try FolderCheck.run(
             [folder.path], system: questions.system, limit: questions.limit, shouldStop: shouldStop)
         do {
@@ -211,9 +233,7 @@ public final class Setup: Sendable {
                     sources: [home], exclusions: []))
             return destination
         } catch let failure as POSIXFailure {
-            throw SetupProblem(
-                "Backfetch cannot use this folder: \(String(cString: strerror(failure.code))). Choose "
-                    + "another one, or allow access in System Settings under Privacy & Security.")
+            throw SetupProblem.noAccess(failure)
         }
     }
 
@@ -359,6 +379,12 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     static let unfinishedRepository = SetupProblem(
         "This place contains a part of a backup that cannot be used. It was not changed. Choose another, "
             + "empty folder.")
+
+    static func noAccess(_ failure: POSIXFailure) -> SetupProblem {
+        SetupProblem(
+            "Backfetch cannot use this folder: \(String(cString: strerror(failure.code))). Choose another "
+                + "one, or allow access in System Settings under Privacy & Security.")
+    }
 
     static func unreadableKey(_ failure: KeychainFailure) -> SetupProblem {
         SetupProblem(

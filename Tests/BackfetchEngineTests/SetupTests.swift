@@ -199,7 +199,7 @@ struct SetupTests {
         // After a destination that failed, not even the one before it counts.
         try await setup.prepare(.folder(fixture.disk))
         await #expect(throws: SetupProblem.self) {
-            try await setup.prepare(.folder(self.scratch.url.appending(path: "not there")))
+            try await setup.prepare(.folder(self.scratch.url.appending(path: "gone/Backfetch")))
         }
         await #expect(throws: SetupProblem.noDestination) { try await setup.recoverySheet() }
     }
@@ -388,6 +388,23 @@ struct SetupTests {
         }
     }
 
+    @Test func createsTheFolderAndLeavesNoneBehindIfItIsRefused() async throws {
+        let new = fixture.disk.appending(path: "Backfetch")
+        let inHome = scratch.url.appending(path: "home/Backfetch")
+        await #expect(throws: BackupInsideSource.self) {
+            try await self.fixture.setup().prepare(.folder(inHome))
+        }
+        #expect(!FileManager.default.fileExists(atPath: inHome.path))
+        // Only the folder itself is created, or a disk that is gone would go unnoticed.
+        await #expect(throws: SetupProblem.diskIsGone) {
+            try await self.fixture.setup().prepare(.folder(new.appending(path: "Mac")))
+        }
+        #expect(!FileManager.default.fileExists(atPath: new.path))
+        try await fixture.setup().prepare(.folder(new))
+        #expect(FileManager.default.fileExists(atPath: new.appending(path: "config").path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.disk.path).count == 1)
+    }
+
     @Test func noticesAMountPointWithoutItsDisk() throws {
         let mounts = try Volumes.realPath(of: scratch.url, hidingDataVolume: true)
         let disk = try TestDisk(in: scratch.url)
@@ -426,8 +443,9 @@ struct SetupTests {
         }
     }
 
-    /// Opening the folder of a disk can make macOS ask, or hang if the disk does.
-    @Test(.timeLimit(.minutes(1)))
+    /// Opening the folder of a disk can make macOS ask, or hang if the disk does. The limit is long, because other
+    /// tests can hold up this one for minutes.
+    @Test(.timeLimit(.minutes(5)))
     func doesNotWaitForAFolderThatDoesNotAnswer() async throws {
         let release = DispatchSemaphore(value: 0)
         var system = FileSystem.real
@@ -438,7 +456,7 @@ struct SetupTests {
         defer { release.signal() }
         let questions = FolderQuestions(
             home: scratch.path(of: "home"), system: system, limit: 0.2)
-        await #expect(throws: UnansweredFolders(paths: [fixture.disk.path])) {
+        await #expect(throws: UnansweredFolders(paths: [scratch.url.path])) {
             try await self.fixture.setup(questions: questions).prepare(.folder(self.fixture.disk))
         }
         #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)

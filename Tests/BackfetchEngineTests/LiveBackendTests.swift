@@ -122,6 +122,30 @@ struct LiveBackendTests {
         // Nothing left to repair.
         try await openApp().repairBackgroundJob()
         #expect(try scratch.calls(of: "bootstrap") == 3)
+
+        // Opening at login stays off, whatever else is repaired, and the job stays on.
+        let login = scratch.path(of: "LaunchAgents/app.backfetch.login.plist")
+        #expect(FileManager.default.fileExists(atPath: login))
+        try await openApp().setOpensAtLogin(false)
+        try await openApp().change(Selection(scope: .everything))
+        try FileManager.default.removeItem(atPath: scratch.path(of: "loaded"))
+        try await openApp().repairBackgroundJob()
+        #expect(try scratch.calls(of: "bootstrap") == 4)
+        #expect(!FileManager.default.fileExists(atPath: login))
+        #expect(try await openApp().settings()?.opensAtLogin == false)
+        // Turned on, it is put back if it is lost.
+        try await openApp().setOpensAtLogin(true)
+        try FileManager.default.removeItem(atPath: login)
+        try await openApp().repairBackgroundJob()
+        #expect(FileManager.default.fileExists(atPath: login))
+        #expect(try scratch.calls(of: "bootstrap") == 4)
+
+        // If that does not work, the backups are repaired all the same.
+        try FileManager.default.removeItem(atPath: login)
+        try scratch.write("", to: "LaunchAgents/app.backfetch.login.plist/in the way")
+        try FileManager.default.removeItem(atPath: scratch.path(of: "loaded"))
+        await #expect(throws: LaunchProblem.self) { try await openApp().repairBackgroundJob() }
+        #expect(try scratch.calls(of: "bootstrap") == 5)
     }
 
     /// A backup that starts while somebody asks must get the lock.
@@ -176,8 +200,6 @@ struct LiveBackendTests {
         try test.setUp()
         try backend.launchJob.jobPlist()
             .write(to: folder().appending(path: "app.backfetch.job.plist"))
-        try backend.launchJob.loginPlist()
-            .write(to: folder().appending(path: "app.backfetch.login.plist"))
         try await backend.backUpNow()
         #expect(isRequested)
         #expect(try test.scratch.calls(of: "kickstart") == 1)

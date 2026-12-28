@@ -13,27 +13,35 @@ actor TestBackend: Backend {
         case backUpNow
         case stop
         case repair
-        case prepare
+        case prepare(NewDestination)
         case askForFolders
         case recoverySheet
         case finishSetup([Int: String], Selection)
         case change(Selection)
         case enterKeysAgain(S3Keys?)
         case restore([String], String, URL)
+        case setOpensAtLogin(Bool)
     }
 
     private(set) var calls: [Call] = []
+    private var hasDamagedSettings = false
     var state: Result<Situation, Failure> = .success(.notSetUp)
     var access: [FolderAccess] = []
     var configuration: Configuration?
     var restoreResult: Result<RestoreResult, Failure> = .success(.complete)
     var isFailing = false
+    var jobProblem: (any Error)?
+    /// Whether macOS asks about a folder and nobody answers.
+    var isWaitingForAnswer = false
     let key = RecoveryKey.random()
 
     func set(_ situation: Situation) { state = .success(situation) }
     func failToRead() { state = .failure(Failure()) }
     func set(access: [FolderAccess]) { self.access = access }
     func set(isFailing: Bool) { self.isFailing = isFailing }
+    func set(jobProblem: (any Error)?) { self.jobProblem = jobProblem }
+    func set(isWaitingForAnswer: Bool) { self.isWaitingForAnswer = isWaitingForAnswer }
+    func damageSettings() { hasDamagedSettings = true }
     func set(_ configuration: Configuration) { self.configuration = configuration }
     func set(_ result: Result<RestoreResult, Failure>) { restoreResult = result }
 
@@ -42,16 +50,24 @@ actor TestBackend: Backend {
         if isFailing { throw Failure() }
     }
 
-    func situation() throws -> Situation { try state.get() }
+    func situation() throws -> Situation {
+        if hasDamagedSettings { throw DamagedSettings() }
+        return try state.get()
+    }
     func backUpNow() throws { try note(.backUpNow) }
     func stop() throws { try note(.stop) }
-    func repairBackgroundJob() throws { try note(.repair) }
+    func repairBackgroundJob() throws {
+        try note(.repair)
+        if hasDamagedSettings { throw DamagedSettings() }
+        if let jobProblem { throw jobProblem }
+    }
     func sshKeys(host: String, port: Int) throws -> SSHKeys {
         SSHKeys(ours: "ssh-ed25519 ours", server: try DemoData.hostKey())
     }
-    func prepare(_ destination: NewDestination) throws { try note(.prepare) }
-    func askForFolders(_ scope: Selection.Scope) throws -> [FolderAccess] {
+    func prepare(_ destination: NewDestination) throws { try note(.prepare(destination)) }
+    func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
         try note(.askForFolders)
+        if isWaitingForAnswer { try await Task.sleep(for: .seconds(600)) }
         return access
     }
     func recoverySheet() throws -> RecoverySheet {
@@ -61,6 +77,7 @@ actor TestBackend: Backend {
     func finishSetup(keyGroups: [Int: String], selection: Selection) throws {
         try note(.finishSetup(keyGroups, selection))
         try key.confirm(keyGroups)
+        if let jobProblem { throw HourlyBackupsOff(reason: "\(jobProblem)") }
     }
     func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) throws {
         try note(.enterKeysAgain(s3Keys))
@@ -69,6 +86,10 @@ actor TestBackend: Backend {
     func change(_ selection: Selection) throws {
         try note(.change(selection))
         configuration?.selection = selection
+    }
+    func setOpensAtLogin(_ isOn: Bool) throws {
+        try note(.setOpensAtLogin(isOn))
+        configuration?.opensAtLogin = isOn
     }
     func snapshots() -> [Snapshot] { DemoData.snapshots(now: Date()) }
     func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
@@ -87,15 +108,17 @@ actor TestBackend: Backend {
 /// A Mac that notes what it was asked for.
 @MainActor
 final class TestMac: Mac {
-    let home = DemoData.home
+    let home: String
     let reducesMotion = true
-    var opensAtLogin = false
-    var folder: URL? = URL(filePath: "/Volumes/Disk/Backup", directoryHint: .isDirectory)
+    var folder: URL? = URL(filePath: "/Volumes/Disk", directoryHint: .isDirectory)
     var doesPrint = true
     var secrets: [String] = []
+    var copied: [String] = []
     var notices: [Notice] = []
     var isAskedToNotify = false
     var allowsNotifications = true
+
+    init(home: String = DemoData.home) { self.home = home }
 
     func pickFolder(message: String, button: String) -> URL? { folder }
     func pickItems(message: String, button: String) -> [URL] { [] }
@@ -103,8 +126,9 @@ final class TestMac: Mac {
     func openFullDiskAccess() {}
     func openNotificationSettings() {}
     func print(_ sheet: RecoverySheet) -> Bool { doesPrint }
-    func copy(_ text: String, isSecret: Bool) { if isSecret { secrets.append(text) } }
-    func setOpensAtLogin(_ isOn: Bool) { opensAtLogin = isOn }
+    func copy(_ text: String, isSecret: Bool) {
+        if isSecret { secrets.append(text) } else { copied.append(text) }
+    }
     func mayNotify() async -> Bool { allowsNotifications }
     func askToNotify() async { isAskedToNotify = true }
     func notify(_ notice: Notice) async { notices.append(notice) }

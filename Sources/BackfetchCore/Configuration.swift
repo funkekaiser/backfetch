@@ -15,6 +15,8 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var sources: [String]
     /// What is left out. As for ``sources``.
     public var exclusions: [Exclusion]
+    /// Whether the app opens at login. Nil if the user has never changed it, which means yes.
+    public var opensAtLogin: Bool?
 
     /// Creates the configuration that setup saves.
     public init(

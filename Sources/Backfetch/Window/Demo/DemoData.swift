@@ -14,6 +14,8 @@
         case diskMissing = "disk-missing"
         case damaged
         case unreadable
+        case damagedSettings = "damaged-settings"
+        case backupsOff = "backups-off"
     }
 
     /// Everything that demo mode makes up.
@@ -85,10 +87,11 @@
             switch scene {
             case .notSetUp: return .notSetUp
             case .unreadable: throw Unreadable()
+            case .damagedSettings: throw DamagedSettings()
             case .firstBackup, .running:
                 return .running(progress(0.42), before(scene, now: now))
             case .checking: return .running(.init(phase: .checking), before(scene, now: now))
-            case .complete, .incomplete, .failed, .diskMissing, .damaged:
+            case .complete, .incomplete, .failed, .diskMissing, .damaged, .backupsOff:
                 return .idle(before(scene, now: now))
             }
         }
@@ -115,7 +118,9 @@
             case .damaged:
                 status.damage = "Some of the stored data can no longer be read."
                 record(0.4, .incomplete(missed: []))
-            case .notSetUp, .firstBackup, .complete, .running, .checking, .unreadable: break
+            case .notSetUp, .firstBackup, .complete, .running, .checking, .unreadable,
+                .damagedSettings, .backupsOff:
+                break
             }
             return status
         }

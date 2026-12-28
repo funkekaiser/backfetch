@@ -6,9 +6,10 @@ import Observation
 @MainActor @Observable
 final class SettingsModel {
     private(set) var settings: Configuration?
-    private(set) var opensAtLogin: Bool
     private(set) var problem: String?
     private(set) var isBusy = false
+    /// Whether macOS is asking about folders. That ends with ``stopAsking()``.
+    private(set) var isAskingForFolders = false
     /// The sheet with the key. Only here while it is on the screen.
     private(set) var sheet: RecoverySheet?
     /// Whether the keys are being typed in again.
@@ -19,15 +20,14 @@ final class SettingsModel {
 
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private var asking: Task<Void, Never>?
 
     init(backend: any Backend, mac: any Mac) {
         self.backend = backend
         self.mac = mac
-        opensAtLogin = mac.opensAtLogin
     }
 
     func load() async {
-        opensAtLogin = mac.opensAtLogin
         await perform { self.settings = try await self.backend.settings() }
     }
 
@@ -39,6 +39,45 @@ final class SettingsModel {
             try await action()
         } catch {
             if !Task.isCancelled { problem = words(for: error) }
+        }
+    }
+
+    // MARK: What is backed up
+
+    var scope: Selection.Scope { settings?.selection?.scope ?? .myFiles }
+
+    /// Saves the choice, then lets macOS ask its questions now and not during a backup.
+    func setScope(_ scope: Selection.Scope) async {
+        guard settings != nil, scope != self.scope else { return }
+        await change { $0.scope = scope }
+        guard problem == nil else { return }
+        isAskingForFolders = true
+        defer { isAskingForFolders = false }
+        let task = Task {
+            await perform {
+                let access = try await self.backend.askForFolders(scope)
+                let blocked = self.settings?.selection?.blocked(in: access) ?? []
+                if !blocked.isEmpty {
+                    throw CannotOpen(paths: blocked.map { self.mac.short($0.path) })
+                }
+            }
+        }
+        asking = task
+        await task.value
+    }
+
+    /// The choice stays, and a backup asks again.
+    func stopAsking() { asking?.cancel() }
+
+    private struct CannotOpen: Error, CustomStringConvertible {
+        var paths: [String]
+        var description: String {
+            let names = paths.prefix(3).map { "“\($0)”" }.joined(separator: ", ")
+            let others = paths.count > 3 ? " and \(paths.count - 3) more" : ""
+            return """
+                Backfetch cannot open \(names)\(others). Until you allow it in System Settings under “Privacy & \
+                Security” or leave this out, no backup will be complete.
+                """
         }
     }
 
@@ -102,14 +141,13 @@ final class SettingsModel {
 
     // MARK: Other settings
 
-    func setOpensAtLogin(_ isOn: Bool) {
-        problem = nil
-        do {
-            try mac.setOpensAtLogin(isOn)
-        } catch {
-            problem = words(for: error)
+    var opensAtLogin: Bool { settings?.opensAtLogin ?? true }
+
+    func setOpensAtLogin(_ isOn: Bool) async {
+        await perform {
+            try await self.backend.setOpensAtLogin(isOn)
+            self.settings?.opensAtLogin = isOn
         }
-        opensAtLogin = mac.opensAtLogin
     }
 
     /// macOS asks for Touch ID or the password first.
@@ -153,6 +191,16 @@ final class SettingsModel {
         s3KeyID = ""
         s3Secret = ""
         problem = nil
+    }
+}
+
+extension Selection {
+    /// The folders that stand in the way of a complete backup.
+    func blocked(in access: [FolderAccess]) -> [FolderAccess] {
+        access.filter { folder in
+            folder.answer != .allowed
+                && !leftOut.contains { folder.path == $0 || folder.path.hasPrefix($0 + "/") }
+        }
     }
 }
 

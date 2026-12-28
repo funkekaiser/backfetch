@@ -9,7 +9,7 @@ protocol Mac: AnyObject {
     /// "Reduce motion" in System Settings.
     var reducesMotion: Bool { get }
 
-    /// Lets the user pick one folder. Nil if they cancel.
+    /// Lets the user pick one folder or disk. Nil if they cancel.
     func pickFolder(message: String, button: String) -> URL?
     /// Lets the user pick files and folders in the home folder. Empty if they cancel.
     func pickItems(message: String, button: String) -> [URL]
@@ -24,11 +24,6 @@ protocol Mac: AnyObject {
     func print(_ sheet: RecoverySheet) -> Bool
     /// Copies something, marked as secret if it must not be kept by clipboard managers or sent to other devices.
     func copy(_ text: String, isSecret: Bool)
-
-    /// Whether the app opens at login.
-    var opensAtLogin: Bool { get }
-    /// Turns that on or off.
-    func setOpensAtLogin(_ isOn: Bool) throws
 
     /// Whether notifications are shown.
     func mayNotify() async -> Bool

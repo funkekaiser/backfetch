@@ -2,8 +2,8 @@
 
 A free, open-source Mac backup app, built on [restic](https://restic.net).
 
-**Not usable yet.** The background job, a few Terminal commands and the inner part of setup exist, but no windows.
-Don't trust it with your data.
+**Not ready yet.** The app, its background job and a few Terminal commands exist, but were only tested with
+generated files. Don't trust it with your data.
 
 macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac Storage").
 Backups can miss those files. Backfetch is meant to include them, and to tell you plainly
@@ -16,14 +16,14 @@ whenever something could not be backed up.
 
 ## What it will back up
 
-The planned app offers two choices:
+The app offers two choices:
 
 - **My files** (the default): your home folder with hidden files, but without `~/Library`. The exception is
   iCloud Drive and the iCloud folders of apps, which are in there and are included.
 - **Everything** (optional): also the rest of `~/Library`, with Mail, Messages, Safari and app data. This
   needs Full Disk Access.
 
-You will be able to leave out folders. Other disks and folders outside your home folder are not included.
+You can leave out files and folders. Other disks and folders outside your home folder are not included.
 
 ## What it does not cover
 

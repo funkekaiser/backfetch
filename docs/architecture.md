@@ -50,19 +50,21 @@ backup is running is decided by the lock alone, which readers ask about but neve
 |---|---|
 | `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. `DemoBackend` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
-| `LaunchJob` | installs, starts, stops, repairs and removes the job, and lets the app open at login. The only place that calls `launchctl`. While a backup runs, it repairs nothing |
+| `LaunchJob` | installs, starts, stops, repairs and removes the job. The only place that calls `launchctl`. While a backup runs, it repairs nothing. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
 
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
-seconds while a backup runs or the menu is open, otherwise every 10.
+seconds while a backup runs or the menu is open, otherwise every 10. Each time the app is opened, it repairs the
+job. If that fails, the menu and a notification say so until it is solved.
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
-in `Contents/Resources`, signed with the hardened runtime. Tests run the real program in a temporary folder,
+in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
+contains the texts for the questions of macOS and the entitlement for the photo library. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
-for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, so none can
-touch the real settings.
+for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, and their windows
+only have the made-up data of `--demo`, so none can touch the real settings.
 
 In `Window/`, `Models/` decides what is shown and is tested with a made-up `Backend` and a made-up `Mac`, the
-protocol for panels, printing, notifications and login. `Views/` only draws. `make screenshots` draws every
+protocol for panels, printing and notifications. `Views/` only draws. `make screenshots` draws every
 window with made-up data, light and dark, without opening one.
 
 ## One backup
@@ -105,16 +107,18 @@ A stop works during every step. The scan and restic end at once. The short steps
 
 ## Setup
 
-The engine part is built (`Setup`), the windows for it are not. The steps are those of `Backend`:
+The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads through them:
 
-1. **Prepare the destination.** Refuse one that no backup could use: a folder that is itself backed up, a
+1. **Prepare the destination.** On a disk, the window suggests a new folder named `Backfetch`, which is created
+   here. Refuse one that no backup could use: a folder that is itself backed up, a
    read-only disk, the empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
    take the one that is there, then create the repository. S3 keys are saved once they have worked.
-2. **Ask for the folders,** one after the other, each with a limit of 60 seconds.
+2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
+   again. The settings do the same after a change between "My files" and "Everything".
 3. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
 4. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, remove an old status
    and save the settings. Nothing else saves the first settings, and without them no backup runs.
-5. **Turn on the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
+5. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
    finished, and `Backend.repairBackgroundJob` tries again when the app opens.
 
 If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
@@ -148,6 +152,8 @@ settings. Entries that macOS no longer lets us read are removed and added again.
 | The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |
 | At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
 | The job waits for SIGTERM on a thread of its own | a dispatch queue starts nothing while its shared threads are all blocked |
+| `launchctl` and the SSH tools are not started with `Foundation.Process` | its `waitUntilExit` sometimes misses the end and then waits for ever |
+| Whether the app opens at login is in the settings, not only in the file for launchd | a repair could not tell a file that was lost from one that is not wanted |
 | Only exit codes of `launchctl` count | Apple does not promise that its text stays the same |
 | The job is not installed while macOS runs the app from a temporary place | launchd would keep a path that is soon gone, and backups would end without a word |
 | The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |

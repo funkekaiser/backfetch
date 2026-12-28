@@ -10,6 +10,7 @@
         private var start: Date?
         private var configuration: Configuration?
         private var destination: Destination?
+        private var reminder: SheetReminder?
         private let key = RecoveryKey.random()
         private let clock: @Sendable () -> Date
         /// How long the slow calls take.
@@ -96,8 +97,15 @@
         }
 
         func recoverySheet(forSetup: Bool) -> RecoverySheet {
-            RecoverySheet(folder: DemoData.folder, key: key)
+            if !forSetup { reminder = SheetReminder(seen: clock()) }
+            return RecoverySheet(folder: DemoData.folder, key: key)
         }
+
+        func sheetReminder() -> SheetReminder? {
+            reminder ?? (scene == .sheetReminder ? SheetReminder(seen: .distantPast) : nil)
+        }
+
+        func save(_ reminder: SheetReminder) { self.reminder = reminder }
 
         func finishSetup(
             keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?

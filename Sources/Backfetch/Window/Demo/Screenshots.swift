@@ -43,10 +43,11 @@
                     backend: DemoBackend(scene: scene), mac: mac, restore: restore)
                 await model.refresh()
                 await model.repairJob()
+                await model.lookAtSheetQuestion()
                 return model
             }
             func save(_ model: AppModel, _ name: String) async throws {
-                let view = MenuView(model: model, open: { _ in }, quit: {})
+                let view = MenuView(model: model, open: { _ in }, showSheet: {}, quit: {})
                 try await Self.save(view, "menu-\(name)", into: folder)
             }
             for scene in DemoScene.allCases { try await save(model(scene), scene.rawValue) }

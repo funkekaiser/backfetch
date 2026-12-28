@@ -381,6 +381,8 @@ public enum FileName {
     public static let status = "status.json"
     /// The ``BackupProgress`` of a running backup.
     public static let progress = "progress.json"
+    /// The ``SheetReminder``.
+    public static let sheetReminder = "sheet-reminder.json"
 }
 
 /// The destination can be read but not changed.

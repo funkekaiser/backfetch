@@ -174,7 +174,24 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/recoverySheet(forSetup:)``.
     public func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
-        try await setup.recoverySheet(forSetup: forSetup)
+        let sheet = try await setup.recoverySheet(forSetup: forSetup)
+        if !forSetup { beginYear() }
+        return sheet
+    }
+
+    /// See ``Backend/sheetReminder()``.
+    public func sheetReminder() async throws -> SheetReminder? {
+        try store.read(SheetReminder.self, from: FileName.sheetReminder)
+    }
+
+    /// See ``Backend/save(_:)``.
+    public func save(_ reminder: SheetReminder) async throws {
+        try store.write(reminder, to: FileName.sheetReminder)
+    }
+
+    /// If it cannot be saved, the question only comes too early. That must not get in the way of the sheet.
+    private func beginYear() {
+        try? store.write(SheetReminder(seen: .now), to: FileName.sheetReminder)
     }
 
     /// See ``Backend/finishSetup(keyGroups:selection:sizeLimit:)``.
@@ -183,6 +200,7 @@ public struct LiveBackend: Backend {
     ) async throws {
         try await setup.finishSetup(
             keyGroups: keyGroups, selection: selection, sizeLimit: sizeLimit)
+        beginYear()
         try await onOwnThread { _ in
             do {
                 try Self.changingJob.withLock { _ in

@@ -13,6 +13,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var dog: DogPlayer?
     private var windows: [AppWindow: NSWindow] = [:]
     private var setup: SetupModel?
+    /// Belongs to the settings window.
+    private weak var settings: SettingsModel?
 
     init(backend: any Backend, mac: any Mac) {
         self.backend = backend
@@ -34,6 +36,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let content = NSHostingController(
             rootView: MenuView(
                 model: model, open: { [weak self] in self?.open($0) },
+                showSheet: { [weak self] in self?.showSheet() },
                 quit: { NSApp.terminate(nil) }))
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
@@ -130,6 +133,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// Shows the recovery sheet as the settings do, after Touch ID or the password.
+    private func showSheet() {
+        open(.settings)
+        Task { await settings?.showSheet() }
+    }
+
     /// Shows existing backups that were opened in setup. Setup can begin again from the menu.
     private func restore(from backups: any StoredBackups) {
         windows[.setup]?.close()
@@ -154,9 +163,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .restore:
             return AnyView(RestoreView(model: model.restore))
         case .settings:
+            let settings = SettingsModel(backend: backend, mac: mac)
+            self.settings = settings
             return AnyView(
                 SettingsView(
-                    model: SettingsModel(backend: backend, mac: mac),
+                    model: settings,
                     app: model,
                     changePlace: { [weak self] in
                         // It would go on showing the old place.

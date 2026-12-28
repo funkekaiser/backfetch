@@ -44,7 +44,11 @@ actor TestBackend: Backend {
     /// Whether adding up the sizes takes for ever.
     var isMeasuringForEver = false
     let key = RecoveryKey.random()
+    var reminder: SheetReminder?
+    var cannotSaveReminder = false
 
+    func set(_ reminder: SheetReminder?) { self.reminder = reminder }
+    func set(cannotSaveReminder: Bool) { self.cannotSaveReminder = cannotSaveReminder }
     func set(_ situation: Situation) { state = .success(situation) }
     func failToRead() { state = .failure(Failure()) }
     func set(access: [FolderAccess]) { self.access = access }
@@ -100,6 +104,11 @@ actor TestBackend: Backend {
         if isMeasuringForEver { try await Task.sleep(for: .seconds(600)) }
         guard let filesSize else { throw Failure() }
         return filesSize
+    }
+    func sheetReminder() -> SheetReminder? { reminder }
+    func save(_ reminder: SheetReminder) throws {
+        if cannotSaveReminder { throw Failure() }
+        self.reminder = reminder
     }
     func finishSetup(keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?) throws {
         try note(.finishSetup(keyGroups, selection, sizeLimit: sizeLimit))

@@ -60,7 +60,7 @@ final class RealProgram: Sendable {
     }
 
     deinit {
-        killJob()
+        Place.allCases.forEach(killJob)
         if let device = device.withLock({ $0 }) {
             // The folder cannot be removed while the disk is mounted in it. Both in one step often fails, because
             // macOS says that the disk is busy.
@@ -105,31 +105,55 @@ final class RealProgram: Sendable {
     // MARK: Running it
 
     /// What the app works with, put together as in the program itself.
-    func backend() throws -> LiveBackend { try TestSurroundings(folder: folder).backend() }
+    func backend(for place: Place = .first) throws -> LiveBackend {
+        try TestSurroundings(folder: folder).backend(for: place)
+    }
 
-    /// Does what we need of launchd: one job at most, in a process group of its own.
+    /// Does in short what the setup of a second place does, and returns its repository.
+    func addSecondPlace() throws -> Repository {
+        let new = folder.appending(path: "repo 2")
+        try FileManager.default.createDirectory(at: new, withIntermediateDirectories: false)
+        var second = repository
+        second.restic.repository = new.path
+        let backend = try backend(for: .second)
+        try backend.secrets.add("test-password", for: SecretName.recoveryKey)
+        var settings = Configuration(
+            destination: .folder(try Volumes.destination(for: new)),
+            repositoryID: try second.create(), host: try ThisMac.id(), sources: [], exclusions: [])
+        settings.placeName = "T7"
+        try JSONStore(folder: backend.store.folder).write(settings, to: FileName.config)
+        return second
+    }
+
+    /// Does what we need of launchd: a job for each label, each at most once and in a process group of its own.
     private static let launchd = #"""
         cd "$(dirname "$0")" || exit 1
         # The test itself calls this too, and has the real ones.
         export HOME="$PWD" BACKFETCH_TEST_FOLDER="$PWD"
-        is_running() { [ -f pid ] && kill -0 "$(cat pid)" 2>/dev/null; }
+        for last; do :; done
+        label=$(basename "$last" .plist)
+        is_running() { [ -f "pid-$label" ] && kill -0 "$(cat "pid-$label")" 2>/dev/null; }
+        argument() {
+          /usr/bin/plutil -extract "ProgramArguments.$1" raw -o - "LaunchAgents/$label.plist" 2>/dev/null
+        }
         start() {
           is_running && return
+          second=$(argument 2) || second=
           set -m
-          Backfetch.app/Contents/MacOS/Backfetch run >>log 2>&1 &
-          echo $! >pid
+          Backfetch.app/Contents/MacOS/Backfetch "$(argument 1)" $second >>log 2>&1 &
+          echo $! >"pid-$label"
         }
         echo "$1" >>launchctl-calls
         case $1 in
-          print) [ -f loaded ] || exit 113 ;;
+          print) [ -f "loaded-$label" ] || exit 113 ;;
           bootout)
-            [ -f loaded ] || exit 3
-            rm loaded
-            is_running && kill -TERM "$(cat pid)"
+            [ -f "loaded-$label" ] || exit 3
+            rm "loaded-$label"
+            is_running && kill -TERM "$(cat "pid-$label")"
             while is_running; do sleep 0.1; done ;;
-          bootstrap) [ -f "$3" ] || exit 5; touch loaded; start ;;
-          kickstart) [ -f loaded ] || exit 113; start ;;
-          kill) is_running || exit 3; kill -TERM "$(cat pid)" ;;
+          bootstrap) [ -f "$3" ] || exit 5; touch "loaded-$label"; start ;;
+          kickstart) [ -f "loaded-$label" ] || exit 113; start ;;
+          kill) is_running || exit 3; kill -TERM "$(cat "pid-$label")" ;;
           *) exit 64 ;;
         esac
         """#
@@ -222,15 +246,19 @@ final class RealProgram: Sendable {
         }
     }
 
-    private var job: pid_t? {
-        let text = try? String(contentsOf: folder.appending(path: "pid"), encoding: .utf8)
+    private func job(_ place: Place = .first) -> pid_t? {
+        let label = place == .first ? "app.backfetch.job" : "app.backfetch.job.second"
+        let text = try? String(
+            contentsOf: folder.appending(path: "pid-\(label)"), encoding: .utf8)
         return text.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
-    func waitForJob() async throws { try await wait { job.map { kill($0, 0) != 0 } ?? false } }
+    func waitForJob(_ place: Place = .first) async throws {
+        try await wait { job(place).map { kill($0, 0) != 0 } ?? false }
+    }
 
     /// Ends the job and what it has started, as launchd does after a crash and macOS when the power goes.
-    func killJob() { if let job { kill(-job, SIGKILL) } }
+    func killJob(_ place: Place = .first) { if let job = job(place) { kill(-job, SIGKILL) } }
 
     /// "Back up now" in Terminal, to its end.
     func backUp() async throws -> Status.Outcome? {

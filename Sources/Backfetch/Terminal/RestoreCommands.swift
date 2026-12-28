@@ -7,8 +7,10 @@ struct SnapshotsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "snapshots", abstract: "List your backups, newest first.")
 
+    @OptionGroup var place: PlaceOption
+
     func run() async throws {
-        let snapshots = try await Live.backend().readableSnapshots()
+        let snapshots = try await place.backend().readableSnapshots()
         if snapshots.isEmpty { print("There are no backups yet.") }
         for snapshot in snapshots { print(snapshot.line) }
     }
@@ -26,9 +28,10 @@ struct RestoreCommand: AsyncParsableCommand {
             "The backup, by the start of its ID in “backfetch snapshots”. Otherwise the newest one."
     )
     var backup: String?
+    @OptionGroup var place: PlaceOption
 
     func run() async throws {
-        let backend = try Live.backend()
+        let backend = try await place.backend()
         let snapshot = try Self.choose(backup, from: try await backend.readableSnapshots())
         print("Restoring from this backup: \(snapshot.line)")
         let result = try await backend.restore(

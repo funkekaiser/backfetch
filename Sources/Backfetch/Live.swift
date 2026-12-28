@@ -1,16 +1,17 @@
+import BackfetchCore
 import BackfetchEngine
 import Foundation
 
 /// Where the parts of Backfetch are on this Mac.
 enum Live {
-    /// What the app and the Terminal commands work with. Creates our folder if it is not there yet.
-    static func backend() throws -> LiveBackend {
+    /// What the app and the Terminal commands work with, for one place. Creates our folder if it is not there yet.
+    static func backend(for place: Place = .first) throws -> LiveBackend {
         #if DEBUG
             // Never the real settings, not even by mistake.
             guard let test = TestSurroundings.current else { throw NoTestFolder() }
-            return try test.backend()
+            return try test.backend(for: place)
         #else
-            return try realBackend()
+            return try realBackend(for: place)
         #endif
     }
 
@@ -22,9 +23,10 @@ enum Live {
         return NSHomeDirectory()
     }
 
-    private static func realBackend() throws -> LiveBackend {
+    private static func realBackend(for place: Place) throws -> LiveBackend {
         let app = Bundle.main.bundleURL
         return LiveBackend(
+            place: place,
             store: try JSONStore(folder: .applicationSupportDirectory.appending(path: "Backfetch")),
             secrets: KeychainStore(),
             restic: app.appending(path: "Contents/Helpers/restic"),
@@ -62,10 +64,10 @@ enum Live {
 
         var home: String { folder.appending(path: "home").path }
 
-        func backend() throws -> LiveBackend {
+        func backend(for place: Place = .first) throws -> LiveBackend {
             let store = try JSONStore(folder: folder.appending(path: "Application Support"))
             return LiveBackend(
-                store: store,
+                place: place, store: store,
                 secrets: TestSecrets(store: store), restic: folder.appending(path: "restic"),
                 cacheDirectory: folder.appending(path: "cache"),
                 launchJob: LaunchJob(

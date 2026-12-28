@@ -39,6 +39,7 @@ final class AppModel {
     var isAskingToQuit = false
     /// What the restore window shows. Here, because a restore goes on when that window is closed.
     private(set) var restore: RestoreModel
+    private let sheetQuestion: SheetQuestion
 
     @ObservationIgnored let backend: any Backend
     @ObservationIgnored let mac: any Mac
@@ -72,6 +73,7 @@ final class AppModel {
         self.mac = mac
         self.clock = clock
         self.uptime = uptime
+        sheetQuestion = SheetQuestion(backend: backend, mac: mac, clock: clock)
         now = clock()
         sign = (uptime(), nil)
     }
@@ -86,6 +88,7 @@ final class AppModel {
                 // Not in this task, which ends when the menu opens.
                 if uptime() >= nextRepair { Task { await repairJob() } }
                 await refresh()
+                await lookAtSheetQuestion()
                 try? await Task.sleep(for: interval)
             }
         }
@@ -173,6 +176,24 @@ final class AppModel {
         if jobProblem == nil { request = .start(clock(), lastAttempt: nil) }
         await refresh()
         watch()
+    }
+
+    // MARK: The recovery sheet
+
+    /// Nothing else is wrong. The question can wait, a problem cannot.
+    private var isCalm: Bool { state.status != nil && !needsAttention && problem == nil }
+
+    /// Whether the menu asks if the recovery sheet is still there.
+    var asksAboutSheet: Bool { isCalm && sheetQuestion.isDue }
+
+    /// After ``refresh()``, which notifies about problems.
+    func lookAtSheetQuestion() async {
+        if isCalm { await sheetQuestion.look(mayNotify: mayNotify) }
+    }
+
+    /// The user still has the sheet.
+    func confirmSheet() async {
+        do { try await sheetQuestion.confirm() } catch { problem = mac.words(for: error) }
     }
 
     // MARK: Restoring

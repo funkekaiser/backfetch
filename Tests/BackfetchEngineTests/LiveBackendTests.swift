@@ -149,6 +149,44 @@ struct LiveBackendTests {
         #expect(try scratch.calls(of: "bootstrap") == 5)
     }
 
+    @Test func showingTheSheetAndSetupBeginANewYear() async throws {
+        let fixture = try SetupFixture()
+        let scratch = fixture.scratch
+        let launchctl = try scratch.fakeRestic("exit 5").executable
+        let app = try scratch.fakeApp()
+        func backend(
+            confirmOwner: @escaping @Sendable () async throws -> Void = {}
+        ) -> LiveBackend {
+            LiveBackend(
+                store: fixture.store, secrets: fixture.secrets, restic: scratch.restic().executable,
+                cacheDirectory: scratch.url.appending(path: "cache"),
+                launchJob: LaunchJob(
+                    program: app,
+                    folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
+                home: scratch.path(of: "home"), setup: fixture.setup(confirmOwner: confirmOwner))
+        }
+        func isDue() async throws -> Bool? { try await backend().sheetReminder()?.isDue(now: .now) }
+
+        let first = backend()
+        try await first.prepare(.folder(fixture.disk))
+        _ = try await first.recoverySheet(forSetup: true)
+        #expect(try await isDue() == nil)
+        // Setup is finished, even if the job does not start.
+        await #expect(throws: HourlyBackupsOff.self) {
+            try await first.finishSetup(keyGroups: fixture.groups(), selection: Selection())
+        }
+        #expect(try await isDue() == false)
+
+        try await first.save(SheetReminder(seen: nil))
+        await #expect(throws: OwnerNotConfirmed.self) {
+            try await backend { throw OwnerNotConfirmed(reason: "no") }
+                .recoverySheet(forSetup: false)
+        }
+        #expect(try await isDue() == true)
+        _ = try await backend().recoverySheet(forSetup: false)
+        #expect(try await isDue() == false)
+    }
+
     /// A backup that starts while somebody asks must get the lock.
     @Test func askingForTheLockNeverTakesIt() throws {
         #expect(try !BackupLock.isHeld(in: test.store))

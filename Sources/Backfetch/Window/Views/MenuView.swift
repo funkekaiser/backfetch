@@ -13,6 +13,7 @@ enum AppWindow: Hashable, CaseIterable {
 struct MenuView: View {
     var model: AppModel
     var open: (AppWindow) -> Void
+    var showSheet: () -> Void
     var quit: () -> Void
 
     var body: some View {
@@ -48,6 +49,10 @@ struct MenuView: View {
             }
             .buttonStyle(MenuRow())
             .padding(6)
+            Divider()
+        }
+        if model.asksAboutSheet {
+            SheetQuestionView(confirm: { Task { await model.confirmSheet() } }, show: showSheet)
             Divider()
         }
         VStack(spacing: 0) {

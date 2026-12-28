@@ -184,6 +184,7 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |
 | The dog is drawn from paths in the code | sharp in every size, in the colour of the menu bar, and no image files to keep in sync |
 | When the last notification came is not saved | after a restart of the app, a problem that is still there is worth another one |
+| `sheet-reminder.json` has only the date when the user last had the recovery sheet, and none between the notification and the answer | one notification is enough, also after a restart. A date in the future is left as it is: to correct it while the clock is wrong would bring the question back again and again |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
 | An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |

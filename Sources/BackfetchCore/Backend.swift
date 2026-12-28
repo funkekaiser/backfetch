@@ -59,6 +59,13 @@ public protocol Backend: StoredBackups {
     /// - Parameter forSetup: whether it is for the place from ``prepare(_:)``, and not for the one in use.
     func recoverySheet(forSetup: Bool) async throws -> RecoverySheet
 
+    /// When to ask again whether the recovery sheet is still there. Nil if nothing is saved yet. Showing the sheet
+    /// after setup and finishing setup begin a new year.
+    func sheetReminder() async throws -> SheetReminder?
+
+    /// Saves that the user was asked, or has answered.
+    func save(_ reminder: SheetReminder) async throws
+
     /// Checks three groups of the recovery key, saves the settings, turns on the hourly backups and starts the
     /// first one.
     ///

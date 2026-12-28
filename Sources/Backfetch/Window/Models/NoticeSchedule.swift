@@ -5,6 +5,8 @@ import Foundation
 struct Notice: Equatable {
     var title: String
     var text: String
+    /// Whether it is only a reminder. It makes no sound and does not take the place of a problem.
+    var isReminder = false
 }
 
 /// Decides when to notify: at once about a new kind of problem, then once a day until it is solved. Never about

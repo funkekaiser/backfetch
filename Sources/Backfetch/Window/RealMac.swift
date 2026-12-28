@@ -101,9 +101,10 @@ final class RealMac: NSObject, Mac {
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.text
-        content.sound = .default
+        if !notice.isReminder { content.sound = .default }
         // Always the same one, so that a new notification takes the place of the old one.
-        let request = UNNotificationRequest(identifier: "problem", content: content, trigger: nil)
+        let request = UNNotificationRequest(
+            identifier: notice.isReminder ? "reminder" : "problem", content: content, trigger: nil)
         // This only fails if notifications are off, which the menu shows.
         try? await UNUserNotificationCenter.current().add(request)
     }

@@ -36,7 +36,11 @@ actor TestBackend: Backend {
     /// Whether macOS asks about a folder and nobody answers.
     var isWaitingForAnswer = false
     let key = RecoveryKey.random()
+    var reminder: SheetReminder?
+    var cannotSaveReminder = false
 
+    func set(_ reminder: SheetReminder?) { self.reminder = reminder }
+    func set(cannotSaveReminder: Bool) { self.cannotSaveReminder = cannotSaveReminder }
     func set(_ situation: Situation) { state = .success(situation) }
     func failToRead() { state = .failure(Failure()) }
     func set(access: [FolderAccess]) { self.access = access }
@@ -76,6 +80,11 @@ actor TestBackend: Backend {
     func recoverySheet(forSetup: Bool) throws -> RecoverySheet {
         try note(.recoverySheet(forSetup: forSetup))
         return RecoverySheet(folder: "/Volumes/Disk/Backup", key: key)
+    }
+    func sheetReminder() -> SheetReminder? { reminder }
+    func save(_ reminder: SheetReminder) throws {
+        if cannotSaveReminder { throw Failure() }
+        self.reminder = reminder
     }
     func finishSetup(keyGroups: [Int: String], selection: Selection) throws {
         try note(.finishSetup(keyGroups, selection))

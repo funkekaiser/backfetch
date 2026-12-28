@@ -36,6 +36,13 @@ extension Repository {
             ["find", "--json", "--no-lock", "--", ResticPattern.escape(path)],
             timeLimit: Self.browsingLimit)
         try Self.throwIfFailed(exit, lines)
+        // restic goes on without a backup that it cannot read, and still exits with 0. The list would have a gap
+        // that nobody is told about.
+        guard !lines.contains(where: { $0.contains("Unable to load tree") }) else {
+            throw RepositoryError.restic(
+                .other(exit.code),
+                reason: "A backup cannot be read, so versions could be missing from the list.")
+        }
         // Warnings can come before or after the one line with the list.
         guard let list = lines.first(where: { $0.hasPrefix("[") }) else {
             throw RepositoryError.unexpectedOutput(lines.last ?? "")

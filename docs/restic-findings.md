@@ -125,6 +125,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - An `--include` that matches nothing exits with 0.
 - `ls` with a folder lists the folder itself and what is directly in it. If it is not there, `ls` lists nothing and
   exits with 0. `find` takes patterns, so a path has to be escaped.
+- `find` exits with 0 even if it could not read a snapshot. It only writes "Unable to load tree", sometimes in the
+  middle of its JSON.
 - Without a terminal, `restore --json` reports progress several times a second unless `RESTIC_PROGRESS_FPS` is set.
 
 ## Destinations

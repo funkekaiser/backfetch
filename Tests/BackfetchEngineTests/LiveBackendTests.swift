@@ -184,6 +184,23 @@ struct LiveBackendTests {
         #expect(try await backend.versions(of: "/nowhere").isEmpty)
     }
 
+    /// restic only warns about a backup that it cannot read, and exits with 0.
+    @Test func aDamagedBackupIsNotSilentlyMissingFromTheVersions() async throws {
+        try test.setUp()
+        try test.scratch.write("first", to: "source/changing")
+        _ = try test.job.run()
+        for file in try test.scratch.dataFiles().keys {
+            try FileManager.default.removeItem(
+                at: test.scratch.url.appending(path: "repo/data/\(file)"))
+        }
+        try FileManager.default.removeItem(at: backend.cacheDirectory)
+        await #expect {
+            try await backend.versions(of: "\(test.source)/changing")
+        } throws: {
+            "\($0)".contains("versions could be missing")
+        }
+    }
+
     @Test func restoresAndSaysHowFarItHasGot() async throws {
         try test.setUp()
         try test.scratch.writeRandomFile("source/large", megabytes: 100)

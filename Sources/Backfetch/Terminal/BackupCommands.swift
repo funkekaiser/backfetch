@@ -1,5 +1,6 @@
 import ArgumentParser
 import BackfetchCore
+import BackfetchEngine
 import Foundation
 
 struct BackupCommand: AsyncParsableCommand {
@@ -9,7 +10,8 @@ struct BackupCommand: AsyncParsableCommand {
 
     func run() async throws {
         let backend = try Live.backend()
-        if case .running = try await backend.situation() {
+        // Not from the situation: with an unreadable status, only a new backup helps.
+        if try BackupLock.isHeld(in: backend.store) {
             print("A backup is already running.")
             return
         }
@@ -27,7 +29,7 @@ struct StopCommand: AsyncParsableCommand {
 
     func run() async throws {
         let backend = try Live.backend()
-        guard case .running = try await backend.situation() else {
+        guard try BackupLock.isHeld(in: backend.store) else {
             print("No backup is running.")
             return
         }

@@ -56,6 +56,17 @@ struct RealProgramTests {
         #expect(try program.status()?.lastComplete != nil)
     }
 
+    /// Only a new backup puts the status aside, so it must be possible to ask for one.
+    @Test func anUnreadableStatusStopsNeitherBackupNorStop() throws {
+        #expect(try program.backUp() == .complete(vanished: []))
+        try Data("damaged".utf8).write(
+            to: program.store.folder.appending(path: FileName.status))
+        #expect(try program.run("cli", "status").code != 0)
+        #expect(try program.run("cli", "stop").output == "No backup is running.\n")
+        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try program.repository.snapshots().count == 2)
+    }
+
     @Test func withoutSetupNothingIsBackedUp() throws {
         try program.store.remove(FileName.config)
         #expect(try program.run("cli", "status").output.contains("not set up"))

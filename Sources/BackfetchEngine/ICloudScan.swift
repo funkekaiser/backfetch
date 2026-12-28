@@ -48,11 +48,14 @@ public struct ICloudScan: Sendable {
                 try DownloadPolicy.withoutDownloads {
                     for source in sources { walk.visit(source: source) }
                 }
-                return walk
+                return ICloudScan(walk)
             }
             watch.end(with: result)
         }
-        let walk = try watch.wait(limit: limit, shouldStop: shouldStop)
+        self = try watch.wait(limit: limit, shouldStop: shouldStop)
+    }
+
+    private init(_ walk: Walk) {
         files = walk.files
         folders = walk.folders
         unreadable = walk.unreadable
@@ -97,7 +100,7 @@ private final class WalkWatch: Sendable {
     private let steps = Atomic(0)
     private let folder = Mutex<[UInt8]>([])
     private let abandoned = Atomic(false)
-    private let result = Mutex<Result<Walk, any Error>?>(nil)
+    private let result = Mutex<Result<ICloudScan, any Error>?>(nil)
     private let ended = DispatchSemaphore(value: 0)
 
     /// Nobody waits for the result any more.
@@ -112,12 +115,12 @@ private final class WalkWatch: Sendable {
     /// Called for every entry, because a very large folder can take longer than the limit.
     func step() { steps.wrappingAdd(1, ordering: .relaxed) }
 
-    func end(with walk: Result<Walk, any Error>) {
-        result.withLock { $0 = walk }
+    func end(with scan: Result<ICloudScan, any Error>) {
+        result.withLock { $0 = scan }
         ended.signal()
     }
 
-    func wait(limit: TimeInterval, shouldStop: () -> String?) throws -> Walk {
+    func wait(limit: TimeInterval, shouldStop: () -> String?) throws -> ICloudScan {
         var (last, since) = (0, SuspendingClock.now)
         while ended.wait(timeout: .now() + min(1, limit)) == .timedOut {
             if let reason = shouldStop() {
@@ -293,7 +296,8 @@ private struct Walk {
             }
         }
         var result: Set<[UInt8]> = []
-        for item in unnoticedItems {
+        for item in unnoticedItems where !watch.isAbandoned {
+            watch.step()
             var path = item[...]
             while true {
                 let outer = Self.parent(of: path)

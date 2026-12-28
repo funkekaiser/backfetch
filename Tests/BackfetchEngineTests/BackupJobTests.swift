@@ -212,6 +212,36 @@ struct BackupJobTests {
         }
     }
 
+    /// For example a status from another version. Otherwise the next check would read another part of the
+    /// data, find nothing, and old backups would be removed although there is damage.
+    @Test func knownDamageIsNotForgottenWithAnUnreadableStatus() throws {
+        try setUp()
+        try scratch.write(
+            #"{"lastAttempt":{"new":1},"cleanChecks":3,"damage":"pack x does not exist"}"#,
+            to: "Application Support/status.json")
+        let arguments = scratch.path(of: "arguments")
+        var job = job
+        job.restic = try scratch.wrappedRestic(
+            "if [ $command = check ]; then echo \"$@\" >> '\(arguments)'; \(Scratch.reportDamage); fi"
+        )
+        let status = try job.run()
+        #expect(status.lastAttempt?.outcome == .incomplete(missed: []))
+        #expect(status.damage != nil && status.cleanChecks == 3 && status.lastComplete == nil)
+        let part = try configuration().destination.checkPart(cleanChecks: 3)
+        #expect(try String(contentsOfFile: arguments, encoding: .utf8).contains(part))
+        #expect(try scratch.calls(of: "forget") == 0)
+    }
+
+    /// Whatever is in the way, also a folder with the name of one of our files.
+    @Test func foldersInPlaceOfOurFilesDoNotStopTheBackup() throws {
+        try setUp()
+        for name in [FileName.status, FileName.progress] {
+            try scratch.write("text", to: "Application Support/\(name)/file")
+        }
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try store.read(Status.self, from: FileName.status) != nil)
+    }
+
     /// Without them, nobody knows what to back up. They are left as they are.
     @Test func unreadableSettingsAreAnError() throws {
         try setUp()

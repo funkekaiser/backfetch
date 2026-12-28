@@ -74,6 +74,18 @@ public struct Status: Codable, Equatable, Sendable {
     /// Creates the status of a Mac that has never been backed up.
     public init() {}
 
+    /// The part of a status that protects old backups: while there is damage, none is removed.
+    public struct CheckRecord: Decodable, Sendable {
+        var damage: String?
+        var cleanChecks: Int
+    }
+
+    /// Creates an empty status that still knows what the checks have found.
+    public init(_ record: CheckRecord) {
+        damage = record.damage
+        cleanChecks = record.cleanChecks
+    }
+
     /// Takes note of an attempt. Only a complete backup moves ``lastComplete``.
     public mutating func record(_ attempt: Attempt) {
         lastAttempt = attempt

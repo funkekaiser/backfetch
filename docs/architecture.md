@@ -159,7 +159,8 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 runs `restic find` with the full path for 100 backups at a time, without a lock. `FileCopy` in Core decides which
 copies are the same: size, date, ctime and inode are. If only size and date are, the contents are compared
 with `restic cat tree`. A version is shown with its newest complete backup, or with the newest one if none is
-complete. Damaged backups are counted and named, and the others searched again without them.
+complete. If backups seem damaged, all are searched once more, because a pulled disk or a clean-up looks the same.
+Those that still are get counted and named, and the others are searched without them.
 
 ## Decisions
 

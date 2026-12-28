@@ -54,7 +54,7 @@ struct VersionsView: View {
             found.unsearched == 1
             ? "1 backup" : "\(found.unsearched.formatted()) backups"
         return
-            "\(backups) could not be searched, because of damage or because they were just removed. There may be more versions."
+            "\(backups) could not be searched. Damage can be the reason, or a clean-up that has just removed old backups. There may be more versions."
     }
 
     @ViewBuilder private var content: some View {

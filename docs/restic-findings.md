@@ -74,7 +74,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - `find` does not show the contents of a file, but `cat tree <ID>:<folder>` does, as IDs. That takes 0.5 s for each
   backup.
 - If a part of a backup is damaged, `find` writes that into the middle of its JSON, goes on and exits with 0. If one
-  of the snapshots asked for is gone, it finds nothing and exits with 1.
+  of the snapshots asked for is gone, it finds nothing and exits with 1. A disk that is pulled out during the
+  search looks like damage in every backup.
 
 ## Snapshots and retention
 

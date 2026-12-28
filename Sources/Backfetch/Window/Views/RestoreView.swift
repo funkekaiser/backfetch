@@ -281,15 +281,20 @@ struct RestoreView: View {
         page {
             Text("The restore did not work").font(.heading).accessibilityAddTraits(.isHeader)
             ProblemText(reason)
-            Button("Back to the Backups", action: model.closeResult).controlSize(.large)
+            Button(backTitle, action: model.closeResult).controlSize(.large)
         }
+    }
+
+    /// Where the result was opened from.
+    private var backTitle: String {
+        model.versions == nil ? "Back to the Backups" : "Back to the Versions"
     }
 
     private func resultButtons(_ folder: URL) -> some View {
         HStack {
             Button("Show in Finder") { model.showInFinder(folder) }
                 .buttonStyle(.borderedProminent)
-            Button("Back to the Backups", action: model.closeResult)
+            Button(backTitle, action: model.closeResult)
         }
         .controlSize(.large)
     }

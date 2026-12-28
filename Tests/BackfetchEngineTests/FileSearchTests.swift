@@ -114,6 +114,35 @@ struct FileSearchTests {
         }
     }
 
+    /// Either way, restic reports damage in all backups at first, and success.
+    @Test(arguments: [true, false])
+    func aPulledDiskOrACleanUpDuringTheSearchIsNoDamage(isPulled: Bool) throws {
+        let snapshots = [try backUp(), try backUp()]
+        let repo = scratch.url.appending(path: "repo").path
+        var disturbed = repository
+        disturbed.restic.cacheDirectory = scratch.url.appending(path: "empty-cache")
+        disturbed.restic.executable = try scratch.wrappedRestic(
+            """
+            case "$*" in *" find "*) if [ ! -e '\(repo)-seen' ]; then
+              touch '\(repo)-seen'
+              mv '\(repo)/data' '\(repo)-data'
+              '\(repository.restic.executable.path)' "$@"
+              mv '\(repo)-data' '\(repo)/data'
+              \(isPulled ? "mv '\(repo)' '\(repo)-gone'" : "")
+              exit 0
+            fi ;; esac
+            """)
+        if isPulled {
+            #expect(throws: RepositoryError.self) {
+                try disturbed.versions(of: file, in: snapshots)
+            }
+        } else {
+            let found = try disturbed.versions(of: file, in: snapshots)
+            #expect(found.versions.count == 1 && found.unsearched == 0)
+        }
+        #expect(FileManager.default.fileExists(atPath: "\(repo)-seen"))
+    }
+
     @Test func saysHowFarItIsAndCanBeStopped() throws {
         // Always the same one, because only the number matters.
         let many = Array(repeating: try backUp(), count: 101)

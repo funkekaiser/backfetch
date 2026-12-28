@@ -45,13 +45,14 @@ extension Repository {
         _ path: String, in snapshots: [Snapshot]
     ) throws -> (copies: [FileCopy], unsearched: Int) {
         var searched = snapshots
+        var isFirstTry = true
         while !searched.isEmpty {
             let (exit, lines) = try output(
                 ["find", "--json", "--no-lock"] + searched.flatMap { ["--snapshot", $0.id] }
                     + ["--", ResticPattern.escape(path)],
                 timeLimit: Self.browsingLimit)
             // restic reports a damaged backup in the middle of the list and goes on. If one was removed meanwhile,
-            // it finds nothing at all. In both cases the others are searched again.
+            // it finds nothing at all. In both cases the others are searched without it.
             var bad = Set(
                 lines.compactMap {
                     $0.wholeMatch(of: /\ \.\.\. which belongs to snapshot ([0-9a-f]+)/).map {
@@ -74,6 +75,12 @@ extension Repository {
                     if bad.isEmpty { throw error }
                 }
             }
+            // A disk that was pulled out and a clean-up look like damage too. Opened anew, the repository is gone,
+            // or everything is found again.
+            if isFirstTry {
+                isFirstTry = false
+                continue
+            }
             let rest = searched.filter { !bad.contains($0.id) }
             guard rest.count < searched.count else {
                 throw RepositoryError.unexpectedOutput(lines.last ?? "")
@@ -92,6 +99,8 @@ extension Repository {
         do {
             try Self.throwIfFailed(exit, lines)
         } catch RepositoryError.restic(.other, _) {
+            // Throws if the destination is gone.
+            _ = try snapshotIDs()
             return nil
         }
         return lines.first { $0.hasPrefix("{") }.flatMap(copy.content(inTree:))

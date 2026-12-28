@@ -144,6 +144,10 @@ final class AppModel {
         }
         let settings = try? await backend.settings()
         let mayNotify = await mac.mayNotify()
+        // The first place may not have noticed yet, and only one of the two should say it.
+        if place == .second, new == .damagedSettings(.first), let other, other.state != new {
+            await other.refresh()
+        }
         // An interrupted read says nothing about the backups.
         guard !Task.isCancelled else { return }
         now = clock()
@@ -224,7 +228,8 @@ final class AppModel {
         return savedName == other.savedName ? "\(number) (\(savedName))" : savedName
     }
 
-    private func withName(_ text: String) -> String {
+    /// The text with the name of this place before it, if there are two.
+    func withName(_ text: String) -> String {
         // The words about damaged settings say which place they are about.
         if case .damagedSettings = state { return text }
         return name.map { "\($0): \(text)" } ?? text
@@ -302,12 +307,19 @@ final class AppModel {
     func restoreWindowClosed() { show(backend, areOthers: false) }
 
     /// From which place the restore window restores, or nil if there is only one, or for other backups.
-    var restoreName: String? { restoresOthers ? nil : name }
+    var restoreName: String? {
+        if restoresOthers { return nil }
+        return isCoveredByFirst ? savedName ?? "Second place" : name
+    }
 
     var restoreTitle: String { restoreName.map { "Restore from “\($0)”" } ?? "Restore" }
 
-    /// Before setup there is nothing to restore from, except what was opened there.
-    var canOpenRestore: Bool { !needsSetup || restore.isRunning || restore.work != .none }
+    /// Before setup there is nothing to restore from, except what was opened there. The second place needs nothing
+    /// of the first for it.
+    var canOpenRestore: Bool {
+        let hasBackups = needsSetup ? state == .damagedSettings(place.other) : isListed
+        return hasBackups || restore.isRunning || restore.work != .none
+    }
 
     // MARK: What the user can do
 
@@ -424,6 +436,8 @@ final class AppModel {
 
     /// Whether the job has done what it was asked for. If it takes too long, the user hears about it.
     private func checkRequest() {
+        // No backup comes of it, and the state says why.
+        if case .damagedSettings = state { request = nil }
         let isRunning = if case .known(.running) = state { true } else { false }
         switch request {
         case .start(let date, let lastAttempt):
@@ -545,7 +559,8 @@ final class AppModel {
                 Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
                 again.
                 """
-        return both.contains(where: \.restore.isRunning)
+        // Also of a second place that is not in the menu.
+        return [self, other].contains { $0?.restore.isRunning == true }
             ? "A restore is still running. If you quit now, it stays unfinished. \(backups)"
             : backups
     }

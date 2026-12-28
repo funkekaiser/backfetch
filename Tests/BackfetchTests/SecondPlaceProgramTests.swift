@@ -114,6 +114,9 @@ struct SecondPlaceProgramTests {
             try String(contentsOf: output, encoding: .utf8).contains(
                 DamagedSettings().description))
         #expect(try second.snapshots().isEmpty)
+        // But not for restoring.
+        #expect(try program.run("cli", "snapshots", "--second").code == 0)
+        #expect(try program.run("cli", "snapshots").code != 0)
     }
 
     @Test func removedItIsNoLongerMentioned() async throws {

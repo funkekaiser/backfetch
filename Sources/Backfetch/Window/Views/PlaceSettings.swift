@@ -4,6 +4,8 @@ import SwiftUI
 /// The lines of the settings that each place for the backups has.
 struct PlaceLines: View {
     @Bindable var model: SettingsModel
+    /// Of the place, if there are two.
+    var name: String?
     var changePlace: () -> Void
 
     var body: some View {
@@ -31,7 +33,7 @@ struct PlaceLines: View {
             isPresented: Binding(
                 get: { model.isEnteringKeys }, set: { if !$0 { model.forgetKeys() } })
         ) {
-            KeysView(model: model)
+            KeysView(model: model, name: name)
         }
     }
 
@@ -55,7 +57,7 @@ struct PlaceLines: View {
             isPresented: Binding(
                 get: { model.newSizeLimit != nil }, set: { if !$0 { model.closeSizeLimit() } })
         ) {
-            SizeLimitView(model: model)
+            SizeLimitView(model: model, name: name)
         }
         if model.sizeLimit == nil {
             ProblemText("No limit is set, so the backups can fill up all of the storage.")
@@ -102,9 +104,10 @@ struct RemovePlaceView: View {
             Text("Stop using “\(app.name ?? "")”?").textStyle(.title)
                 .accessibilityAddTraits(.isHeader)
             Notes(
-                "No more backups go there. If one is running, it is stopped.",
-                "The backups that are stored there stay. Keep their recovery sheet: with it, you can still restore files from them.",
-                "The backups to your first place go on.",
+                [
+                    "No more backups go there. If one is running, it is stopped.",
+                    "The backups that are stored there stay. Keep their recovery sheet: with it, you can still restore files from them.",
+                ] + (app.isTurnedOff ? [] : ["The backups to your first place go on."]),
                 color: Palette.text)
             HStack(spacing: 10) {
                 if app.switching != nil {
@@ -155,10 +158,15 @@ struct RecoverySheetView: View {
 /// Typing in the keys again.
 struct KeysView: View {
     @Bindable var model: SettingsModel
+    var name: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Enter the recovery key again").textStyle(.title).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Enter the recovery key again").textStyle(.title)
+                    .accessibilityAddTraits(.isHeader)
+                PlaceNote("For", name)
+            }
             Text(
                 "macOS sometimes no longer lets Backfetch read the key, for example after an update. Your backups are still there. The key is on your recovery sheet."
             )

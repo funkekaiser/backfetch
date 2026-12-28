@@ -69,8 +69,9 @@ backup would be refused. For restoring, the file of the second place is enough. 
 about the second one only with `--second`.
 
 In the app, there is one `AppModel` for each place, also while there is no second one. `Places` holds both and decides
-what the menu bar shows for them together. What exists once belongs to the first: turning off, quitting and the yearly
-question.
+what the menu bar shows for them together. What exists once belongs to the first: turning off, quitting, the yearly
+question, and the window for restoring from existing backups. If the menu would be higher than the screen, the part about
+the places scrolls, and the rows below it stay.
 
 To remove the second place, its job goes first and its settings after it. If it is cut short in between, the place is still
 set up, and the hourly repair turns its job on again. If the job is there without the place, the repair removes it.

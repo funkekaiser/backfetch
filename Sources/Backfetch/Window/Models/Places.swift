@@ -20,6 +20,13 @@ final class Places {
     /// Those that the user has.
     var listed: [AppModel] { second.isListed ? [first, second] : [first] }
 
+    /// Those with something to restore from, also if the menu shows nothing else about them.
+    var restorable: [AppModel] { [first, second].filter(\.canOpenRestore) }
+
+    /// Has the restore window of the first place show existing backups, whichever setup they were opened in: it is
+    /// the one that there always is.
+    func showInRestore(_ others: any StoredBackups) { first.showInRestore(others) }
+
     subscript(_ place: Place) -> AppModel { place == .first ? first : second }
 
     /// The dog for both. A problem in one place is never covered by what goes on in the other.

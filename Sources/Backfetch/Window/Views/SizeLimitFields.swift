@@ -42,11 +42,15 @@ struct SizeLimitFields: View {
 /// Changing the limit in the settings.
 struct SizeLimitView: View {
     @Bindable var model: SettingsModel
+    var name: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("How much space may the backups use?").textStyle(.title)
-                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("How much space may the backups use?").textStyle(.title)
+                    .accessibilityAddTraits(.isHeader)
+                PlaceNote("For", name)
+            }
             SizeLimitFields(
                 form: Binding(
                     get: { model.newSizeLimit ?? SizeLimitForm() },

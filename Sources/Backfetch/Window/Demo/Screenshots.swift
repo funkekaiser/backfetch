@@ -311,6 +311,53 @@
                 try await window(
                     RestoreView(model: restore, name: places.second.restoreName), .restore,
                     "second-restore", into: folder)
+                second.isEnteringKeys = true
+                try await Self.save(
+                    KeysView(model: second, name: places.second.name), "second-keys", into: folder)
+                second.forgetKeys()
+                second.editSizeLimit()
+                try await Self.save(
+                    SizeLimitView(model: second, name: places.second.name), "second-size-limit",
+                    into: folder)
+                second.closeSizeLimit()
+                let done = RestoreModel(
+                    backups: backend, mac: mac,
+                    work: .done(.complete, URL(filePath: "\(mac.home)/Desktop/Restored")))
+                try await window(
+                    RestoreView(model: done, name: places.second.name), .restore,
+                    "second-restore-done", into: folder)
+                let versions = VersionsModel(
+                    path: "\(mac.home)/Documents/Contract.pdf", backups: backend,
+                    snapshots: restore.snapshots ?? [], words: { mac.words(for: $0) })
+                restore.versions = versions
+                try await window(
+                    RestoreView(model: restore, name: places.second.name), .restore,
+                    "second-versions", into: folder)
+            }
+
+            let change = SetupModel(
+                place: .second, backend: DemoBackend(scene: .complete, delay: .zero, first: first),
+                first: first, mac: mac, isChange: true)
+            try await save(change, "change")
+
+            // As high as a small screen, and all of it.
+            for (name, scene, height) in [
+                ("both-incomplete", DemoScene.incomplete, 800.0),
+                ("both-incomplete-high-screen", .incomplete, .infinity),
+                ("sheet-reminder", .sheetReminder, 800),
+            ] {
+                let places = Places(
+                    first: AppModel(backend: DemoBackend(scene: scene), mac: mac),
+                    second: AppModel(
+                        place: .second,
+                        backend: DemoBackend(
+                            scene: scene, configuration: try DemoData.onServer(sizeLimit: 1)),
+                        mac: mac))
+                await places.refresh()
+                await places.first.lookAtSheetQuestion()
+                let menu = MenuView(
+                    places: places, open: { _, _ in }, showSheet: {}, quit: {}, maxHeight: height)
+                try await Self.save(menu, "second-menu-\(name)", into: folder)
             }
         }
 

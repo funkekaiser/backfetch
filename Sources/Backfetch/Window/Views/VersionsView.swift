@@ -5,6 +5,8 @@ import SwiftUI
 struct VersionsView: View {
     @Bindable var model: VersionsModel
     var restore: RestoreModel
+    /// The name of the place, if there are two.
+    var name: String?
 
     static let mayBeUnusable =
         "This copy may be unusable, because the file may have been in use during the backup."
@@ -21,6 +23,7 @@ struct VersionsView: View {
                     Text(restore.short(model.path)).textStyle(.small)
                         .foregroundStyle(Palette.secondaryText)
                         .textSelection(.enabled)
+                    PlaceNote("From", name)
                 }
                 if let problem = restore.listProblem { ProblemText(problem) }
                 if let unsearchedText { ProblemText(unsearchedText) }

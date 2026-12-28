@@ -55,9 +55,9 @@ struct SettingsView: View {
     }
 
     private var problems: [String] {
-        [model, secondPlace?.settings].compactMap { $0 }
-            .filter { !$0.isEnteringKeys && $0.newSizeLimit == nil }
-            .compactMap(\.problem)
+        [(app, model), secondPlace.map { ($0.app, $0.settings) }].compactMap { $0 }
+            .filter { !$0.1.isEnteringKeys && $0.1.newSizeLimit == nil }
+            .compactMap { app, settings in settings.problem.map(app.withName) }
     }
 
     private var scope: Binding<Selection.Scope> {
@@ -102,7 +102,7 @@ struct SettingsView: View {
         }
         section(app.name.map { "Backups: \($0)" } ?? "Backups") {
             LinedGroup {
-                PlaceLines(model: model) { changePlace(.first) }
+                PlaceLines(model: model, name: app.name) { changePlace(.first) }
                 if secondPlace == nil {
                     GroupLine(
                         "Second place",
@@ -118,7 +118,9 @@ struct SettingsView: View {
         if let secondPlace {
             section("Backups: \(secondPlace.app.name ?? "")") {
                 LinedGroup {
-                    PlaceLines(model: secondPlace.settings) { changePlace(.second) }
+                    PlaceLines(model: secondPlace.settings, name: secondPlace.app.name) {
+                        changePlace(.second)
+                    }
                     RemovePlaceLine(app: secondPlace.app)
                 }
             }

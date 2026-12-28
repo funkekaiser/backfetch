@@ -12,7 +12,7 @@ struct RestoreView: View {
             switch model.work {
             case .none:
                 if let versions = model.versions {
-                    VersionsView(model: versions, restore: model)
+                    VersionsView(model: versions, restore: model, name: name)
                 } else {
                     browser
                 }
@@ -33,9 +33,8 @@ struct RestoreView: View {
 
     private var browser: some View {
         SideListWindow(title: AppWindow.restore.title) {
-            if let name {
-                Text("From “\(name)”").textStyle(.small).lineLimit(2)
-                    .foregroundStyle(Palette.secondaryText)
+            if name != nil {
+                PlaceNote("From", name)
                     .padding(.horizontal, 20).padding(.bottom, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -245,7 +244,10 @@ struct RestoreView: View {
     ) -> some View {
         PanelWindow(
             title: AppWindow.restore.title, heading: heading, dogHasFile: dogHasFile, top: 80,
-            content: content, footer: { EmptyView() })
+            content: {
+                PlaceNote("From", name)
+                content()
+            }, footer: { EmptyView() })
     }
 
     private func running(_ progress: RestoreProgress?) -> some View {

@@ -1,5 +1,7 @@
+import AppKit
 import BackfetchCore
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import Backfetch
@@ -107,6 +109,48 @@ struct PlacesTests {
         #expect(mac.notices.map(\.text) == [DamagedSettings().description])
     }
 
+    /// The second place can see it before the first one does.
+    @Test(arguments: [true, false])
+    func damagedSettingsOfTheFirstPlaceAreSaidOnce(isAtTheStart: Bool) async {
+        if !isAtTheStart { await show(complete, complete) }
+        await backend.damageSettings()
+        await secondBackend.damageSettings()
+        await places.refresh()
+        await places.refresh()
+        #expect(places.listed.map(\.place) == [.first])
+        #expect(mac.notices.map(\.place) == [.first])
+    }
+
+    @Test func withDamagedSettingsOfTheFirstPlaceTheSecondCanStillRestore() async {
+        await show(complete, complete)
+        await backend.damageSettings()
+        await secondBackend.damageSettings()
+        await places.refresh()
+        #expect(places.restorable.map(\.place) == [.second])
+        #expect(places.second.restoreTitle == "Restore from “backup.example.com”")
+    }
+
+    /// They can be opened in the setup of either place, also before there is a second one.
+    @Test func aRestoreOfOtherBackupsStaysInTheMenu() async throws {
+        await show(complete, .notSetUp)
+        #expect(places.restorable.map(\.place) == [.first])
+        places.showInRestore(HangingBackups())
+        for model in [places.first, places.second] {
+            if model.place == .second { model.showInRestore(HangingBackups()) }
+            let restore = model.restore
+            await restore.load()
+            let work = Task {
+                await restore.restore(
+                    ["/a"], from: try #require(restore.snapshot), into: URL(filePath: "/b"))
+            }
+            while !restore.isRunning { await Task.yield() }
+            #expect(places.first.quitText.contains("A restore is still running"))
+            #expect(places.restorable.contains { $0.restore === restore })
+            work.cancel()
+            _ = await work.result
+        }
+    }
+
     /// Nothing would be backed up any more, and that must not look like a Mac without backups.
     @Test func aMissingFirstPlaceIsNotHidden() async {
         await secondBackend.damageSettings()
@@ -145,6 +189,46 @@ struct PlacesTests {
         await secondBackend.set(failed)
         await places.second.refresh()
         #expect(mac.notices.map(\.place) == [.second])
+    }
+
+    /// No backup comes of it, and the state says why.
+    @Test func turningOnWithDamagedSettingsOfTheSecondPlaceSaysSoAtOnce() async {
+        await show(.turnedOff(Status()), .turnedOff(nil))
+        #expect(mac.notices.isEmpty && places.isDimmed)
+        await backend.set(.idle(Status()))
+        await secondBackend.damageSettings(of: .second)
+        await places.first.turnOn()
+        #expect(places.second.title == "Needs your attention" && places.second.needsSetup)
+        #expect(mac.notices.map(\.place) == [.second])
+    }
+
+    /// Otherwise "Settings…" and "Quit Backfetch" would be below the screen.
+    @Test func theMenuIsNeverHigherThanTheScreen() async throws {
+        func menu(maxHeight: Double) -> NSHostingView<MenuView> {
+            let view = NSHostingView(
+                rootView: MenuView(
+                    places: places, open: { _, _ in }, showSheet: {}, quit: {},
+                    maxHeight: maxHeight))
+            view.frame.size = view.fittingSize
+            view.layoutSubtreeIfNeeded()
+            return view
+        }
+        func canScroll(_ view: NSView) -> Bool {
+            view is NSScrollView || view.subviews.contains(where: canScroll)
+        }
+        await show(complete, .notSetUp)
+        let one = menu(maxHeight: 700)
+        #expect(one.frame.height < 500 && !canScroll(one))
+
+        let missed = (1...4).map { MissedItem(path: "/Users/a/Documents/\($0)", reason: "x") }
+        await show(
+            .idle(.after((now - 60, .incomplete(missed: missed)))),
+            .idle(.after((now - 60, .incomplete(missed: missed)))))
+        let whole = menu(maxHeight: .infinity)
+        #expect(whole.frame.height > 700 && !canScroll(whole))
+        let limited = menu(maxHeight: 700)
+        #expect(limited.frame.height == 700 && canScroll(limited))
+        #expect(limited.frame.width == whole.frame.width)
     }
 
     @Test func aNewFirstPlaceTurnsOnTheSecondToo() async {
@@ -191,5 +275,22 @@ struct PlacesTests {
         #expect(places.first.restoreTitle == "Restore")
         places.first.restoreWindowClosed()
         #expect(places.first.restoreTitle == "Restore from “T7”")
+    }
+}
+
+/// Backups whose restore takes until it is cancelled.
+private struct HangingBackups: StoredBackups {
+    func snapshots() -> [Snapshot] { DemoData.snapshots(now: Date()) }
+    func files(in snapshotID: String, folder: String) -> [BackedUpItem] { [] }
+    func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) throws -> FileVersions { throw CancellationError() }
+    func restore(
+        _ paths: [String], from snapshotID: String, into folder: URL,
+        onProgress: @escaping @Sendable (RestoreProgress) -> Void
+    ) async throws -> RestoreResult {
+        try await Task.sleep(for: .seconds(600))
+        throw CancellationError()
     }
 }

@@ -8,6 +8,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let places: Places
     private let mac: any Mac
     private let popover = NSPopover()
+    private lazy var menu = NSHostingController(rootView: menuView(on: NSScreen.main))
     private var statusItem: NSStatusItem?
     private var dog: DogPlayer?
     private var windows: [OpenWindow: NSWindow] = [:]
@@ -39,13 +40,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         dog = DogPlayer(
             reducesMotion: { [mac] in mac.reducesMotion },
             show: { [weak item] image in item?.button?.image = image })
-        let content = NSHostingController(
-            rootView: MenuView(
-                places: places, open: { [weak self] in self?.open($0, $1) },
-                showSheet: { [weak self] in self?.showSheet() },
-                quit: { NSApp.terminate(nil) }))
-        content.sizingOptions = .preferredContentSize
-        popover.contentViewController = content
+        menu.sizingOptions = .preferredContentSize
+        popover.contentViewController = menu
         popover.behavior = .transient
         // So that the arrow gets our colour too.
         popover.hasFullSizeContent = true
@@ -89,9 +85,20 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func showMenu() {
         guard let button = statusItem?.button else { return }
         places.menuChanged(isOpen: true)
+        // Each screen has its own height.
+        menu.rootView = menuView(on: button.window?.screen)
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    private func menuView(on screen: NSScreen?) -> MenuView {
+        MenuView(
+            places: places, open: { [weak self] in self?.open($0, $1) },
+            showSheet: { [weak self] in self?.showSheet() },
+            quit: { NSApp.terminate(nil) },
+            // The arrow takes some of it, and there is a little space below.
+            maxHeight: (screen?.visibleFrame.height ?? 800) - 40)
     }
 
     @objc private func askToQuit() {
@@ -154,9 +161,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Shows existing backups that were opened in the setup of this place. Setup can begin again from the menu.
     private func restore(from backups: any StoredBackups, _ place: Place) {
         window(.setup, place)?.close()
-        window(.restore, place)?.close()
-        places[place].showInRestore(backups)
-        open(.restore, place)
+        window(.restore, .first)?.close()
+        places.showInRestore(backups)
+        open(.restore)
     }
 
     private func window(_ kind: AppWindow, _ place: Place) -> NSWindow? {

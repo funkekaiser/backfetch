@@ -15,14 +15,33 @@ struct MenuView: View {
     var open: (AppWindow, Place) -> Void
     var showSheet: () -> Void
     var quit: () -> Void
+    /// So that all of it is on the screen.
+    var maxHeight = Double.infinity
 
     /// For what exists only once.
     private var first: AppModel { places.first }
     private var hasTwo: Bool { places.listed.count > 1 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if first.isAskingToQuit { question } else { menu }
+        Group {
+            if first.isAskingToQuit {
+                question
+            } else {
+                AboveFixed(maxHeight: maxHeight) {
+                    // Without this choice, the menu could be scrolled, or bounce, when all of it fits.
+                    ViewThatFits(in: .vertical) {
+                        status
+                        VStack(spacing: 0) {
+                            // What scrolls does not reach the arrow at the top.
+                            Color.clear.frame(height: 0)
+                                .background(Palette.panel, ignoresSafeAreaEdges: .all)
+                            // The bar shows that there is more.
+                            ScrollView { status }.scrollIndicatorsFlash(onAppear: true)
+                        }
+                    }
+                    rows
+                }
+            }
         }
         .frame(width: 340)
         .onPaper()
@@ -30,14 +49,23 @@ struct MenuView: View {
 
     private var isSetUp: Bool { !first.needsSetup }
 
-    @ViewBuilder private var menu: some View {
-        ForEach(places.listed, id: \.place) { model in
-            PlaceStatus(model: model, setUp: { open(.setup, model.place) })
-            if hasTwo {
-                let rows = ProblemRows(model: model, open: open)
-                if rows.isNeeded { rows.padding([.horizontal, .bottom], 8) }
+    /// How things are in each place. With long messages, this can be higher than the screen.
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(places.listed, id: \.place) { model in
+                PlaceStatus(model: model, setUp: { open(.setup, model.place) })
+                if hasTwo {
+                    let rows = ProblemRows(model: model, open: open)
+                    if rows.isNeeded { rows.padding([.horizontal, .bottom], 8) }
+                }
             }
         }
+    }
+
+    /// What is always on the screen.
+    private var rows: some View { VStack(alignment: .leading, spacing: 0) { fixed } }
+
+    @ViewBuilder private var fixed: some View {
         if hasTwo && first.isTurnedOff {
             TurnOnButton(model: first)
                 .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
@@ -53,7 +81,9 @@ struct MenuView: View {
         }
         if first.asksAboutSheet {
             SheetQuestionView(
-                hasTwo: hasTwo, confirm: { Task { await first.confirmSheet() } }, show: showSheet
+                hasTwo: hasTwo, confirm: { Task { await first.confirmSheet() } },
+                // With two, each place has a button for its own there.
+                show: hasTwo ? { open(.settings, .first) } : showSheet
             )
             .padding(EdgeInsets(top: 6, leading: 20, bottom: 18, trailing: 20))
             Line().padding(.horizontal, 20).padding(.bottom, 8)
@@ -63,7 +93,7 @@ struct MenuView: View {
         }
         VStack(spacing: 0) {
             if !hasTwo { ProblemRows(model: first, open: open) }
-            ForEach(places.listed.filter(\.canOpenRestore), id: \.place) { model in
+            ForEach(places.restorable, id: \.place) { model in
                 Button("\(model.restoreTitle)…") { open(.restore, model.place) }
             }
             if isSetUp {
@@ -92,6 +122,34 @@ struct MenuView: View {
             .padding(.top, 6)
         }
         .padding(20)
+    }
+}
+
+/// Two views, one above the other. If they are too high together, the upper one gets less than it wants.
+private struct AboveFixed: Layout {
+    var maxHeight: Double
+
+    private func heights(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        let wanted = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }
+        guard wanted.count == 2 else { return wanted }
+        return [min(wanted[0], max(0, maxHeight - wanted[1])), wanted[1]]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        return CGSize(width: width, height: heights(width, subviews).reduce(0, +))
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        var y = bounds.minY
+        for (subview, height) in zip(subviews, heights(bounds.width, subviews)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX, y: y),
+                proposal: .init(width: bounds.width, height: height))
+            y += height
+        }
     }
 }
 

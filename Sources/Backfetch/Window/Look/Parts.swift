@@ -227,3 +227,22 @@ struct ProgressBar: View {
         .accessibilityAddTraits(.updatesFrequently)
     }
 }
+
+/// Says which of two places something is about. Nothing if there is only one.
+struct PlaceNote: View {
+    var word: String
+    var name: String?
+
+    /// - Parameter word: such as "From".
+    init(_ word: String, _ name: String?) {
+        self.word = word
+        self.name = name
+    }
+
+    var body: some View {
+        if let name {
+            Text("\(word) “\(name)”").textStyle(.small).lineLimit(2)
+                .foregroundStyle(Palette.secondaryText)
+        }
+    }
+}

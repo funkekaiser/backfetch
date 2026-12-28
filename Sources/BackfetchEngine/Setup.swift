@@ -36,8 +36,8 @@ public final class Setup: Sendable {
         var secrets: [String: String]
     }
     private let prepared = Mutex<Prepared?>(nil)
-    /// Whether the key was made in this setup, which is not finished yet. Only then may anybody see it.
-    private let isKeyNew = Mutex(false)
+    /// The key that was made in this setup, until setup is finished. Only this one may anybody see.
+    private let newKey = Mutex<RecoveryKey?>(nil)
 
     /// Creates a value. Nothing is started yet.
     ///
@@ -124,10 +124,11 @@ public final class Setup: Sendable {
         guard let destination = forSetup ? prepared : settings?.destination else {
             throw SetupProblem.noDestination
         }
+        let key = try await onOwnThread { _ in try self.savedKey() }
         // Not only if there are settings: they can be damaged or deleted, and backups have this key all the same.
-        if !isKeyNew.withLock({ $0 }) { try await confirmOwner() }
+        // The saved key can be an old one again, if it was entered in the settings meanwhile.
+        if !forSetup || newKey.withLock({ $0 }) != key { try await confirmOwner() }
         return try await onOwnThread { _ in
-            let key = try self.savedKey()
             switch destination {
             case .folder(let folder):
                 guard case .here(let path) = try Volumes.locate(folder) else {
@@ -161,10 +162,12 @@ public final class Setup: Sendable {
                 try self.connection(to: prepared.destination, secrets).repository(for: new) != nil
             else { throw DestinationNotConnected() }
             try SavedSettings.changing.withLock { _ in
+                // Opening the place can take a while.
+                guard try self.savedKey() == key else { throw SetupProblem.changedMeanwhile }
                 try self.save(prepared, new, sizeLimit: sizeLimit)
             }
             self.prepared.withLock { $0 = nil }
-            self.isKeyNew.withLock { $0 = false }
+            self.newKey.withLock { $0 = nil }
         }
     }
 
@@ -221,7 +224,14 @@ public final class Setup: Sendable {
             guard try connection.repository(for: settings) != nil else {
                 throw DestinationNotConnected()
             }
-            try self.replaceSecrets(with: typed)
+            try SavedSettings.changing.withLock { _ in
+                // A new place that was set up meanwhile needs its own keys.
+                guard let current = try self.saved.own(),
+                    current.repositoryID == settings.repositoryID,
+                    current.destination == settings.destination
+                else { throw SetupProblem.changedMeanwhile }
+                try self.replaceSecrets(with: typed)
+            }
         }
     }
 
@@ -471,7 +481,7 @@ public final class Setup: Sendable {
             let other = try keyOfOtherPlace()
             let key = other ?? RecoveryKey.random()
             try secrets.add(key.text, for: SecretName.recoveryKey)
-            if other == nil { isKeyNew.withLock { $0 = true } }
+            if other == nil { newKey.withLock { $0 = key } }
             return key
         } catch let failure as KeychainFailure {
             throw SetupProblem.unreadableKey(failure, in: place)
@@ -534,6 +544,10 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     static let noBackup = SetupProblem(
         "There is no backup in this place. Compare it with your recovery sheet. On a disk, choose the "
             + "backup folder itself, which contains a file named “config”.")
+
+    static let changedMeanwhile = SetupProblem(
+        "The backup place or its recovery key was changed meanwhile, so nothing was saved. Please try again."
+    )
 
     static let diskNeedsNoLimit = SetupProblem(
         "Your backups go to a disk now. It needs no size limit, because the disk itself is the limit."

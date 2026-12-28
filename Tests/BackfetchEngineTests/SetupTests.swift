@@ -204,6 +204,59 @@ struct SetupTests {
         #expect(try fixture.settings() == old && fixture.canOpen())
     }
 
+    /// Whoever can type a key could otherwise see it again without being asked.
+    @Test func onlyTheKeyThatThisSetupHasMadeIsShownWithoutAsking() async throws {
+        try await finish()
+        let old = try fixture.savedKey
+        try fixture.secrets.remove(SecretName.recoveryKey)
+        let asked = Mutex(0)
+        let setup = fixture.setup { asked.withLock { $0 += 1 } }
+        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
+        #expect(try await setup.recoverySheet(forSetup: true).key != old)
+        #expect(asked.withLock { $0 } == 0)
+        // In the settings, always.
+        _ = try await setup.recoverySheet(forSetup: false)
+        #expect(asked.withLock { $0 } == 1)
+        try await setup.enterKeysAgain(old, s3Keys: nil)
+        #expect(try await setup.recoverySheet(forSetup: true).key == old)
+        #expect(asked.withLock { $0 } == 2)
+        #expect(try await setup.recoverySheet(forSetup: false).key == old)
+        #expect(asked.withLock { $0 } == 3)
+    }
+
+    /// Either way, the place in the settings would get a key that does not open it.
+    @Test(arguments: [true, false])
+    func aKeyThatIsEnteredWhileSetupEndsNeverGoesToTheWrongPlace(isSetupFirst: Bool) async throws {
+        try await finish()
+        let old = (settings: try fixture.settings(), key: try fixture.savedKey)
+        try fixture.secrets.remove(SecretName.recoveryKey)
+        let (wait, began) = (scratch.path(of: "wait"), scratch.path(of: "began"))
+        let slow = try scratch.wrappedRestic(
+            "while [ -e '\(wait)' ]; do touch '\(began)'; sleep 0.05; done")
+        let setup = fixture.setup(restic: isSetupFirst ? nil : slow)
+        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
+        let new = try fixture.savedKey
+        let groups = try fixture.groups()
+        let other = fixture.setup(restic: isSetupFirst ? slow : nil)
+        let finish = { @Sendable in
+            try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
+        }
+        let enter = { @Sendable in try await other.enterKeysAgain(old.key, s3Keys: nil) }
+
+        try scratch.write("", to: "wait")
+        let late = Task { try await isSetupFirst ? enter() : finish() }
+        let limit = ContinuousClock.now + .seconds(20)
+        while !FileManager.default.fileExists(atPath: began), ContinuousClock.now < limit {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await (isSetupFirst ? finish() : enter())
+        try FileManager.default.removeItem(atPath: wait)
+        await #expect(throws: SetupProblem.changedMeanwhile) { try await late.value }
+        #expect(try fixture.canOpen())
+        #expect(try fixture.savedKey == (isSetupFirst ? new : old.key))
+        #expect(try (fixture.settings() == old.settings) == !isSetupFirst)
+    }
+
     @Test func anotherChangeOfTheSettingsDoesNotUndoTheNewPlace() async throws {
         try await finish()
         let old = try fixture.settings()

@@ -10,7 +10,8 @@ and once for one that looks like a recovery key.
 import base64, hashlib, json, os, pathlib, shutil, subprocess, sys
 
 PASSWORD = b"test-password"
-RECOVERY_KEY = b"-".join([b"test"] * 8)
+LETTERS = b"test" * 10
+RECOVERY_KEY = b"-".join(LETTERS[i : i + 5] for i in range(0, 40, 5))
 
 
 def aes(mode, key, data, iv=None):

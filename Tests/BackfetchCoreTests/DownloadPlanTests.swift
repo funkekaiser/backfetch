@@ -2,7 +2,7 @@ import Testing
 
 @testable import BackfetchCore
 
-/// There are 12 GB free and 2 GB of them have to stay, so downloads may use 8.5 GB.
+/// There are 13 GB free and 3 GB of them have to stay, so downloads may use 8.5 GB.
 struct DownloadPlanTests {
     private let modified = FileState.Timestamp(seconds: 1_790_000_000, nanoseconds: 123_456_789)
 
@@ -15,7 +15,7 @@ struct DownloadPlanTests {
                 isICloudOnly: true, inode: 7))
     }
 
-    private func plan(_ files: [ICloudFile], freeGigabytes: Int64 = 12) -> DownloadPlan {
+    private func plan(_ files: [ICloudFile], freeGigabytes: Int64 = 13) -> DownloadPlan {
         DownloadPlan(files: files, freeSpace: freeGigabytes * 1_000_000_000)
     }
 
@@ -36,7 +36,7 @@ struct DownloadPlanTests {
         #expect(
             plan.leftOut.first?.reason
                 == "It is only in iCloud and has to be downloaded for the backup, which needs 8.5 GB "
-                + "of space. This Mac has 12 GB free, and the backup may use 8.5 GB of that. Free up "
+                + "of space. This Mac has 13 GB free, and the backup may use 8.5 GB of that. Free up "
                 + "some space.")
         #expect(plan.hasDownloads)
     }

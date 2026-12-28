@@ -213,32 +213,38 @@ struct UserPathTests {
     }
 }
 
-/// Mounted inside the temporary folder.
+/// A disk in memory, mounted inside the temporary folder. Setup refuses a disk image that is stored on the disk of
+/// the home folder.
 final class DiskImage {
     let mountPoint: URL
-    private let image: URL
+    private let device: String
 
     init(in folder: URL) throws {
         mountPoint = folder.appending(path: "disk", directoryHint: .isDirectory)
-        image = folder.appending(path: "disk.dmg")
         try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: false)
-        try hdiutil(["create", "-size", "40m", "-fs", "HFS+", "-volname", "Test", image.path])
+        // 40 MB, in blocks of 512 bytes.
+        let output = try Self.run("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
+        device = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
+        try Self.run("/sbin/newfs_hfs", "-v", "Test", device)
         try attach()
     }
 
-    deinit { try? detach() }
-
-    func attach() throws {
-        try hdiutil([
-            "attach", "-nobrowse", "-noautoopen", "-mountpoint", mountPoint.path, image.path,
-        ])
+    deinit {
+        // Together, even with force, macOS often says that the disk is busy.
+        try? detach()
+        _ = try? Self.run("/usr/bin/hdiutil", "detach", "-force", device)
     }
 
-    func detach() throws { try hdiutil(["detach", "-force", mountPoint.path]) }
+    func attach() throws {
+        try Self.run("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, mountPoint.path)
+    }
 
-    private func hdiutil(_ arguments: [String]) throws {
-        let result = try Tool.run(
-            URL(filePath: "/usr/bin/hdiutil"), arguments, timeout: 60)
-        try #require(result.code == 0, "\(result.errors)")
+    func detach() throws { try Self.run("/sbin/umount", "-f", mountPoint.path) }
+
+    @discardableResult
+    private static func run(_ program: String, _ arguments: String...) throws -> String {
+        let result = try Tool.run(URL(filePath: program), arguments, timeout: 60)
+        guard result.code == 0 else { throw POSIXError(.EIO, userInfo: [program: result.errors]) }
+        return result.output
     }
 }

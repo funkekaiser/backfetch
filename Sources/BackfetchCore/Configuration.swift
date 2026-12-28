@@ -17,6 +17,9 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var exclusions: [Exclusion]
     /// Whether the app opens at login. Nil if the user has never changed it, which means yes.
     public var opensAtLogin: Bool?
+    /// How many bytes the backups may take, or nil for no limit. For servers and cloud storage, which never get
+    /// full. A backup may go over it, and then the oldest ones are removed.
+    public var sizeLimit: Int64?
 
     /// Creates the configuration that setup saves.
     public init(
@@ -31,13 +34,24 @@ public struct Configuration: Codable, Equatable, Sendable {
     /// Creates a configuration with fixed sources. Call ``validate()`` before using it.
     public init(
         destination: Destination, repositoryID: String, host: String, sources: [String],
-        exclusions: [Exclusion]
+        exclusions: [Exclusion], sizeLimit: Int64? = nil
     ) {
         self.destination = destination
         self.repositoryID = repositoryID
         self.host = host
         self.sources = sources.map { ResticPattern.cleanAbsolutePath($0) ?? $0 }
         self.exclusions = exclusions
+        self.sizeLimit = sizeLimit
+    }
+
+    /// The ``sizeLimit`` that setup suggests: twice the size of the files, with those only in iCloud.
+    public static func suggestedSizeLimit(filesSize: Int64) -> Int64 { 2 * filesSize }
+
+    /// How many bytes to free if the backups take this many. If they are over the limit, it is 2% more than
+    /// needed, so that this does not happen every hour.
+    public func excess(of size: Int64) -> Int64 {
+        guard let sizeLimit, size > sizeLimit else { return 0 }
+        return size - sizeLimit + sizeLimit / 50
     }
 
     /// The configuration for one backup, with the sources and exclusions that follow from the ``selection``.

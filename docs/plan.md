@@ -18,11 +18,11 @@ commands, setup, the windows with a demo mode, and restoring from an existing ba
 together, tested with stand-ins for launchd and the Keychain. This document describes the goal. What is still to
 be built, in this order:
 
-1. **The clean-up when space runs out,** with the size limit for servers. Until then, 168 hourly, 30 daily and
-   all monthly backups are kept, and a full disk never leads to removing any.
-2. **Trying it with the real Keychain, launchd and permissions,** next to an existing backup.
+1. **The size limit for servers in setup and in the settings.** The clean-up already follows one.
+2. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
 3. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
-4. **The release pipeline.** Before the beta.
+4. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
+   and a short checklist to go through by hand before each release.
 
 **Later:** a second backup location, all versions of a file (perhaps in Finder), and a yearly reminder to
 check that the recovery sheet is still there, which can be dismissed.
@@ -57,14 +57,15 @@ start. Leaving out a folder does not remove it from older backups, and the app s
 depends on the app being open.
 
 **Where:** a disk, a server (SFTP) or S3-compatible storage. Setup refuses a folder on the disk that holds
-the home folder. A disconnected disk means "waiting", not "failed", until the last backup is too old.
+the home folder, also on another partition or in a disk image that is stored there. A disconnected disk means "waiting", not "failed", until the last backup is too old.
 
 **When something is in the way:**
 
 - If nobody answers when macOS asks about a folder, the backup has failed after 60 seconds. A refused folder
   makes it incomplete. Both name the folder.
 - If nothing moves for an hour, the backup is stopped and has failed.
-- 2 GB stay free on this Mac. iCloud-only files that do not fit are left out and named, so that they do not
+- 2 GB stay free on this Mac: a backup that downloads anything stops there. With less than 3 GB, none is
+  downloaded in the first place, so that small changes do not stop the backup of everything else. iCloud-only files that do not fit are left out and named, so that they do not
   stop the backup of all others.
 - A disk image, container or virtual machine whose date is newer than the start of the backup, right after
   it was read, is named as in use. Its copy is kept, and the backup is incomplete.
@@ -77,31 +78,34 @@ after use.
 
 ## Removing old backups
 
-Every finished snapshot gets the label `complete` or `incomplete`. It has none if Backfetch crashed, or if
-restic did not name what was missed.
+Every finished snapshot gets the label `complete` or `incomplete`. It has none if Backfetch crashed before.
 
-The clean-up runs once a week, and when a backup was stopped because the disk is nearly full. 2% of the
-backup disk stay free, because restic needs space to clean up.
+The clean-up runs once a week, and at once if the backup disk is full or the size limit is exceeded. 2% of the
+backup disk stay free, but no more than 20 GB, because restic needs space to clean up. Whether it is full is
+measured. Above that margin, only restic's own words count, and any other reason is shown as it is.
 
 1. **Check.** If it is not clean, remove nothing.
 2. If a backup has a later date than this one, the clock is or was wrong: remove nothing.
 3. **Thin out,** separately for each label: 24 hourly and 30 daily backups, then weekly ones. Free the space
    with `prune`, in steps of at most half the free space.
-4. If there is enough space now, or this is only the weekly turn, stop here.
+4. If there is enough space now, stop here.
 5. **Remove the oldest** that are needed, in one step, but only if there has ever been a complete backup.
    Never those of the newest 30 days that have a backup, the newest complete one, or any without a label. If
-   even all the others are too few, remove none and say that the disk is too small.
+   even all the others are too few, remove none and say that the disk is too small. That can also turn out
+   only after a few were removed, because the target grows.
 6. **Measure.** If the space did not appear, say so, and remove nothing more for space until the next weekly
    turn.
 
-After any other problem, the clean-up is tried again a day later.
+After any other problem, the clean-up is tried again a day later, also if it was stopped after the check. The
+status names the problem and the time of the next try.
 
 - **How much is enough:** nobody knows what the stopped backup still needed. The target is twice what it had
-  written, at least 2% of the disk. So it grows with each try.
+  written, at least the margin once more. So it grows with each try.
 - **How much a removal frees:** the data of all backups minus the data of those that would stay. Their own
   sizes say nothing, because backups share data ([tested](restic-findings.md#space)).
 - **Servers and cloud storage** seldom get full, so they have a size limit: what must be freed is the size
-  of the repository minus the limit. Setup suggests twice the size of the files. It can be changed.
+  of the backups minus the limit, and 2% more, so that this is not needed every hour. Setup suggests twice
+  the size of the files. It can be changed.
 
 **The check** is a plain `restic check`, the same for disks, servers and cloud storage. It finds missing files,
 but does not read contents again. Reading everything takes hours on a disk, and time and often money on a
@@ -149,10 +153,13 @@ other. The app never hides an outdated one behind a complete one.
 Besides those in the README:
 
 - If one incomplete backup misses other files than the next, the later one can still replace it.
+- The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next
+  clean-up.
 - What disappears without a message counts as deleted, such as a disk mounted inside the home folder. The
   backup is called complete and can replace fuller ones of the same hour, day or week.
-- A file that was changed while the clock was behind can be missed. Backups from that time are thinned out
-  by their wrong dates. One from the future stops all removal until its date has come, or `restic forget
+- If the clock was wrong, a later change that keeps the size and time of a file can be missed, and once the
+  date of a backup from the future has come, new backups can have the old content of such a file again.
+  Backups from that time are thinned out by their wrong dates. One from the future stops all removal until its date has come, or `restic forget
   <ID>` removes it.
 - Stored contents that go bad are not noticed before `prune` or a restore reads them. That affects all backups
   that use them.

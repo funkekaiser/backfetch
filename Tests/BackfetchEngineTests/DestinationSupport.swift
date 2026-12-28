@@ -160,13 +160,19 @@ final class TestDisk {
     private var mountPoint: URL?
 
     /// Makes a new disk, or a copy of another one with the same UUID.
-    init(in folder: URL, copyOf other: TestDisk? = nil) throws {
+    init(
+        in folder: URL, copyOf other: TestDisk? = nil, megabytes: Int = 20,
+        fileSystem: String = "HFS+"
+    ) throws {
         image = folder.appending(path: "disk-\(UUID().uuidString).dmg")
         if let other {
             try FileManager.default.copyItem(at: other.image, to: image)
         } else {
             try Self.hdiutil(
-                ["create", "-size", "20m", "-fs", "HFS+", "-volname", "Test", image.path])
+                [
+                    "create", "-size", "\(megabytes)m", "-fs", fileSystem, "-volname", "Test",
+                    image.path,
+                ])
         }
     }
 
@@ -191,5 +197,36 @@ final class TestDisk {
         let result = try runForDestinationTest(
             "/usr/bin/hdiutil", arguments, in: FileManager.default.temporaryDirectory)
         guard result.code == 0 else { throw DestinationTestFailure(result.output) }
+    }
+}
+
+/// A disk in memory. Unlike an image in a file, macOS takes it for another disk.
+final class MemoryDisk {
+    private let device: String
+    private let mountPoint: URL
+
+    /// Mounts a new one at this folder, which it creates.
+    init(at mountPoint: URL) throws {
+        self.mountPoint = mountPoint
+        try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
+        // 40 MB, in blocks of 512 bytes.
+        let output = try Self.run("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
+        device = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
+        try Self.run("/sbin/newfs_hfs", "-v", "Test", device)
+        try Self.run("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, mountPoint.path)
+    }
+
+    deinit {
+        // Together, even with force, macOS often says that the disk is busy.
+        _ = try? Self.run("/sbin/umount", "-f", mountPoint.path)
+        _ = try? Self.run("/usr/bin/hdiutil", "detach", "-force", device)
+    }
+
+    @discardableResult
+    private static func run(_ program: String, _ arguments: String...) throws -> String {
+        let result = try runForDestinationTest(
+            program, arguments, in: FileManager.default.temporaryDirectory)
+        guard result.code == 0 else { throw DestinationTestFailure(result.output) }
+        return result.output
     }
 }

@@ -57,11 +57,8 @@ public struct Status: Codable, Equatable, Sendable {
     /// What the last check found, or nil if all was well. While there is damage, no backup counts as
     /// complete, because it may rely on data that is gone, and nothing is removed.
     public var damage: String?
-    /// Why the last tidy-up could not remove old backups, except for damage.
-    public var tidyUpProblem: String?
-    /// What restic wrote during the last backup that we did not understand. Often harmless, such as
-    /// the greeting of a server, but it could also mean that restic's output has changed.
-    public var unexpectedOutput: [String] = []
+    /// Why the last tidy-up could not remove old backups, or why that did not help, except for damage.
+    public private(set) var tidyUpProblem: String?
 
     /// Creates the status of a Mac that has never been backed up.
     public init() {}
@@ -96,21 +93,30 @@ extension Status {
     private static let limit: TimeInterval = 3 * day
     private static let day: TimeInterval = 24 * 60 * 60
 
-    /// Whether to tidy up after this backup.
-    public func isTidyUpDue(now: Date) -> Bool {
+    /// Whether to tidy up after this backup: once a week, and at once if space runs out. While a problem is
+    /// known, that has to wait for the planned time too.
+    public func isTidyUpDue(
+        now: Date, isSpaceShort: @autoclosure () -> Bool = false
+    ) -> Bool {
         guard let nextTidyUp else { return true }
         // Further away than a week means that the clock was wrong.
-        return now >= nextTidyUp || nextTidyUp > now + 7 * Self.day
+        if now >= nextTidyUp || nextTidyUp > now + 7 * Self.day { return true }
+        return damage == nil && tidyUpProblem == nil && isSpaceShort()
     }
 
-    /// Takes note of a check that found no damage. The next one is due after a week.
+    /// Takes note of a check that found no damage.
     public mutating func recordCleanCheck() {
         damage = nil
     }
 
-    /// Plans the next tidy-up for in a week, or for tomorrow if the check has not ended well.
-    public mutating func planTidyUp(now: Date, wasCheckClean: Bool) {
-        nextTidyUp = now + (wasCheckClean ? 7 : 1) * Self.day
+    /// Takes note of what came of a tidy-up and plans the next one.
+    ///
+    /// - Parameters:
+    ///   - problem: for the user, or nil if there was none or the ``damage`` says it.
+    ///   - days: at most 7.
+    public mutating func planTidyUp(now: Date, problem: String? = nil, inDays days: Double) {
+        tidyUpProblem = problem
+        nextTidyUp = now + days * Self.day
     }
 
     /// Makes the tidy-up due because of a sign of damage. While a problem is known, it stays at once a day.
@@ -146,6 +152,10 @@ extension Status {
         }
         if let tidyUpProblem {
             sentences.append("Old backups are not being removed: \(Self.sentence(tidyUpProblem))")
+            let wait = nextTidyUp?.timeIntervalSince(now) ?? 0
+            sentences.append(
+                "The next try is \(wait > 0 ? "in " + Self.duration(wait) : "with the next backup")."
+            )
         }
         return sentences.joined(separator: " ")
     }
@@ -176,16 +186,19 @@ extension Status {
         return line.hasSuffix(".") ? line : line + "."
     }
 
-    /// Rounds down and never uses weeks, because "1 week ago" would hide up to 6 more days.
+    /// Like ``duration(_:)``, it rounds down and never uses weeks, because "1 week ago" would hide up to 6 more days.
     private static func age(of date: Date, now: Date) -> String {
         let seconds = now.timeIntervalSince(date)
         guard seconds >= 0 else { return "date unknown, the clock was wrong" }
+        return seconds < 60 ? "just now" : duration(seconds) + " ago"
+    }
+
+    private static func duration(_ seconds: TimeInterval) -> String {
         let minutes = Int(seconds / 60)
         switch minutes {
-        case 0: return "just now"
-        case ..<60: return count(minutes, "minute", "minutes") + " ago"
-        case ..<(48 * 60): return count(minutes / 60, "hour", "hours") + " ago"
-        default: return count(minutes / (24 * 60), "day", "days") + " ago"
+        case ..<60: return count(minutes, "minute", "minutes")
+        case ..<(48 * 60): return count(minutes / 60, "hour", "hours")
+        default: return count(minutes / (24 * 60), "day", "days")
         }
     }
 

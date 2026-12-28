@@ -295,7 +295,7 @@ public final class Setup: Sendable {
     static func isLeftOverMountPoint(_ folder: URL, mounts: String = "/Volumes") throws -> Bool {
         let path = try Volumes.realPath(of: folder)
         return try path.hasPrefix(Volumes.realPath(of: URL(filePath: mounts)) + "/")
-            && Volumes.space(at: path)?.volume == Volumes.space(at: mounts)?.volume
+            && Volumes.areOnSameVolume(path, mounts)
     }
 
     /// Creates the repository, or takes the empty one of a setup that was broken off. Any other stays untouched.

@@ -389,9 +389,8 @@ struct SetupTests {
             await #expect(throws: VolumeProblem.self) { try await setup.prepare(.folder(folder)) }
         }
         #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
-        let other = try TestDisk(in: scratch.url)
         let mountPoint = scratch.url.appending(path: "USB")
-        try other.attach(at: mountPoint)
+        let other = try MemoryDisk(at: mountPoint)
         try await setup.prepare(.folder(mountPoint))
         withExtendedLifetime(other) {}
     }

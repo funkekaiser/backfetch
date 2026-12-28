@@ -17,13 +17,14 @@ struct BackupPass: Sendable {
     /// Whether restic may download anything.
     let isDownloading: Bool
     let freeSpace: @Sendable () -> Int64
+    /// The space on the backup disk, or nil if it cannot be measured, as for a server.
+    let backupDisk: @Sendable () -> FullDisk.Space?
     let temporaryFolder: URL
     let onProgress: @Sendable (BackupMessage.Progress) -> Void
     let shouldStop: @Sendable () -> String?
 
     struct Outcome {
         var result: BackupResult
-        var unexpectedOutput: [String]
         /// See ``BackupReport/suggestsDamage``.
         var suggestsDamage: Bool
         /// The ``FragileFile``s that were in use.
@@ -87,7 +88,8 @@ struct BackupPass: Sendable {
             shouldStop: {
                 shouldStop()
                     ?? state.withLock {
-                        $0.watch.reasonToStop(now: Self.uptime, freeSpace: freeSpace())
+                        $0.watch.reasonToStop(
+                            now: Self.uptime, freeSpace: freeSpace(), backupDisk: backupDisk())
                     }
             })
         evictions.finish()
@@ -95,14 +97,12 @@ struct BackupPass: Sendable {
         let (report, inUse) = state.withLock { ($0.report, $0.inUse) }
         if let reason = exit.stopReason {
             return Outcome(
-                result: .failed(reason: reason), unexpectedOutput: report.unrecognized,
-                suggestsDamage: report.suggestsDamage)
+                result: .failed(reason: reason), suggestsDamage: report.suggestsDamage)
         }
         let vanished = report.pathsToCheck.filter(Self.isGone)
         return Outcome(
             result: report.result(exitCode: exit.code, vanished: vanished),
-            unexpectedOutput: report.unrecognized, suggestsDamage: report.suggestsDamage,
-            inUse: inUse.sorted())
+            suggestsDamage: report.suggestsDamage, inUse: inUse.sorted())
     }
 
     private static func isGone(_ path: String) -> Bool {

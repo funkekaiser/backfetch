@@ -61,7 +61,7 @@ struct BackupJobTests {
 
     /// As if the last check had been a week ago.
     func makeTidyUpDue() throws {
-        try changeStatus { $0.planTidyUp(now: .now - 8 * 24 * 60 * 60, wasCheckClean: true) }
+        try changeStatus { $0.planTidyUp(now: .now - 8 * 24 * 60 * 60, inDays: 7) }
     }
 
     @Test func aCompleteBackupIsLabelledAndRemembered() throws {
@@ -420,7 +420,6 @@ struct BackupJobTests {
         // The next backup fits again.
         try FileManager.default.removeItem(atPath: scratch.path(of: "source/big"))
         let status = try job.run()
-        // This has failed on a busy Mac, for a reason that is not known yet.
         #expect(status.lastAttempt?.outcome == .complete(vanished: []), "\(status)")
         withExtendedLifetime(disk) {}
     }

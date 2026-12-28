@@ -25,7 +25,7 @@ extension BackupJobTests {
         job.iCloud = .standIn
         job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
         job.eviction.evict = { _ in }
-        job.freeSpace = { BackupWatch.floor + 500 }
+        job.freeSpace = { DownloadPlan.floor + 500 }
         return job
     }
 
@@ -81,7 +81,7 @@ extension BackupJobTests {
         let repository = try setUp()
         for name in Self.names { try createLargeFile(name) }
         var roomy = try smallMac()
-        roomy.freeSpace = { BackupWatch.floor + 1_000_000 }
+        roomy.freeSpace = { DownloadPlan.floor + 1_000_000 }
         #expect(try roomy.run().lastAttempt?.outcome == .complete(vanished: []))
         #expect(try scratch.calls(of: "ls") == 0)
 
@@ -104,7 +104,7 @@ extension BackupJobTests {
         let repository = try setUp()
         try createLargeFile("large")
         var roomy = try smallMac()
-        roomy.freeSpace = { BackupWatch.floor + 1_000_000 }
+        roomy.freeSpace = { DownloadPlan.floor + 1_000_000 }
         _ = try roomy.run()
 
         let file = scratch.path(of: "source/large")
@@ -172,7 +172,7 @@ extension BackupJobTests {
         try setUp()
         try createLargeFile("large")
         var roomy = try smallMac()
-        roomy.freeSpace = { BackupWatch.floor + 1_000_000 }
+        roomy.freeSpace = { DownloadPlan.floor + 1_000_000 }
         #expect(try roomy.run().lastAttempt?.outcome == .complete(vanished: []))
         try overwriteKeepingTime(scratch.path(of: "source/one.txt"), "two")
         var small = try smallMac()
@@ -192,12 +192,19 @@ extension BackupJobTests {
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
     }
 
-    /// With less free space than has to stay free, everything that is on this Mac is still saved.
+    /// With little free space, everything that is on this Mac is still saved, also if something else uses up a bit
+    /// more meanwhile.
     @Test func aNearlyFullMacStillSavesLocalFiles() throws {
         let repository = try setUp()
         try createLargeFile("cloud", size: 1)
         var job = try smallMac()
-        job.freeSpace = { BackupWatch.floor - 1 }
+        let calls = Mutex(0)
+        job.freeSpace = {
+            calls.withLock {
+                $0 += 1
+                return $0 == 1 ? BackupWatch.floor + 100_000_000 : BackupWatch.floor - 1
+            }
+        }
         #expect(try missed(try job.run()).map(\.path) == [scratch.path(of: "source/cloud")])
         #expect(try filesInSnapshot(repository) == bytes(["one.txt"]))
     }
@@ -246,7 +253,7 @@ extension BackupJobTests {
         #expect(try filesInSnapshot(repository) == bytes(["one.txt"]))
 
         var roomy = try smallMac()
-        roomy.freeSpace = { BackupWatch.floor + 1_000_000 }
+        roomy.freeSpace = { DownloadPlan.floor + 1_000_000 }
         #expect(try roomy.run().lastAttempt?.outcome == .complete(vanished: []))
         let lookups = try scratch.calls(of: "ls")
         #expect(try smallMac().run().lastAttempt?.outcome == .complete(vanished: []))
@@ -260,7 +267,7 @@ extension BackupJobTests {
         let repository = try setUp()
         try createLargeFile("large")
         var roomy = try smallMac()
-        roomy.freeSpace = { BackupWatch.floor + 1_000_000 }
+        roomy.freeSpace = { DownloadPlan.floor + 1_000_000 }
         _ = try roomy.run()
         var small = try smallMac()
         small.restic = try scratch.wrappedRestic(

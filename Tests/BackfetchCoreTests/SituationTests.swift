@@ -22,7 +22,7 @@ struct SituationTests {
         var damaged = status((1, complete))
         damaged.damage = "pack x"
         var full = status((1, complete))
-        full.tidyUpProblem = "no space"
+        full.planTidyUp(now: now, problem: "no space", inDays: 1)
         for (status, dog) in [
             (status((1, complete)), .asleep), (status((5, gap), (1, complete)), .asleep),
             // Waiting is not a problem yet.

@@ -50,8 +50,17 @@ struct ConfigurationTests {
         }
     }
 
+    @Test func overTheSizeLimitTwoPercentMoreThanNeededIsFreed() throws {
+        var configuration = try configuration(sources: ["/a"])
+        #expect(configuration.excess(of: .max) == 0)
+        configuration.sizeLimit = 1000
+        #expect(configuration.excess(of: 1000) == 0 && configuration.excess(of: 1001) == 21)
+        #expect(Configuration.suggestedSizeLimit(filesSize: 500) == 1000)
+    }
+
     @Test func survivesBeingSaved() throws {
-        let original = try configuration(sources: ["/a"], exclusions: ["/a/*/b"])
+        var original = try configuration(sources: ["/a"], exclusions: ["/a/*/b"])
+        original.sizeLimit = 5
         let data = try JSONEncoder().encode(original)
         #expect(try JSONDecoder().decode(Configuration.self, from: data) == original)
     }

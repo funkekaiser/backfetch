@@ -57,6 +57,8 @@ struct RandomHistoryTests {
         print("random histories:", total.sorted { $0.key < $1.key }.map { "\($0) \($1)" })
         // Otherwise the test would prove nothing.
         #expect(total["tidy-ups", default: 0] > 0 && total["removed backups", default: 0] > 0)
+        // Short histories never have more than the 30 days that always stay.
+        if steps >= 100 { #expect(total["removed for space", default: 0] > 0) }
     }
 }
 
@@ -75,6 +77,46 @@ private struct SeededGenerator: RandomNumberGenerator {
 private struct Violation: Error, CustomStringConvertible {
     var description: String
     init(_ description: String) { self.description = description }
+}
+
+/// A made-up backup disk with the real repository on it.
+private final class MadeUpDisk: Sendable {
+    static let size: Int64 = 1_000_000
+    /// 2%.
+    static let margin = size / 50
+
+    struct State {
+        /// Everything on it except the repository.
+        var otherFiles: Int64 = 0
+        /// If something holds on to all that was ever stored, as a snapshot of the disk does, the most that
+        /// was seen so far.
+        var held: Int64?
+    }
+
+    let state = Mutex(State())
+    private let repository: String
+
+    init(repository: String) { self.repository = repository }
+
+    var isHeld: Bool { state.withLock { $0.held != nil } }
+
+    var free: Int64 {
+        var used: Int64 = 0
+        for folder in ["data", "index", "snapshots"] {
+            let path = repository + "/" + folder
+            // restic may just be removing one of them.
+            for file in (try? FileManager.default.subpathsOfDirectory(atPath: path)) ?? [] {
+                var info = stat()
+                if lstat(path + "/" + file, &info) == 0, info.st_mode & S_IFMT == S_IFREG {
+                    used += Int64(info.st_size)
+                }
+            }
+        }
+        return state.withLock { state in
+            if let held = state.held { state.held = max(held, used) }
+            return max(0, Self.size - state.otherFiles - max(used, state.held ?? 0))
+        }
+    }
 }
 
 private final class RandomHistory {
@@ -106,8 +148,11 @@ private final class RandomHistory {
         var command: String
         var exitCode: Int
         var arguments: String
-        /// "forget" for old backups, not for the copy of a parent.
-        var removesBackups: Bool { command == "forget" && arguments.contains("--keep-") }
+        /// "forget" with rules, not with IDs.
+        var thinsOut: Bool { command == "forget" && arguments.contains("--keep-") }
+        var ids: Set<String> {
+            Set(arguments.split(separator: " ").map(String.init).filter { $0.count == 64 })
+        }
     }
 
     private(set) var log: [String] = []
@@ -128,6 +173,11 @@ private final class RandomHistory {
     private var realTime: Date
     private var clockError: TimeInterval = 0
     private var damage: Damage?
+    private let disk: MadeUpDisk
+    private var isNearlyFull = false
+    private var limit: Int64?
+    /// Until then, there may be no other clean-up, because removing for space did not help the last time.
+    private var pauseEnd: Date?
 
     // What is in the repository.
     private var saved: [String: Saved] = [:]
@@ -145,6 +195,7 @@ private final class RandomHistory {
     init(seed: UInt64) throws {
         random = SeededGenerator(state: seed)
         scratch = try Scratch()
+        disk = MadeUpDisk(repository: scratch.path(of: "repo"))
         store = try JSONStore(folder: scratch.url.appending(path: "Application Support"))
         try scratch.createQuickRepository()
         restic = scratch.restic()
@@ -156,7 +207,7 @@ private final class RandomHistory {
             restic: try scratch.fakeRestic(
                 """
                 for argument in "$@"; do case "$argument" in
-                  backup|cat|check|forget|list|ls|prune|rewrite|snapshots|tag|unlock) command=$argument; break ;;
+                  backup|cat|check|forget|list|ls|prune|rewrite|snapshots|stats|tag|unlock) command=$argument; break ;;
                 esac; done
                 real='\(scratch.restic().executable.path)'
                 all="$*"
@@ -196,11 +247,20 @@ private final class RandomHistory {
         try changeFiles()
         try changeClock()
         try changeRepository()
+        changeDisk()
         let time = Date(
             timeIntervalSince1970: (realTime + clockError).timeIntervalSince1970.rounded(.down))
         job.now = { time }
         let hasLittleSpace = chance(0.05)
-        job.freeSpace = { BackupWatch.floor + (hasLittleSpace ? 20 : 100_000_000_000) }
+        job.freeSpace = { DownloadPlan.floor + (hasLittleSpace ? 20 : 100_000_000_000) }
+        job.diskSpace = { [disk] path in
+            // The other one is the Mac's.
+            guard path.hasSuffix("/repo") else { return .init(free: .max, size: .max) }
+            return .init(free: disk.free, size: MadeUpDisk.size)
+        }
+        try changeLimit()
+        // It can also get there while the backup runs.
+        isNearlyFull = disk.free < 2 * MadeUpDisk.margin
 
         let problem = try chooseProblem()
         let marker = scratch.path(of: "waiting")
@@ -209,7 +269,8 @@ private final class RandomHistory {
         log.append(
             "\(time.formatted(.iso8601)) error \(Int(clockError)) problem: \(problem ?? "none") "
                 + "locked: \(locked.sorted()) disk: \(isDiskConnected) space: \(!hasLittleSpace) "
-                + "damage: \(damage.map { "\($0.file)" } ?? "none")")
+                + "damage: \(damage.map { "\($0.file)" } ?? "none") "
+                + "backup disk: \(disk.free) held: \(disk.isHeld) limit: \(limit ?? 0)")
         let status = try job.run(shouldStop: {
             FileManager.default.fileExists(atPath: marker) ? "stopped" : nil
         })
@@ -220,11 +281,14 @@ private final class RandomHistory {
             "  -> \(status.lastAttempt.map { describe($0.outcome) } ?? "") "
                 + "damage: \(status.damage ?? "none") problem: \(status.tidyUpProblem ?? "none")\n     "
                 + calls.map { "\($0.command) \($0.exitCode)" }.joined(separator: ", "))
-        try verify(status, calls, time: time, problem: problem, hasLittleSpace: hasLittleSpace)
+        try verify(
+            status, calls, time: time, problem: problem,
+            hasLittleSpace: hasLittleSpace)
         if let statusBefore, chance(0.03) {
             // As if Backfetch had crashed before it saved anything.
             log.append("  the status is lost")
             try statusBefore.write(to: store.folder.appending(path: FileName.status))
+            pauseEnd = nil
         }
     }
 
@@ -305,7 +369,7 @@ private final class RandomHistory {
     private func changeClock() throws {
         let hour = 3600.0
         realTime +=
-            (pick([0.1, 0.1, 0.1, 0.2, 0.3, 0.5, 1, 1, 2, 5, 24, 72, 8 * 24, 31 * 24]) ?? 1) * hour
+            (pick([0.1, 0.1, 0.2, 0.5, 1, 2, 5, 24, 24, 24, 72, 8 * 24, 31 * 24]) ?? 1) * hour
             // So that no two backups have the same time.
             + Double(Int.random(in: 1..<300, using: &random))
         if clockError == 0, chance(0.06) {
@@ -349,6 +413,47 @@ private final class RandomHistory {
             damage = .changed(file, original: original)
         }
         count("damaged files")
+    }
+
+    /// Somebody saves other files on the backup disk, or deletes them again.
+    private func changeDisk() {
+        let (fills, empties, holds) = (chance(0.06), chance(0.2), chance(0.3))
+        let left = Int64.random(in: 0..<2 * MadeUpDisk.margin, using: &random)
+        let free = disk.free
+        disk.state.withLock { disk in
+            if disk.otherFiles > 0, empties {
+                disk.otherFiles = 0
+                disk.held = nil
+            } else if disk.otherFiles == 0, fills {
+                disk.otherFiles = max(0, free - left)
+                if holds { disk.held = 0 }
+            }
+        }
+    }
+
+    /// Somebody sets a size limit close to what the backups take now, or removes it again.
+    private func changeLimit() throws {
+        let old = limit
+        if limit != nil {
+            if chance(0.1) { limit = nil }
+        } else if damage == nil, chance(0.1) {
+            limit = max(1, try size() + Int64.random(in: -3000..<1000, using: &random))
+        }
+        guard limit != old,
+            var configuration = try store.read(Configuration.self, from: FileName.config)
+        else { return }
+        configuration.sizeLimit = limit
+        try store.write(configuration, to: FileName.config)
+    }
+
+    /// What the data of all backups takes.
+    private func size() throws -> Int64 {
+        let (code, lines) = try run(["stats", "--json", "--mode", "raw-data", "--no-lock"])
+        let json = try JSONSerialization.jsonObject(with: Data((lines.last ?? "").utf8))
+        guard code == 0, let size = (json as? [String: Any])?["total_size"] as? Int64 else {
+            throw Violation("no size: \(lines)")
+        }
+        return size
     }
 
     /// The file comes back, unless it was removed for good in the meantime or restic has cleaned up without
@@ -396,6 +501,14 @@ private final class RandomHistory {
             "killed forget": killed("forget"),
             "killed prune": killed("prune"),
             "killed backup": killed("backup"),
+            // restic ends by itself then and leaves no lock.
+            "full disk": """
+            if [ $command = backup ]; then
+              after=0.1; run_and_kill "$@"; rm -f '\(scratch.path(of: "repo/locks"))'/*
+              echo '{"message_type":"exit_error","code":1,"message":"Fatal: no space left on device"}'
+              note 1
+            fi
+            """,
             "unplugged after the scan": """
             if [ $command = backup ] && [ -e '\(scratch.path(of: "disk"))' ]; then
               mv '\(scratch.path(of: "disk"))' '\(scratch.path(of: "disk-away"))'
@@ -488,8 +601,10 @@ private final class RandomHistory {
 
         // 1. The only thing that removes backups, and what has to come before it.
         let removed = before.filter { now[$0.key] == nil && !$0.value.isCopyOfParent }
-        let removal = calls.firstIndex { $0.removesBackups }
-        try require(calls.count { $0.removesBackups } <= 1, "removed twice")
+        let removal = calls.firstIndex { $0.thinsOut }
+        try require(calls.count { $0.thinsOut } <= 1, "removed twice")
+        let removedForSpace = try verifyMakingRoom(
+            status, calls, before: before, removed: removed, time: time, problem: problem)
         if let removal {
             let checks = calls[..<removal].indices.filter { calls[$0].command == "check" }
             guard let check = checks.last, checks.allSatisfy({ calls[$0].exitCode == 0 }) else {
@@ -497,7 +612,7 @@ private final class RandomHistory {
             }
             let between = calls[(check + 1)..<removal].map(\.command)
             try require(
-                between.allSatisfy { ["snapshots", "forget"].contains($0) },
+                between.allSatisfy { ["snapshots", "forget", "stats"].contains($0) },
                 "not right before: \(between)")
             let later = before.values.filter { !$0.isCopyOfParent && $0.time > time }
             try require(later.isEmpty, "removed although the clock is wrong")
@@ -532,6 +647,7 @@ private final class RandomHistory {
             for (label, snapshots) in Dictionary(grouping: labelled, by: \.label) {
                 let left = Set(now.values.filter { $0.label == label }.map(\.time))
                 let expected = BackupJobTests.kept(of: snapshots.map(\.time))
+                    .subtracting(removedForSpace)
                 try require(left == expected, "\(label): \(left) instead of \(expected)")
             }
             try require(
@@ -566,6 +682,93 @@ private final class RandomHistory {
         }
     }
 
+    /// The second removal: only if space runs out, only what may go, the oldest first, and never for nothing.
+    /// Returns the times of what it removed.
+    private func verifyMakingRoom(
+        _ status: Status, _ calls: [Call], before: [String: Saved], removed: [String: Saved],
+        time: Date, problem: String?
+    ) throws -> Set<Date> {
+        let backups = before.filter { !$0.value.isCopyOfParent }
+        let removals = calls.indices.filter {
+            calls[$0].command == "forget" && !calls[$0].ids.isDisjoint(with: backups.keys)
+        }
+        let didNotAppear = RepositoryError.spaceDidNotAppear.description
+        if status.tidyUpProblem == RepositoryError.tooLittleSpace.description,
+            calls.contains(where: \.thinsOut)
+        {
+            count("too little space")
+        }
+        let isFailed = if case .failed = status.lastAttempt?.outcome { true } else { false }
+        // A sign of damage brings the next turn forward, and so does a clock that jumps back.
+        if problem != nil || damage != nil || status.damage != nil { pauseEnd = nil }
+        if calls.contains(where: { $0.command == "check" }) {
+            try require(
+                pauseEnd.map { time >= $0 || $0 > time + 7 * 24 * 3600 } ?? true,
+                "tried again although it did not help")
+            pauseEnd = nil
+        }
+        guard let index = removals.first else {
+            if let limit, damage == nil, problem == nil, !isFailed, status.damage == nil,
+                status.tidyUpProblem == nil
+            {
+                try require(try size() <= limit, "over the limit, and nothing happens")
+            }
+            return []
+        }
+        let removal = calls[index]
+        try require(removals.count == 1, "removed twice for space")
+        try require(isFailed || limit != nil, "removed for space without a need")
+        // The rest of what comes before it is verified with the first removal.
+        guard let first = calls.firstIndex(where: { $0.thinsOut }), first < index else {
+            throw Violation("removed for space without thinning out")
+        }
+        try require(
+            calls[first..<index].allSatisfy {
+                ["snapshots", "forget", "prune", "stats"].contains($0.command) && $0.exitCode == 0
+            }, "removed for space after a problem")
+
+        func day(_ backup: Saved) -> Int { Int(backup.time.timeIntervalSince1970) / 86400 }
+        // The new one counts as well, but is never one of those that may go.
+        let labelled = backups.merging(saved) { old, _ in old }
+            .filter { !$0.value.isCopyOfParent && $0.value.hasLabel }
+        let recentDays = Set(labelled.values.map(day)).sorted().suffix(30)
+        let newestComplete = labelled.values.filter { $0.tags.contains("complete") }
+            .map(\.time).max()
+        guard let newestComplete else { throw Violation("removed without a complete backup") }
+        let removable = labelled.filter {
+            !recentDays.contains(day($0.value)) && $0.value.time != newestComplete
+        }
+        try require(
+            removal.ids.isSubset(of: removable.keys), "removed one that is protected: \(removal)")
+        // Fewer if it was killed.
+        let times = Set(removal.ids.compactMap { removed[$0]?.time })
+        gone.formUnion(times)
+        guard removal.exitCode == 0 else { return times }
+
+        try require(removal.ids.isSubset(of: removed.keys), "not removed: \(removal)")
+        let older = removable.filter {
+            removed[$0.key] == nil && $0.value.time < (times.max() ?? time)
+        }
+        try require(older.isEmpty, "an older one is still there: \(older)")
+        count("removed for space", times.count)
+        if let limit, !isFailed {
+            count("removed for the limit", times.count)
+            if status.tidyUpProblem == nil, calls.last?.exitCode == 0 {
+                try require(try size() <= limit - limit / 50, "removed too few for the limit")
+            }
+        } else if status.tidyUpProblem == didNotAppear {
+            // All data is in a few files here, and the free space can be too small to write one of them again.
+            let largest = try scratch.dataFiles().values.max() ?? 0
+            try require(disk.isHeld || Int64(largest) > disk.free / 2, "the space is there")
+            count("space did not appear")
+            pauseEnd = time + 7 * 24 * 3600
+        } else if calls.last?.command == "prune", calls.last?.exitCode == 0 {
+            // At least half of 2%, because half of what was missing is enough.
+            try require(disk.free >= MadeUpDisk.margin, "removed for nothing: \(disk.free)")
+        }
+        return times
+    }
+
     /// If restic has removed old data without the damaged file, nothing needs it, and it must not come back.
     private func giveUpDamagedFile() throws {
         switch damage {
@@ -589,9 +792,10 @@ private final class RandomHistory {
             throw Violation("waiting for a disk that is there")
         case .failed(let reason):
             count("failed backups")
-            try require(problem == "killed backup" || damage != nil, "failed: \(reason)")
-            try require(
-                new.isEmpty || problem == "killed backup", "failed, but there is a snapshot")
+            let isExpected =
+                isNearlyFull || ["killed backup", "full disk"].contains(problem)
+            try require(isExpected || damage != nil, "failed: \(reason)")
+            try require(new.isEmpty || isExpected, "failed, but there is a snapshot")
             return
         case .complete, .incomplete:
             try require(

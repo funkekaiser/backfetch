@@ -65,7 +65,7 @@ struct RepositoryTests {
         let calls: [() throws -> Void] = [
             { try repository.open() }, { _ = try repository.snapshots() },
             { try repository.unlockStale() }, { try repository.check() },
-            { try repository.prune() },
+            { try repository.prune(isSpaceShort: false) },
         ]
         for call in calls {
             let error = #expect(throws: RepositoryError.self) { try call() }
@@ -196,7 +196,7 @@ struct RepositoryTests {
         let removed = try backUp().id
         #expect(try repository.output(["forget", removed]).exit.code == 0)
         #expect(try scratch.dataFiles().values.reduce(0, +) > 5_000_000)
-        try repository.prune()
+        try repository.prune(isSpaceShort: false)
         #expect(Set(try scratch.dataFiles().keys) == before)
         #expect(try repository.snapshots().map(\.id) == [kept])
         try repository.check()
@@ -230,7 +230,7 @@ struct RepositoryTests {
 
         func expectLocked() {
             let error = #expect(throws: RepositoryError.self) {
-                try repository.prune()
+                try repository.prune(isSpaceShort: false)
             }
             guard case .restic(.locked, _) = error else {
                 Issue.record("expected a lock, got \(String(describing: error))")
@@ -243,7 +243,7 @@ struct RepositoryTests {
         holder.waitUntilExit()
         expectLocked()
         try repository.unlockStale()
-        try repository.prune()
+        try repository.prune(isSpaceShort: false)
     }
 
     /// Real output of `restic check` for a server that refuses the key.

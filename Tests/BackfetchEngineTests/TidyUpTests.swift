@@ -78,7 +78,7 @@ extension BackupJobTests {
         try changeStatus { $0.damage = "pack x does not exist" }
         var job = job
         job.iCloud = .standIn
-        job.freeSpace = { BackupWatch.floor + 500 }
+        job.freeSpace = { DownloadPlan.floor + 500 }
         let status = try job.run()
         #expect(status.damage == nil && status.lastComplete == nil)
         #expect(try repository.snapshots().map(\.isComplete) == [false])
@@ -151,6 +151,19 @@ extension BackupJobTests {
         #expect(try repository.snapshots().contains { $0.id == intact })
     }
 
+    /// A small disk with little space left is not the reason for everything that goes wrong.
+    @Test func aParentThatCannotBeReducedStopsNoBackupOnASmallDisk() throws {
+        try setUp()
+        _ = try job.run()
+        #expect(chmod(scratch.path(of: "source/one.txt"), 0o600) == 0)
+        var job = try job(
+            "if [ $command = rewrite ]; then echo 'Fatal: tree abc not found' >&2; exit 1; fi")
+        job.diskSpace = { _ in .init(free: 450_000_000, size: 10_000_000_000) }
+        let status = try job.run()
+        #expect(status.lastAttempt?.outcome == complete)
+        #expect(try scratch.calls(of: "rewrite") == 1 && scratch.calls(of: "check") == 1)
+    }
+
     /// The script never ends by itself.
     @Test func aCheckThatRunsOutOfTimeIsNotClean() throws {
         try setUp()
@@ -189,9 +202,11 @@ extension BackupJobTests {
         })
         #expect(FileManager.default.fileExists(atPath: marker))
         #expect(status.lastAttempt?.outcome == .complete(vanished: []))
-        #expect(status.tidyUpProblem == nil && status.damage == nil)
-        // All of it is still due, because nothing may be removed without a check right before.
-        #expect(status.isTidyUpDue(now: .now))
+        #expect(status.damage == nil)
+        // From the check on, it is a problem like any other.
+        #expect((status.tidyUpProblem == nil) == (command == "check"))
+        #expect(status.isTidyUpDue(now: .now, isSpaceShort: true) == (command == "check"))
+        #expect(status.isTidyUpDue(now: .now + 24 * 3600))
         // Nothing else is started either.
         #expect(try scratch.calls(of: "prune") == (command == "prune" ? 1 : 0))
         #expect(try repository.snapshots().map(\.isComplete) == [true])
@@ -261,8 +276,7 @@ extension BackupJobTests {
             let status = try job.run()
             #expect(status.lastAttempt?.outcome == .complete(vanished: []))
             #expect(status.tidyUpProblem?.contains("not allowed") == true)
-            // If the check was clean, there is no hurry.
-            #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60) == (command == "check"))
+            #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60))
         }
         #expect(try scratch.calls(of: "check") == 1)
         #expect(try scratch.calls(of: "prune") == 0)
@@ -310,13 +324,14 @@ extension BackupJobTests {
     @Test func ifNoDiskIsFullTheReasonIsRestics() throws {
         try setUp()
         let message = "Fatal: quota: no space left on device"
-        let status = try job(
+        var job = try job(
             """
             if [ $command = backup ]; then
               echo '{"message_type":"exit_error","code":1,"message":"\(message)"}' >&2; exit 1
             fi
-            """
-        ).run()
+            """)
+        job.diskSpace = { _ in nil }
+        let status = try job.run()
         guard case .failed(let reason) = status.lastAttempt?.outcome else {
             Issue.record("expected a failure")
             return
@@ -335,7 +350,7 @@ extension BackupJobTests {
         try changeStatus { $0.damage = damage }
         let snapshots = try Repository(restic: scratch.restic()).snapshots()
         let before = Set(try scratch.dataFiles().keys)
-        let prunes = try scratch.calls(of: "prune")
+        let checks = try scratch.calls(of: "check")
 
         try scratch.writeRandomFile("source/big", megabytes: 40)
         #expect(
@@ -346,36 +361,12 @@ extension BackupJobTests {
         } else {
             #expect(after.isStrictSuperset(of: before))
         }
-        #expect(try scratch.calls(of: "prune") == prunes + (damage == nil ? 1 : 0))
+        #expect(try scratch.calls(of: "check") == checks + (damage == nil ? 1 : 0))
         #expect(try Repository(restic: scratch.restic()).snapshots() == snapshots)
         withExtendedLifetime(disk) {}
     }
 
-    /// Without that, no backup would ever succeed again, although only the usual removal is missing. It
-    /// removes no more than it would have otherwise.
-    @Test func aFullBackupDiskDoesNotStopATidyUpThatIsDue() throws {
-        let disk = try setUpOnSmallDisk()
-        let repository = Repository(restic: scratch.restic())
-        let first = try backUp(hour: 0).time
-        try scratch.writeRandomFile("source/big", megabytes: 10)
-        try backUp(hour: 0.1)
-        try FileManager.default.removeItem(atPath: scratch.path(of: "source/big"))
-        let last = try backUp(hour: 0.2).time
-        try scratch.writeRandomFile("source/big", megabytes: 14)
-        #expect(try backUp(hour: 0.3).status.lastAttempt?.outcome == full)
-        #expect(try times(in: repository).count == 3)
-
-        let (status, time) = try backUp(hour: 0.4, tidyUp: true)
-        #expect(status.lastAttempt?.outcome == full && status.tidyUpProblem == nil)
-        #expect(status.nextTidyUp == time + 7 * 24 * 3600)
-        #expect(try times(in: repository) == [first, last])
-        #expect(try backUp(hour: 0.5).status.lastAttempt?.outcome == complete)
-        withExtendedLifetime(disk) {}
-    }
-
     // MARK: - Removing old backups
-
-    private var full: Status.Outcome { .failed(reason: FullDisk.backupDisk.explanation) }
 
     private var complete: Status.Outcome { .complete(vanished: []) }
 
@@ -389,7 +380,7 @@ extension BackupJobTests {
         var job = try job(script)
         job.now = { time }
         try changeStatus {
-            $0.planTidyUp(now: tidyUp ? time - 8 * 24 * 3600 : time, wasCheckClean: true)
+            $0.planTidyUp(now: tidyUp ? time - 8 * 24 * 3600 : time, inDays: 7)
         }
         return (try job.run(), time)
     }
@@ -434,10 +425,10 @@ extension BackupJobTests {
             }
         }
         // Two in every hour of the last days, and before that two a day.
-        let hours = (0..<200).flatMap {
+        let hours = (0..<60).flatMap {
             [start - Double($0) * 3600, start - Double($0) * 3600 - 60]
         }
-        let days = (9..<100).flatMap { day in
+        let days = (3..<100).flatMap { day in
             [0, 60].map { start - Double(day) * 24 * 3600 - Double($0) }
         }
         makeBackups("complete", at: hours + days)
@@ -454,17 +445,18 @@ extension BackupJobTests {
         #expect(Set(left.filter { !$0.isComplete }.map(\.time)) == [gap, start - 600])
         let expected = Self.kept(of: hours + days)
         #expect(Set(left.filter(\.isComplete).map(\.time)) == expected)
-        #expect(expected.count > 168 + 20)
+        #expect(expected.count > 24 + 30)
     }
 
     /// Written again, more simply, instead of asking the code under test.
     static func kept(of times: [Date]) -> Set<Date> {
-        var calendar = Calendar(identifier: .gregorian)
+        // Its weeks begin on Monday, as for restic.
+        var calendar = Calendar(identifier: .iso8601)
         calendar.timeZone = .gmt
         var kept = Set([times.min()].compactMap { $0 })
         let units: [(Set<Calendar.Component>, Int)] = [
-            ([.year, .month, .day, .hour], 168), ([.year, .month, .day], 30),
-            ([.year, .month], .max),
+            ([.year, .month, .day, .hour], 24), ([.year, .month, .day], 30),
+            ([.yearForWeekOfYear, .weekOfYear], .max),
         ]
         for (unit, limit) in units {
             let last = Dictionary(grouping: times) { calendar.dateComponents(unit, from: $0) }
@@ -620,6 +612,7 @@ extension BackupJobTests {
                 #"if !ids.isEmpty { try run(["forget", "--"] + ids, shortCommandLimit) }"#,
                 // In `Repository.tidyUp`.
                 "try run(Retention.forgetArguments, longCommandLimit)",
+                #"try run(["forget", "--"] + old.map(\.id), longCommandLimit)"#,
                 "public static let forgetArguments = [",
                 #""forget", "--tag", "\(tag),\(complete)", "--tag", "\(tag),\(incomplete)","#,
             ])

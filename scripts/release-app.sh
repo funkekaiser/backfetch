@@ -11,7 +11,7 @@ VERSION=$2
 OUT=build/release
 ZIP=Backfetch-$VERSION.zip
 
-fail() { echo "error: $1" >&2; exit 1; }
+fail() { echo "::error::$1"; exit 1; }  # GitHub shows it at the top of the run.
 
 [ "${GITHUB_ACTIONS:-}" = true ] || fail "this changes the list of keychains, so it only runs on GitHub"
 for name in SIGNING_CERTIFICATE SIGNING_CERTIFICATE_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER; do
@@ -25,8 +25,7 @@ for program in MacOS/Backfetch Helpers/restic; do
   [ "$(lipo -archs "$APP/Contents/$program")" = "x86_64 arm64" ] || fail "$program lacks a kind of processor"
 done
 
-umask 077
-TMP=$(mktemp -d)
+TMP=$(mktemp -d)  # Only this user can open it.
 KEYCHAIN=$TMP/signing.keychain-db
 cleanup() {
   security delete-keychain "$KEYCHAIN" 2>/dev/null || true
@@ -69,6 +68,7 @@ xcrun stapler staple "$APP"
 xcrun stapler validate "$APP"
 codesign --verify --strict --deep "$APP"
 spctl --assess --type execute --verbose=2 "$APP" || fail "macOS would not open this app"
+[ -z "$(find "$APP" ! -perm -a=r)" ] || fail "other users of a Mac could not read all files of this app"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"

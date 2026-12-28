@@ -212,10 +212,8 @@ struct ICloudScanTests {
 
     // MARK: - Changes that restic would not notice
 
-    /// Everything that was created from now on, whatever its time says.
-    private var sinceNow: UnnoticedChange {
-        UnnoticedChange(parentStart: .now, parentEnd: nil, now: .now)
-    }
+    /// Everything that was created since this test began, whatever its time says.
+    private let sinceStart = UnnoticedChange(parentStart: .now, parentEnd: nil, now: .now)
 
     @Test func aFolderStandsForItsFilesOnlyIfAllOfThemAreMeant() throws {
         for path in ["all/a", "all/sub/b", "all/skipped/c", "mixed/sub/d", "mixed/sub/e", "f"] {
@@ -226,7 +224,7 @@ struct ICloudScanTests {
         try scratch.write("inside", to: "source/beside/cloud/h")
         try scratch.setICloudOnly("source/beside/cloud", true)
         let exclusion = try #require(Exclusion(rawValue: "skipped"))
-        let scan = try scratch.scan(["source"], exclusions: [exclusion], change: sinceNow)
+        let scan = try scratch.scan(["source"], exclusions: [exclusion], change: sinceStart)
         #expect(
             Set(scan.unnoticed)
                 == Set(
@@ -234,7 +232,7 @@ struct ICloudScanTests {
                         .map { scratch.path(of: "source/" + $0) }))
         #expect(try scratch.scan(["source"]).unnoticed.isEmpty)
         #expect(
-            try scratch.scan(["source/f"], change: sinceNow).unnoticed
+            try scratch.scan(["source/f"], change: sinceStart).unnoticed
                 == [scratch.path(of: "source/f")])
     }
 
@@ -251,7 +249,7 @@ struct ICloudScanTests {
             return FileSystem.real.openFolder($0)
         }
         #expect(
-            try scratch.scan(["source"], change: sinceNow, system: system).unnoticed
+            try scratch.scan(["source"], change: sinceStart, system: system).unnoticed
                 == [scratch.path(of: "source/folder/a")])
     }
 
@@ -261,7 +259,7 @@ struct ICloudScanTests {
         let folder = scratch.path(of: "source/locked")
         #expect(chmod(folder, 0) == 0)
         defer { chmod(folder, 0o755) }
-        #expect(try scratch.scan(["source"], change: sinceNow).unnoticed == [folder])
+        #expect(try scratch.scan(["source"], change: sinceStart).unnoticed == [folder])
         #expect(try scratch.scan(["source"]).unnoticed.isEmpty)
     }
 
@@ -272,7 +270,7 @@ struct ICloudScanTests {
         let folder = scratch.path(of: "source/names only")
         #expect(chmod(folder, 0o400) == 0)
         defer { chmod(folder, 0o755) }
-        #expect(try scratch.scan(["source"], change: sinceNow).unnoticed == [folder])
+        #expect(try scratch.scan(["source"], change: sinceStart).unnoticed == [folder])
 
         #expect(chmod(folder, 0o755) == 0)
         var system = FileSystem.standIn
@@ -282,9 +280,9 @@ struct ICloudScanTests {
         }
         let source = scratch.path(of: "source")
         #expect(
-            try scratch.scan(["source"], change: sinceNow, system: system).unnoticed == [source])
+            try scratch.scan(["source"], change: sinceStart, system: system).unnoticed == [source])
         let missing = scratch.path(of: "missing/disk")
-        #expect(try scratch.scan(["missing/disk"], change: sinceNow).unnoticed == [missing])
+        #expect(try scratch.scan(["missing/disk"], change: sinceStart).unnoticed == [missing])
     }
 
     /// One file that restic can compare is enough to keep its folder, or it would be read as well.
@@ -296,7 +294,7 @@ struct ICloudScanTests {
         while Date.now.timeIntervalSince1970 < Double(info.st_ctimespec.tv_sec + 1) {
             usleep(10_000)
         }
-        let change = sinceNow
+        let change = UnnoticedChange(parentStart: .now, parentEnd: nil, now: .now)
         try scratch.write("new", to: "source/folder/sub/new")
         try scratch.write("new", to: "source/folder/other/new")
         #expect(

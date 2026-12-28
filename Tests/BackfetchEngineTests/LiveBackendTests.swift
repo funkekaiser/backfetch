@@ -178,6 +178,72 @@ struct LiveBackendTests {
 
     // MARK: - Settings
 
+    /// The app can be opened again meanwhile, and its hourly repair must not turn the backups on.
+    @Test func turnedOffItStaysOffUntilItIsTurnedOn() async throws {
+        await #expect(throws: NotSetUp.self) { try await backend.turnOff() }
+        await #expect(throws: NotSetUp.self) { try await backend.turnOn() }
+        try test.setUp()
+        let status = try test.job.run()
+        var backend = backend
+        let launchctl = try test.scratch.fakeRestic(
+            """
+            cd '\(test.scratch.url.path)'; echo $1 >>calls
+            [ -f "refuse-$1" ] && exit 5
+            case $1 in
+              print) [ -f loaded ] || exit 113 ;;
+              bootout) [ -f loaded ] || exit 3; rm loaded ;;
+              bootstrap) touch loaded ;;
+            esac
+            """
+        ).executable
+        backend.launchJob.launchctl = launchctl
+        let folder = backend.launchJob.folder
+        func files() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        }
+        let both = ["app.backfetch.job.plist", "app.backfetch.login.plist"]
+        try await backend.repairBackgroundJob()
+        #expect(try files() == both)
+        let before = try #require(try await backend.settings())
+
+        try await backend.turnOff()
+        #expect(try files().isEmpty)
+        #expect(try await backend.situation() == .turnedOff(status))
+        // As after a restart of the app.
+        try await backend.repairBackgroundJob()
+        #expect(try files().isEmpty)
+        #expect(try test.scratch.calls(of: "bootstrap") == 1)
+        await #expect(throws: TurnedOff.self) { try await backend.backUpNow() }
+        #expect(!isRequested)
+        // Even if launchd still starts the job.
+        #expect(throws: TurnedOff.self) { try test.job.run() }
+        #expect(try await backend.snapshots().count == 1)
+        // Other changes do not turn it on.
+        try await backend.setOpensAtLogin(true)
+        try await backend.change(Selection())
+        #expect(try await backend.situation() == .turnedOff(status))
+        #expect(try files().isEmpty)
+        try test.save(before)
+        try await backend.turnOff()
+
+        try await backend.turnOn()
+        #expect(try files() == both && isRequested)
+        #expect(try await backend.settings() == before)
+        #expect(try await backend.situation() == .idle(status))
+        #expect(try test.scratch.calls(of: "bootstrap") == 2)
+
+        // Launchd refuses. The choice counts all the same, and the next repair does the rest.
+        try test.scratch.write("", to: "refuse-bootout")
+        await #expect(throws: LaunchProblem.notTurnedOff(5)) { try await backend.turnOff() }
+        #expect(try await backend.situation() == .turnedOff(status))
+        await #expect(throws: LaunchProblem.notTurnedOff(5)) {
+            try await backend.repairBackgroundJob()
+        }
+        try FileManager.default.removeItem(atPath: test.scratch.path(of: "refuse-bootout"))
+        try await backend.repairBackgroundJob()
+        #expect(!FileManager.default.fileExists(atPath: test.scratch.path(of: "loaded")))
+    }
+
     @Test func aNewSelectionKeepsAllOtherSettings() async throws {
         await #expect(throws: NotSetUp.self) { try await backend.change(Selection()) }
         #expect(try await backend.settings() == nil)

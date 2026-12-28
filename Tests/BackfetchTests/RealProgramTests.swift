@@ -204,6 +204,34 @@ struct RealProgramTests {
         #expect(try program.backUp() == .complete(vanished: []))
     }
 
+    @Test func turnedOffDuringABackupItStopsAndMakesNoMore() async throws {
+        #expect(try program.backUp() == .complete(vanished: []))
+        try program.createSlowFile()
+        #expect(try program.run("cli", "backup").code == 0)
+        try program.wait { try program.run("cli", "status").output.contains(" files, ") }
+        let backend = try program.backend()
+        try await backend.turnOff()
+        try program.waitForJob()
+        #expect(try !program.isBackupRunning())
+        #expect(try program.run("cli", "status").output.hasPrefix("Turned off\nNo backups are"))
+        // As launchd would start it if it still had the job.
+        try program.store.remove(FileName.status)
+        for arguments in [["run"], ["cli", "backup"]] {
+            let (process, output) = try program.start(arguments)
+            process.waitUntilExit()
+            #expect(process.terminationStatus != 0)
+            #expect(try String(contentsOf: output, encoding: .utf8).contains("is turned off"))
+        }
+        #expect(try program.repository.snapshots().count == 1)
+        #expect(!(try program.run("cli", "snapshots").output.isEmpty))
+
+        try program.removeSlowFile()
+        try await backend.turnOn()
+        try program.waitForJob()
+        #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try program.repository.snapshots().count == 2)
+    }
+
     /// Something can always hang in a way that nobody has thought of.
     @Test func aJobThatDoesNotStopEndsAnyway() throws {
         let marker = program.folder.appending(path: "waiting").path

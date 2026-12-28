@@ -61,7 +61,8 @@ struct NoticeSchedule {
         switch state {
         case .loading, .known(.stopped): return nil
         case .unreadable, .damagedSettings: return [.unreadable]
-        case .known(.notSetUp): return []
+        // By choice, so nothing is wrong, except if turning off did not work.
+        case .known(.notSetUp), .known(.turnedOff): return []
         case .known(.running(_, let before)):
             guard before.lastAttempt != nil else { return nil }
             status = before
@@ -80,6 +81,7 @@ struct NoticeSchedule {
     }
 
     private func tooOld(_ state: AppModel.State, now: Date) -> Set<Problem> {
+        if case .known(.turnedOff) = state { return [] }
         guard let status = state.status, status.lastAttempt != nil,
             status.isCompleteBackupTooOld(now: now)
         else { return [] }
@@ -89,6 +91,9 @@ struct NoticeSchedule {
     private static func notice(
         for state: AppModel.State, jobProblem: String?, now: Date
     ) -> Notice {
+        if case .known(.turnedOff) = state, let jobProblem {
+            return Notice(title: "Backfetch needs your attention", text: jobProblem)
+        }
         guard let status = state.status else {
             return Notice(title: "Backfetch needs your attention", text: state.words(now: now))
         }

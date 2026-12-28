@@ -89,6 +89,56 @@ struct AppModelTests {
         #expect(model.jobProblem == nil)
     }
 
+    @Test func turningOffAndOnAgainIsNoAlarm() async throws {
+        await backend.set(try DemoData.configuration())
+        let old = (now - 9 * 86_400, Status.Outcome.complete(vanished: []))
+        let model = await model(.running(nil, .after(old)))
+        #expect(model.canTurnOff && !model.isTurnedOff)
+        let told = mac.notices.count
+        // The running backup was stopped with it.
+        let stopped = Status.after(old, (now - 60, .failed(reason: "It was stopped.")))
+        await backend.set(.turnedOff(stopped))
+        await model.turnOff()
+        #expect(await backend.calls == [.turnOff])
+        #expect(model.title == "Turned off" && model.dog == .asleep && !model.needsAttention)
+        #expect(model.text.hasPrefix("No backups are being made"))
+        #expect(!model.canBackUp && !model.canTurnOff && !model.needsSetup)
+        #expect(!model.quitText.contains("go on"))
+
+        await backend.set(.idle(stopped))
+        await model.turnOn()
+        #expect(await backend.calls == [.turnOff, .turnOn])
+        #expect(!model.isTurnedOff && model.title == "Starting")
+        await backend.set(.running(nil, stopped))
+        await model.refresh()
+        #expect(mac.notices.count == told)
+        // What comes of the new backup is news.
+        await backend.set(.idle(.after(old, (now, .failed(reason: "The disk is broken.")))))
+        await model.refresh()
+        #expect(mac.notices.count == told + 1)
+    }
+
+    /// The hourly repair tries again, and until then it is not hidden.
+    @Test func turningOffThatDoesNotWorkIsSaid() async throws {
+        await backend.set(try DemoData.configuration())
+        let status = Status.after((now - 60, .complete(vanished: [])))
+        let model = await model(.idle(status))
+        await backend.set(isFailing: true)
+        await model.turnOff()
+        // Not even saved.
+        #expect(model.problem == "It did not work." && model.jobProblem == nil)
+        await backend.set(isFailing: false)
+        await backend.set(jobProblem: TestBackend.Failure())
+        await backend.set(.turnedOff(status))
+        await model.turnOff()
+        #expect(model.problem == nil && model.jobProblem == "It did not work.")
+        #expect(model.needsAttention && model.dog == .needsAttention)
+        #expect(mac.notices.map(\.text) == ["It did not work."])
+        await backend.set(jobProblem: nil)
+        await model.repairJob()
+        #expect(!model.needsAttention && model.title == "Turned off")
+    }
+
     @Test func theMessageCanBeCopied() async {
         let model = await model(.idle(.after((now, .failed(reason: "The disk is broken.")))))
         model.copyMessage()

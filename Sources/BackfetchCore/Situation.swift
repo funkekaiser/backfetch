@@ -10,6 +10,18 @@ public enum Situation: Equatable, Sendable {
     case idle(Status)
     /// The same, but the only problem is that the user has stopped the last backup. Only the app knows that.
     case stopped(Status)
+    /// The user has turned Backfetch off, so there are no backups. That is no problem.
+    case turnedOff(Status)
+
+    /// Whether the last check has found damage.
+    public var isDamaged: Bool {
+        switch self {
+        case .notSetUp: false
+        case .running(_, let status), .idle(let status), .stopped(let status),
+            .turnedOff(let status):
+            status.damage != nil
+        }
+    }
 
     /// The states of the dog in the menu bar.
     public enum Dog: Equatable, Sendable, CaseIterable {
@@ -26,7 +38,7 @@ public enum Situation: Equatable, Sendable {
     /// The state of the dog. While a backup runs, it shows that. Problems are still in ``words(now:)`` then.
     public func dog(now: Date) -> Dog {
         switch self {
-        case .notSetUp, .stopped: .asleep
+        case .notSetUp, .stopped, .turnedOff: .asleep
         case .running(let progress, _):
             switch progress?.phase {
             case .checking, .makingRoom: .checking
@@ -41,6 +53,7 @@ public enum Situation: Equatable, Sendable {
         switch self {
         case .notSetUp: return "Not set up yet"
         case .stopped: return "Stopped"
+        case .turnedOff: return "Turned off"
         case .running, .idle: break
         }
         switch dog(now: now) {
@@ -84,6 +97,7 @@ public enum Situation: Equatable, Sendable {
         case .stopped(let status):
             "You stopped the last backup. The next one starts within an hour."
                 + (status.tidyUpSummary(now: now).map { " " + $0 } ?? "")
+        case .turnedOff(let status): status.turnedOffSummary(now: now)
         }
     }
 

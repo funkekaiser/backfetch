@@ -57,6 +57,9 @@ repairs the job. If that fails, for example because the app was moved while it w
 say so until it is solved. They do the same if there has been no new attempt for more than 3 hours in which the Mac was
 awake: if this Mac has no free space, the job cannot even save that it has failed.
 
+**Turned off,** `isTurnedOff` in the settings comes first and the job is removed after it. So whatever fails in between,
+no new backup starts, and the same hourly repair removes what is left.
+
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
 contains the texts for the questions of macOS and the entitlement for the photo library. Tests run the real program in a temporary folder,

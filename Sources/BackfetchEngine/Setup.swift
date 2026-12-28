@@ -123,6 +123,7 @@ public final class Setup: Sendable {
                         // Only the place changes.
                         old.destination = settings.destination
                         old.repositoryID = settings.repositoryID
+                        old.isTurnedOff = nil
                         settings = old
                     }
                 } catch is DamagedSettings {

@@ -22,7 +22,22 @@ public protocol Backend: StoredBackups {
     /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved,
     /// and applies the setting for opening at login. The app calls this when it opens and once an hour. Does
     /// nothing before setup is finished.
+    ///
+    /// While Backfetch is turned off, it makes sure of the opposite.
     func repairBackgroundJob() async throws
+
+    /// Stops a running backup, waits for its end, and turns off the hourly backups and opening at login, until
+    /// ``turnOn()``. Backups, settings and keys stay. Can take a minute.
+    ///
+    /// If this throws, ``Configuration/isTurnedOff`` says whether it counts. If so, no new backup starts, and
+    /// ``repairBackgroundJob()`` does the rest.
+    func turnOff() async throws
+
+    /// Undoes ``turnOff()`` and starts a backup.
+    ///
+    /// If this throws, ``Configuration/isTurnedOff`` says whether it counts. If not, ``repairBackgroundJob()``
+    /// does the rest.
+    func turnOn() async throws
 
     // MARK: Setup
     // In this order. It can be broken off after every step and begun again. No backup starts before

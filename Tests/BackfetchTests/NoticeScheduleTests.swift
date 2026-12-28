@@ -27,6 +27,7 @@ struct NoticeScheduleTests {
         #expect(hours { .known(.idle(status(.waitingForDisk, at: $0))) }.isEmpty)
         #expect(hours { _ in .known(.notSetUp) }.isEmpty)
         #expect(hours { _ in .loading }.isEmpty)
+        #expect(hours { _ in .known(.turnedOff(status(.failed(reason: "a"), at: -200))) }.isEmpty)
         // The first one can take days.
         #expect(hours { _ in .known(.running(nil, Status())) }.isEmpty)
     }

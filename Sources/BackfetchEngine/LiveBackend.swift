@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Synchronization
 
 /// Does what ``Backend`` describes, on this Mac.
 public struct LiveBackend: Backend {
@@ -17,6 +18,8 @@ public struct LiveBackend: Backend {
     public let home: String
     /// The same one in all copies of this value, because it remembers the destination between two steps.
     private let setup: Setup
+    /// Only one change of the background job at a time, or a repair that has begun could undo ``turnOff()``.
+    private static let changingJob = Mutex(())
 
     /// Creates a value. Nothing is started yet. `confirmOwner` returns if the user may see the recovery key, see
     /// ``OwnerCheck``.
@@ -51,7 +54,7 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/situation()``.
     public func situation() async throws -> Situation {
-        guard try await settings() != nil else { return .notSetUp }
+        guard let settings = try await settings() else { return .notSetUp }
         // Before the status, which the job saves before it lets go of the lock. The other way round, the end of
         // a backup in between would go unnoticed.
         let isRunning = try BackupLock.isHeld(in: store)
@@ -61,7 +64,9 @@ public struct LiveBackend: Backend {
         } catch let error as UnreadableFile {
             throw UnreadableStatus(reason: "\(error)")
         }
-        guard isRunning else { return .idle(status) }
+        guard isRunning else {
+            return settings.isTurnedOff == true ? .turnedOff(status) : .idle(status)
+        }
         // It is only for showing, and gone at the end of a backup.
         let progress = try? store.read(BackupProgress.self, from: FileName.progress)
         return .running(progress, status)
@@ -70,17 +75,24 @@ public struct LiveBackend: Backend {
     /// See ``Backend/backUpNow()``.
     public func backUpNow() async throws {
         try await onOwnThread { _ in
-            guard try setup.finishedSettings() != nil else { throw NotSetUp() }
-            if try BackupLock.isHeld(in: store) { return }
-            try BackupRequest.make(in: store)
-            do {
-                // To install the job starts it too.
-                if try !launchJob.repair(store: store) { try launchJob.start() }
-            } catch {
-                // Or a later start of the job would take an old wish for a new one.
-                _ = try? BackupRequest.take(from: store)
-                throw error
+            try Self.changingJob.withLock { _ in
+                guard let settings = try setup.finishedSettings() else { throw NotSetUp() }
+                if settings.isTurnedOff == true { throw TurnedOff() }
+                try startBackup()
             }
+        }
+    }
+
+    private func startBackup() throws {
+        if try BackupLock.isHeld(in: store) { return }
+        try BackupRequest.make(in: store)
+        do {
+            // To install the job starts it too.
+            if try !launchJob.repair(store: store) { try launchJob.start() }
+        } catch {
+            // Or a later start of the job would take an old wish for a new one.
+            _ = try? BackupRequest.take(from: store)
+            throw error
         }
     }
 
@@ -92,11 +104,47 @@ public struct LiveBackend: Backend {
     /// See ``Backend/repairBackgroundJob()``.
     public func repairBackgroundJob() async throws {
         try await onOwnThread { _ in
-            guard let settings = try setup.finishedSettings() else { return }
-            // The backups do not depend on whether this works.
-            let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
-            try launchJob.repair(store: store)
-            try login.get()
+            try Self.changingJob.withLock { _ in
+                guard let settings = try setup.finishedSettings() else { return }
+                if settings.isTurnedOff == true { return try removeJobs() }
+                // The backups do not depend on whether this works.
+                let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
+                try launchJob.repair(store: store)
+                try login.get()
+            }
+        }
+    }
+
+    /// See ``Backend/turnOff()``.
+    public func turnOff() async throws {
+        try await onOwnThread { _ in
+            try Self.changingJob.withLock { _ in
+                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+                // First, so that no new backup starts, whatever goes wrong below.
+                settings.isTurnedOff = true
+                try store.write(settings, to: FileName.config)
+                try removeJobs()
+            }
+        }
+    }
+
+    private func removeJobs() throws {
+        let login = Result { try launchJob.setOpensAtLogin(false) }
+        try launchJob.remove()
+        try login.get()
+    }
+
+    /// See ``Backend/turnOn()``.
+    public func turnOn() async throws {
+        try await onOwnThread { _ in
+            try Self.changingJob.withLock { _ in
+                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+                settings.isTurnedOff = nil
+                try store.write(settings, to: FileName.config)
+                let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
+                try startBackup()
+                try login.get()
+            }
         }
     }
 
@@ -127,10 +175,12 @@ public struct LiveBackend: Backend {
         try await setup.finishSetup(keyGroups: keyGroups, selection: selection)
         try await onOwnThread { _ in
             do {
-                try launchJob.setOpensAtLogin(
-                    setup.finishedSettings()?.opensAtLogin ?? true)
-                // Also starts the first backup, because one is due.
-                try launchJob.install()
+                try Self.changingJob.withLock { _ in
+                    try launchJob.setOpensAtLogin(
+                        setup.finishedSettings()?.opensAtLogin ?? true)
+                    // Also starts the first backup, because one is due.
+                    try launchJob.install()
+                }
             } catch {
                 throw HourlyBackupsOff(reason: "\(error)")
             }
@@ -156,6 +206,7 @@ public struct LiveBackend: Backend {
             destination: old.destination, repositoryID: old.repositoryID, host: old.host,
             selection: selection)
         new.opensAtLogin = old.opensAtLogin
+        new.isTurnedOff = old.isTurnedOff
         try store.write(new, to: FileName.config)
     }
 
@@ -163,7 +214,7 @@ public struct LiveBackend: Backend {
     public func setOpensAtLogin(_ isOn: Bool) async throws {
         guard var settings = try await settings() else { throw NotSetUp() }
         // First what can be refused. If the settings are not saved, the next repair puts it back.
-        try launchJob.setOpensAtLogin(isOn)
+        if settings.isTurnedOff != true { try launchJob.setOpensAtLogin(isOn) }
         settings.opensAtLogin = isOn
         try store.write(settings, to: FileName.config)
     }

@@ -17,6 +17,8 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var exclusions: [Exclusion]
     /// Whether the app opens at login. Nil if the user has never changed it, which means yes.
     public var opensAtLogin: Bool?
+    /// Whether the user has turned Backfetch off. Then nothing starts backups, and nothing repairs that. Nil means no.
+    public var isTurnedOff: Bool?
     /// How many bytes the backups may take, or nil for no limit. For servers and cloud storage, which never get
     /// full. A backup may go over it, and then the oldest ones are removed.
     public var sizeLimit: Int64?

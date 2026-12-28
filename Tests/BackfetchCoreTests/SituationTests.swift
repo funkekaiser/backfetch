@@ -39,6 +39,23 @@ struct SituationTests {
         #expect(Situation.notSetUp.dog(now: now) == .asleep)
     }
 
+    @Test func turnedOffIsSaidPlainlyAndIsNoAlarm() {
+        let failed = status((200, .complete(vanished: [])), (1, .failed(reason: "no")))
+        let off = Situation.turnedOff(failed)
+        #expect(off.dog(now: now) == .asleep && off.title(now: now) == "Turned off")
+        #expect(
+            off.words(now: now)
+                == "No backups are being made, because you turned Backfetch off. Your stored backups stay "
+                + "where they are. Last complete backup: 8 days ago.")
+        #expect(!off.isDamaged)
+        // Damage is still said.
+        var damaged = failed
+        damaged.damage = "pack x"
+        #expect(Situation.turnedOff(damaged).isDamaged)
+        #expect(Situation.turnedOff(damaged).words(now: now).contains(Status.damageWarning))
+        #expect(Situation.turnedOff(Status()).words(now: now).contains("no complete backup"))
+    }
+
     @Test(
         arguments: [
             (nil, .backingUp), (.preparing, .backingUp), (.backingUp, .backingUp),

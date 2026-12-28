@@ -196,6 +196,54 @@ struct BackupJobTests {
         #expect(throws: NotSetUp.self) { try job.run() }
     }
 
+    /// Backups must go on, and what the file contained may help to find out what happened.
+    @Test func anUnreadableStatusIsPutAsideAndTheBackupGoesOn() throws {
+        try setUp()
+        try scratch.write("{ not a status", to: "Application Support/status.json")
+        let status = try job.run()
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try store.read(Status.self, from: FileName.status) == status)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: store.folder.path)
+            .filter { $0.hasPrefix("status.json.unreadable-") }
+        #expect(kept.count == 1)
+        for name in kept {
+            let file = store.folder.appending(path: name)
+            #expect(try String(contentsOf: file, encoding: .utf8) == "{ not a status")
+        }
+    }
+
+    /// Without them, nobody knows what to back up. They are left as they are.
+    @Test func unreadableSettingsAreAnError() throws {
+        try setUp()
+        try scratch.write("{", to: "Application Support/config.json")
+        #expect(throws: UnreadableFile.self) { try job.run() }
+        let file = store.folder.appending(path: FileName.config)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "{")
+    }
+
+    /// Everything else is backed up. The second folder is the source itself.
+    @Test(arguments: ["source/a/b/refused", "refused"])
+    func aRefusedFolderIsNamedAndTheRestIsBackedUp(path: String) throws {
+        let repository = try setUp()
+        try scratch.write("secret", to: path + "/file.txt")
+        let refused = scratch.path(of: path)
+        if path == "refused" {
+            var changed = try configuration()
+            changed.sources.append(refused)
+            try save(changed)
+        }
+        #expect(chmod(refused, 0) == 0)
+        defer { chmod(refused, 0o755) }
+        guard case .incomplete(let missed) = try job.run().lastAttempt?.outcome else {
+            Issue.record("expected incomplete")
+            return
+        }
+        #expect(missed.map(\.path) == [refused])
+        let listing = Lines()
+        #expect(try repository.restic.run(["ls", "latest"], onLine: listing.add).code == 0)
+        #expect(listing.all.contains(scratch.path(of: "source/one.txt")))
+    }
+
     /// Files that were iCloud-only are evicted once restic is done with them. All others are left
     /// alone, also those in a folder that the scan could not look into.
     @Test func evictsOnlyWhatIsKnownToHaveBeenICloudOnly() throws {

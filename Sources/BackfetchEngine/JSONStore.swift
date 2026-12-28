@@ -58,6 +58,13 @@ public struct JSONStore: Sendable {
         try Self.flush(descriptor)
     }
 
+    /// Renames a file that cannot be used, so that it is out of the way but not lost.
+    func putAside(_ name: String, now: Date) throws {
+        let time = now.formatted(.iso8601.dateSeparator(.omitted).timeSeparator(.omitted))
+        let file = folder.appending(path: name).path
+        guard rename(file, "\(file).unreadable-\(time)") == 0 else { throw POSIXFailure("rename") }
+    }
+
     /// Removes a file. It is fine if there is none.
     func remove(_ name: String) throws {
         guard unlink(folder.appending(path: name).path) == 0 || errno == ENOENT else {

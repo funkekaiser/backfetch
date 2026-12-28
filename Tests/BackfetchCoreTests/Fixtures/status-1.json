@@ -1,0 +1,33 @@
+{
+  "cleanChecks" : 3,
+  "cutShort" : 821685600,
+  "damage" : "pack x does not exist",
+  "lastAttempt" : {
+    "end" : 821692890,
+    "outcome" : {
+      "incomplete" : {
+        "missed" : [
+          {
+            "hasDoubtfulCopy" : false,
+            "path" : "/Users/example/a",
+            "reason" : "no"
+          },
+          {
+            "hasDoubtfulCopy" : true,
+            "path" : "/Users/example/b.dmg",
+            "reason" : "in use"
+          }
+        ]
+      }
+    },
+    "start" : 821692800
+  },
+  "lastComplete" : 821689200,
+  "lastSnapshot" : 821692800,
+  "nextTidyUp" : 821779200,
+  "spaceFloor" : 5000000000,
+  "tidyUpProblem" : "no space",
+  "unexpectedOutput" : [
+    "hello"
+  ]
+}

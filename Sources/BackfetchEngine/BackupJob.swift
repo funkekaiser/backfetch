@@ -45,7 +45,7 @@ public struct BackupJob: Sendable {
     ) throws -> Status {
         let start = now()
         return try BackupLock.run(in: store, now: start) { interrupted in
-            var status = try store.read(Status.self, from: FileName.status) ?? Status()
+            var status = try readStatus(now: start)
             if let interrupted {
                 status.recordCutShort(start: interrupted.start ?? start)
                 // Now, because this run could be cut short as well.
@@ -79,6 +79,17 @@ public struct BackupJob: Sendable {
                     shouldStop: shouldStop)
             }
             return try save(status, with: attempt)
+        }
+    }
+
+    /// If the file cannot be used, it is kept under another name, and we begin with an empty status, or there
+    /// would never be a backup again. The tidy-up is then due, so the repository is checked at once.
+    private func readStatus(now: Date) throws -> Status {
+        do {
+            return try store.read(Status.self, from: FileName.status) ?? Status()
+        } catch is UnreadableFile {
+            try store.putAside(FileName.status, now: now)
+            return Status()
         }
     }
 

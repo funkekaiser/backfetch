@@ -76,6 +76,45 @@ struct StatusTests {
         #expect(try JSONDecoder().decode(Status.self, from: data) == status)
     }
 
+    /// A file from the first version. Never change it: every later version has to understand it.
+    @Test func readsAStatusOfTheFirstVersion() throws {
+        let url = try #require(
+            Bundle.module.url(
+                forResource: "status-1", withExtension: "json", subdirectory: "Fixtures"))
+        let status = try JSONDecoder().decode(Status.self, from: Data(contentsOf: url))
+        let start = now
+        #expect(
+            status.lastAttempt
+                == .init(
+                    start: start, end: start + 90,
+                    outcome: .incomplete(missed: [
+                        .init(path: "/Users/example/a", reason: "no"),
+                        .init(
+                            path: "/Users/example/b.dmg", reason: "in use", hasDoubtfulCopy: true),
+                    ])))
+        #expect(status.lastSnapshot == start && status.lastComplete == start - 3600)
+        #expect(status.nextTidyUp == start + 24 * 3600 && status.cleanChecks == 3)
+        #expect(status.damage == "pack x does not exist" && status.tidyUpProblem == "no space")
+        #expect(status.spaceFloor == 5_000_000_000 && status.unexpectedOutput == ["hello"])
+        #expect(status.cutShort == start - 7200)
+    }
+
+    /// The same for all outcomes, and for a status without anything that is optional.
+    @Test(
+        arguments: [
+            (#"{"complete":{"vanished":["/a"]}}"#, .complete(vanished: ["/a"])),
+            (#"{"incomplete":{"missed":[]}}"#, .incomplete(missed: [])),
+            (#"{"failed":{"reason":"no"}}"#, .failed(reason: "no")),
+            (#"{"waitingForDisk":{}}"#, .waitingForDisk),
+        ] as [(String, Status.Outcome)])
+    func readsAllOutcomesOfTheFirstVersion(json: String, outcome: Status.Outcome) throws {
+        let text = """
+            {"cleanChecks":0,"lastAttempt":{"end":1,"outcome":\(json),"start":0},"unexpectedOutput":[]}
+            """
+        let status = try JSONDecoder().decode(Status.self, from: Data(text.utf8))
+        #expect(status.lastAttempt?.outcome == outcome)
+    }
+
     @Test(arguments: [(1, false), (72, false), (72.1, true), (-1, true)] as [(Double, Bool)])
     func warnsAfterThreeDays(hours: Double, tooOld: Bool) {
         let status = status((hours, .complete(vanished: [])))

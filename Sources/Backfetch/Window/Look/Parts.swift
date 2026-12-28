@@ -144,6 +144,26 @@ struct FileSymbol: View {
     private static let lines = "M5.5 8.5L10.5 8.5M5.5 11L9 11"
 }
 
+/// In front of the place on a disk.
+struct DiskSymbol: View {
+    private static let size = 22.0
+
+    var body: some View {
+        Canvas { context, _ in
+            context.scaleBy(x: Self.size / 16, y: Self.size / 16)
+            context.fill(Self.disk, Palette.accent)
+            context.stroke(Self.front, Palette.card, width: 1.3)
+        }
+        .frame(width: Self.size, height: Self.size)
+        .accessibilityHidden(true)
+    }
+
+    // In a square of 16 x 16.
+    private static let disk =
+        "M4.5 3L11.5 3Q12.5 3 12.9 4L15 9L15 12Q15 13.5 13.5 13.5L2.5 13.5Q1 13.5 1 12L1 9L3.1 4Q3.5 3 4.5 3Z"
+    private static let front = "M3.5 10.8L8.5 10.8M12.2 10.8L12.2 10.81"
+}
+
 /// The sign that something is wrong.
 struct WarningSign: View {
     var size = 15.0
@@ -167,6 +187,16 @@ struct ProblemText: View {
         .foregroundStyle(Palette.warning)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Problem: \(text)")
+    }
+}
+
+/// Something takes a moment, and nobody knows how long. Needs an `accessibilityLabel`.
+struct Spinner: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        // macOS keeps the colour with which it began, which cannot be seen after a change to the other mode.
+        ProgressView().controlSize(.small).id(colorScheme)
     }
 }
 

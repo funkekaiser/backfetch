@@ -10,17 +10,17 @@ background cannot read those by default and leave them out: about 16,000 files (
 | Phase | State |
 |---|---|
 | 1. Prove that restic can back up iCloud-only files | done, results in [icloud-findings.md](icloud-findings.md); a failing download is untested |
-| 2. The layer around restic, and a command line | in progress: the libraries exist, the command line does not |
-| 3. Menu bar app | not started |
+| 2. The layer around restic | the libraries exist; no program uses them yet |
+| 3. Menu bar app, also usable from Terminal | designed, not started |
 
-## Phase 2: the layer around restic, and a command line
+## Phase 2: the layer around restic
 
 **restic is the backup engine.** It does all storage, encryption, deduplication and pruning; Backfetch
 reimplements none of that. This phase builds the rest, as a Swift package for macOS 15 and later
 ([architecture.md](architecture.md)).
 
-Sections marked *planned* are not built. The others are in the libraries, except for what setup or the app
-shows, offers or recommends.
+Sections and points marked *planned* are not built, and neither is anything in phase 3 or after it. The
+others are in the libraries, except for what setup or the app shows, offers or recommends.
 
 **restic:** version 0.20.0. `scripts/fetch-restic.sh` makes one universal binary from the official ones and
 checks their SHA-256 values. A build with it must include restic's BSD licence notice.
@@ -32,10 +32,8 @@ checks their SHA-256 values. A build with it must include restic's BSD licence n
   guess.
 - Every backup uses `--json -vv`, a fixed `--host` and `--tag`, and `--ignore-ctime` if anything is only in
   iCloud.
-- Untested: whether a stalled download can hang restic. If nothing moves for an hour, the backup is stopped
-  and has **failed**, naming the files in progress.
-- Untested: whether macOS refuses a download when space is short. We expect restic to name the file and go
-  on.
+- If nothing moves for an hour, the backup is stopped and has **failed**, naming the files in progress.
+- Untested: whether a stalled download can hang restic, and whether macOS refuses one when space is short.
 
 ### Choosing the parent snapshot
 
@@ -43,21 +41,19 @@ restic reads only what has changed since a parent snapshot. We always choose it 
 this Mac that can be read, whatever came of its backup, otherwise none. Its ID is never stored, because
 tagging changes it.
 
-- What the parent lacks, such as an unreadable folder or a disconnected disk, is read in full by the next
-  backup, which downloads its iCloud-only files again if they fit. With an older parent, one unreadable file
-  would cause this every time.
+- What the parent lacks, such as an unreadable folder, is read in full by the next backup, which downloads
+  its iCloud-only files again if they fit. With an older parent, this would happen every time.
 - **Changes that keep size and time** are hidden from restic by `--ignore-ctime`, for later backups too. So
   every scan, also without iCloud-only files, notes local files whose ctime is newer than the start of the
   parent. Only an ordinary change is left to restic: its time is newer than the end of the parent and the
-  same as the ctime. For the others, often just moved or downloaded files, `restic rewrite` makes a copy of
-  the parent without them, so that restic reads them in full.
+  same as the ctime. For the others, `restic rewrite` makes a copy of the parent without them, so that
+  restic reads them in full.
 - **This reduced parent is not a backup** and contains nothing that its original does not. It has the tag
   `rewrite` and the date 2000-01-01, so it is never "latest". It is removed as soon as restic is done, or
   after a crash by the next tidy-up, but only if the original is still there.
-- If it cannot be made, probably because the parent is damaged, restic reads everything. That downloads all
-  iCloud-only files again, every time until the repository is repaired, but misses nothing.
-- A folder that the scan cannot read completely is left out of the parent too: restic may be able to read it
-  later.
+- If it cannot be made, probably because the parent is damaged, restic reads everything, and downloads all
+  iCloud-only files again, every time until the repository is repaired. Nothing is missed.
+- A folder that the scan cannot read completely is left out of it too.
 - The snapshot's time is when the scan began, so that no change falls in between. It is in UTC, like the
   hours, days and months that are kept.
 - If the clock was wrong and the parent's time is in the future, every local file is read once. A file that
@@ -81,9 +77,8 @@ Evidence: [restic-findings.md](restic-findings.md).
 
 - **One repository, one Mac, one user account.** The configuration notes the hardware ID and account.
   Anywhere else, a backup is refused before restic is started. Otherwise two Macs with copied settings, for
-  example from Migration Assistant, would replace each other's backups. And `restic unlock` can remove the
-  lock of a backup in another account, or on another Mac with the same name: `prune` then deletes what it
-  has just saved.
+  example from Migration Assistant, would replace each other's backups, and `restic unlock` could remove the
+  lock of a running backup.
 - Setup only creates new repositories, so a new Mac starts a new backup. Before it may go on with the old
   one, Backfetch has to make sure that the old Mac has stopped.
 - One damaged or unreadable snapshot does not stop new backups. If restic cannot list them all (limit: 5
@@ -100,7 +95,7 @@ Evidence: [restic-findings.md](restic-findings.md).
 - **Full backup disk:** nothing is removed just to make room. The failed backup runs `prune`, which frees
   what it had written itself, and not even that while there is damage. If the weekly tidy-up is due, it runs
   instead, with the same rules as always, or a full disk would stop it for good. The user is told to delete
-  other files on the disk, but nothing in the backup folder, or to use a larger disk. A full server is not
+  other files there, but nothing in the backup folder, or to use a larger disk. A full server is not
   recognised: there the tidy-up waits for the next backup that works.
 - "No space left" can mean the backup disk or this Mac, where restic keeps temporary files. The free space
   of both decides, and only a full backup disk is pruned. If neither seems full, restic's text is shown.
@@ -122,14 +117,13 @@ Evidence: [restic-findings.md](restic-findings.md).
   unusable in the backup. For such files from 10 MB (`FragileFile`), size, times and inode are compared
   before and after reading. If one has changed, the backup is incomplete and names it. The copy is kept, and
   the next backup reads the file again, also if its time was set back. A deleted or moved one is only
-  mentioned.
-- Databases are not checked, see the README.
+  mentioned. Databases are not checked, see the README.
 
 ### Removing old backups
 
 **A backup only adds. One weekly step removes, and any doubt means that nothing is removed.** This is on
-from the start, also in the beta, to find mistakes in it early. What is kept will change with the plan to
-[fill the disk](#next-fill-the-disk-like-time-machine).
+from the start, also in the beta, to find mistakes in it early. This section describes what is built. The
+[new clean-up](#clean-up-when-space-runs-out-planned) will change what is kept.
 
 **Labels:** a new snapshot has only the tag `backfetch`. Once the result is known, one call adds `finished`
 and either `complete` or `missed-<hash of the list of what was missed>`. A backup is only replaced by a
@@ -175,7 +169,7 @@ removed. At a sign of damage it does not wait for the week to end.
 - If the file of a snapshot disappears from the repository, restic does not notice, and `prune` removes the
   data that only this backup used.
 
-**Repairing:** a guide for users is planned and has to exist before the first tester. `restic repair` keeps
+**Repairing:** a guide for users has to exist before the first tester. `restic repair` keeps
 the labels, also of a backup in which it has emptied a file, and that one could then replace an intact one.
 So the labels go first, and nothing from before the repair is ever removed or called complete. With
 Backfetch turned off:
@@ -200,225 +194,231 @@ restic repair snapshots --forget
 
 ### Destinations
 
-- *Folder/USB:* recognise the volume by UUID and the repository ID, because cloned disks share a UUID. A
+- *Folder/USB:* recognise it by volume UUID and repository ID, because cloned disks share a UUID. A
   disconnected disk means "waiting", not "failed", until the last backup is too old. Create a repo only
   during setup, never in an empty mount point.
-- *SFTP:* the `ssh` of macOS and a key made for Backfetch. Show the server's fingerprint once, then pin that
-  key. No password logins, and never the user's own SSH agent.
+- *SFTP:* the `ssh` of macOS and a key made for Backfetch, never the user's SSH agent or a password. Show the
+  server's fingerprint once, then pin that key.
 - *S3:* endpoint, bucket, region and keys. HTTPS only, except for localhost in tests.
-- Before each backup, open the repository (limit: 30 seconds), to notice wrong keys or a missing network
-  quickly.
+- Before each backup, open the repository (limit: 30 seconds), to notice wrong keys or a missing network.
 
-### Sources (the choice in setup is planned)
+### What is backed up (planned)
 
-- *My files (default):* Documents, Desktop, Downloads, iCloud Drive and the other normal folders in the home
-  folder. Needs only the usual macOS question for each protected folder.
-- *Everything (optional):* the whole home folder, with Mail, Messages, Safari and app data in `~/Library`.
-  Needs Full Disk Access, which shows alarming warnings since macOS 27.3, so it is not the default.
+The libraries take any list of folders and exclusions. The app offers two choices:
 
-Setup says what "My files" leaves out and how to add it. A folder without permission makes the backup
-incomplete and is named, never skipped silently. The README and the app list all default exclusions, such as
-caches and Trash, and known gaps, such as other cloud services and Photos with its own "Optimize Mac
-Storage" on.
+- *My files (default):* the home folder with hidden files, without `~/Library`, but with all of
+  `~/Library/Mobile Documents`. That holds iCloud Drive and, next to it, the iCloud folders of apps.
+- *Everything (optional):* also the rest of `~/Library`, with Mail, Messages, Safari and app data. Needs Full
+  Disk Access, which shows alarming warnings since macOS 27.3, so it is not the default.
+- The choice is stored and turned into folders at every backup. So a new folder is included by itself.
+- **One list of folders to leave out,** empty at the start, and none for adding. Setup only says that it
+  exists. Leaving out a folder does not remove it from older backups, and the app says so.
+- "What is never backed up?" shows the built-in exclusions, such as caches, and the gaps: other disks,
+  folders outside the home folder, other cloud services, and photos that are only in iCloud.
+- macOS can refuse a folder deep inside an allowed one. So the scan before each backup, which visits every
+  folder anyway, names each one that it cannot read.
 
-### Command line and help (planned)
+**Open:** which of these folders can be read without Full Disk Access, above all `~/Music/Music`, the photo
+library and the iCloud folders of other apps? If some cannot, either setup asks for Full Disk Access, or it
+says that they are not included. A default that is incomplete every time is ruled out.
 
-- **Commands:** `init`, `backup`, `status`, `snapshots`, `history`, `restore`, `check`, `report`. Built with
-  Apple's Swift Argument Parser.
-- **`history <file>`** lists the versions of one file with date and size, from `restic find`, and `restore`
-  brings one back into a new folder. Equal versions count once. It says if one comes from an incomplete
-  backup.
-- **Help on the website:** guides written by hand, and a command reference generated from the command line.
-  `make gate` fails if it no longer matches. Plain HTML without scripts.
+### Terminal commands and help (planned)
+
+- **Commands:** `backup`, `stop` and `status` first, then `snapshots`, `history`, `restore`, `check` and
+  `report`. Built with Apple's Swift Argument Parser. Setup exists only in the app, where macOS asks for
+  the folders and the key is confirmed.
+- **`history <file>`** lists the versions of one file with date and size, from `restic find`. Equal versions
+  count once. It says if one comes from an incomplete backup. `restore` brings one back into a new folder.
+- **Help on the website:** guides, and a command reference that `make gate` checks against the program.
 
 ### Report for support (planned)
 
 `report` prints a text that the user can read and then send. Backfetch never sends it.
 
-- A fixed list says what is in it: versions of Backfetch, restic and macOS, type of destination, settings
-  such as the schedule, free space, and times, results, error codes and file counts of the last 30 or so
-  attempts, which the status has to keep.
-- File and folder names are replaced, each always by the same stand-in: `/Users/anna/Taxes/2025.pdf` becomes
-  `~/folder1/file1.pdf`.
+- A fixed list says what is in it: versions, type of destination, settings, free space, and the results of
+  the last 30 or so attempts, which the status has to keep.
+- Each file or folder name is always replaced by the same stand-in, such as `~/folder1/file1.pdf`.
 - User, server, bucket and host names, keys and passwords are never in it. Unknown messages from restic are
   only counted: they can contain anything. Tests check this with made-up names.
 
 ## Phase 3: small menu bar app (planned)
 
-- **Setup:** choose a destination → choose "My files" or "Everything" → grant the permissions (guided,
-  checked by trying a read) → save and confirm the recovery key → first backup.
-- **Emergency sheet:** the recovery sheet on one page that a family member can follow. It is printed
-  directly and warns against saving it on the Mac or in iCloud Drive.
-- **Checking the recovery key:** after printing, the key disappears from the screen and the user types three
-  random groups of it from the sheet. Only then does the first backup start. After a wrong group, the sheet
-  can be printed again. The page also says: "Keep this somewhere other than on this Mac." Once a year the
-  app asks for one group again, to notice a lost sheet in time. Backups go on regardless.
+**One program, `Backfetch.app`,** is the menu bar app, the background job and the Terminal command, so only
+one needs the key and the folder permissions ([architecture.md](architecture.md#one-program-planned)).
+
+### When a backup runs
+
+- **macOS (launchd) starts every backup:** hourly, at login, when a disk is connected, and for "Back up
+  now". None depends on the app being open. The app itself opens at login.
+- On battery, once a day is enough. An incomplete backup counts like a complete one. After a failed one, the
+  next try follows an hour later, on battery only if the last snapshot is a day old.
+- "Stop" ends the job within 60 seconds. There is no second try within one run.
+
+### No gap is silent
+
+- **Nobody answers when macOS asks about a folder:** after 60 seconds the backup has **failed** and names it.
+- **A folder is refused,** also deep inside another one: the backup of the rest is **incomplete** and names it.
+- Both show at once, as a notification and in the menu bar, until solved. The notification comes again once
+  a day. Neither counts as a complete backup or replaces one.
+- Warn when the last *complete* backup is too old, and after 30 days without a clean check: damage could go
+  unnoticed. Offer to leave out a file that can never be read. Notify only when something needs attention.
+
+### Setup and recovery key
+
+- **Steps:** destination → "My files" or "Everything" → permissions, checked by trying a read → print the
+  recovery sheet and confirm the key → first backup.
+- **The first complete backup finishes the setup.** Until then the app says that there is none yet, names
+  what is in the way and offers to leave it out. Backups go on every hour and are kept.
+- **The recovery sheet** is one page that a family member can follow. It is printed directly and warns
+  against saving it on the Mac or in iCloud Drive.
+- **Checking the key:** after printing, it disappears from the screen and the user types three random groups
+  of it from the sheet. Only then does the first backup start. After a wrong group, the sheet can be printed
+  again. Once a year the app asks for one group, to notice a lost sheet; backups go on regardless.
 - **Showing or printing the key again** needs Touch ID or the Mac password. There is no "change key" button,
-  because the data stays encrypted with the same inner key. If somebody else may have the sheet and access
-  to the backup, the app recommends a new backup with a new key and new storage access data, then deleting
-  the old one.
+  because the data stays encrypted with the same inner key. If somebody else may have the sheet, the app
+  recommends a new backup with a new key and new storage access data, then deleting the old one.
+
+### Menu, restore and demo mode
+
 - **The menu bar icon is a dog.** It sleeps when all is backed up, runs during a backup, and sits with an empty
   mouth when something needs attention. Always also in words, and still with "Reduce motion".
-- **Menu:** last result in plain words, progress, "Back up now", "Show missed files", "Restore…",
-  "Settings…", "Copy report for support" (shows the text first). Notifications only when something needs
-  attention.
-- **Restore:** a timeline of the backups, to browse folders as they were, find deleted files, or see all
-  versions of a file. Preview, then restore into a new folder. Show progress.
-- **Schedule:** hourly, or daily on battery. An incomplete backup counts like a complete one. A failed one
-  does not count, so the next try follows an hour later, on battery only if the last snapshot is a day old.
-  Warn when the last *complete* backup is too old, and offer to exclude a file that can never be read.
+- **Menu:** last result in plain words, progress, "Back up now", "Stop", "Show missed files", "Restore…",
+  "Settings…", "Copy report for support" (shows the text first).
+- **Restore:** first a simple one, then a timeline to browse folders as they were, find deleted files, or
+  see all versions of a file. Preview, then restore into a new folder. Show progress.
 - **Demo mode, from the start:** made-up sample data. It never reads the user's files, settings or Keychain,
-  and never starts a backup. Only development builds contain it, so nobody mistakes it for a real one.
-- **Screenshots for the website** come from a script in demo mode for every release. The maintainer checks
-  them first.
+  and never starts a backup. Only development builds contain it. The website's screenshots use it.
 
-### Tested before writing the helper
+### Clean-up when space runs out (planned)
 
-Small signed apps on macOS 27.3.1, with a self-signed certificate:
+It replaces today's numbers for keeping backups and the rule that a full disk never leads to removing them.
+2% of the backup disk stays free, because restic needs space to clean up. A backup that reaches this margin
+is stopped and has failed. The clean-up runs then, and once a week:
 
-1. **Full Disk Access** for the app also covers the helper and restic. All three keep it after an update.
-2. **`SMAppService`,** which registers the helper, accepts only the first build of a self-signed app. After
-   an update, macOS refused to start the helper (`OS_REASON_CODESIGNING`). A plist in
-   `~/Library/LaunchAgents` works, also after an update: use that for development, and test again with a
-   paid developer account.
-3. **Keychain items** cannot be shared without prompts. App, helper and command line could each read only
-   their own, and after an update not even that. With a self-signed certificate, every update would ask for
-   the Keychain password again, and background backups could not run until somebody answers. So the released
-   app needs a paid developer account; test again with one before the first release. Only the helper should
-   read the secrets.
-4. **The normal folder permissions** cover the helper and restic for Desktop, Documents, Downloads and
-   iCloud Drive: one question per folder, in the app's name. They survive an update. A refused folder gives
-   a clear error ("Operation not permitted", for restic exit code 3) and never looks empty.
-5. **An unanswered question** holds the helper until somebody answers. It can also come later, after a
-   folder was switched off in System Settings. So the app asks for every folder during setup, and the helper
-   first checks each one with a time limit. No answer counts as "not allowed".
+1. Check as today. If it is not clean, remove nothing.
+2. If a backup has a later date than this one, the clock is wrong: remove nothing.
+3. Thin out: 24 hourly and 30 daily backups, then weekly ones. `prune` in steps of at most half the free
+   space, and with `--max-unused 0` if space is short.
+4. If there is enough space, or this is only the weekly turn, stop here.
+5. Otherwise the oldest backups may go, but only if there has ever been a complete one. **Never** those of
+   the newest 30 days that have a backup, the newest complete one, or any without the label `finished`.
+6. Find the smallest number of them that frees enough. If even all are too few, remove none, say that the
+   disk is too small, and try again only once a day.
+7. Remove exactly these in one step, then `prune`.
+8. Measure. If the space did not appear, say so, and remove nothing more for space until the next weekly
+   turn. There is no loop: the next hourly start is the next try.
 
-## Next: fill the disk, like Time Machine
+- **How much is enough:** nobody knows what the stopped backup still needed. The target is twice what it had
+  written, at least 2% of the disk. If the next one does not fit either, the target grows by itself.
+- **How much a removal frees:** the data of all backups minus the data of those that would stay, both from
+  `restic stats --mode raw-data`. It removes nothing, and matched the real gain in a test
+  ([restic-findings.md](restic-findings.md#space)). The sizes of the removed backups say nothing: they
+  share data with later ones.
+- Never use `--unsafe-recover-no-free-space`.
+- **Servers and cloud storage:** only steps 1 to 3 at first. Later a size limit for the repository, by
+  default twice the size of the files with those only in iCloud, takes the place of the free space. If the
+  server is full before that, the backup fails, the app says so, and nothing is removed for it.
+- Setup says that the oldest backups go when space runs out. The app shows how far back they reach.
 
-**Planned, not built yet.** Decided on 2026-12-28. It replaces the numbers for keeping backups and the rule
-that a full disk never leads to removing backups.
+**Open:** how long the estimate, the check and `prune` take with a large backup and hundreds of snapshots, and
+whether less than 2% is enough.
 
-- **What is kept:** hourly backups for a day, daily ones for a month, weekly ones until the disk is nearly
-  full.
-- **Safety margin:** 2% of the disk stays free, because restic needs space to clean up. If a backup reaches
-  it, Backfetch stops the backup, makes room and tries again.
-- **When:** once a week, and right away when the margin is reached. Later perhaps also by hand.
-- **Order:** the check as before, and nothing is removed unless it is clean. Then the usual thinning out and
-  `prune`. Only if the margin was reached and there is still too little space, remove the oldest backup,
-  `prune`, measure again, and repeat.
-- **How much to free:** twice what the stopped backup had written, which doubles by itself if the next try
-  does not fit either. At least another 2%, or small backups would start a clean-up every hour.
-- **Never removed for space:** backups of the last 30 days and the newest complete one. If that is not
-  enough, Backfetch stops and says that the disk is too small.
-- **`prune` in small steps:** it writes the data to keep before it deletes the old. On an almost full test
-  disk it failed, and the repository stayed intact. Repeated with `--max-repack-size` at half of the free
-  space, it worked: from 41 to 168 MB free in 9 steps. With `0` it freed only 2 MB. We never use
-  `--unsafe-recover-no-free-space`.
-- **Servers and cloud storage** have a limit for the size of the repository instead. What is left is the
-  limit minus that size, so the server is never asked for its free space. Setup suggests twice the size of
-  the backed-up files, including those only in iCloud. The user can change it. A backup may go over it, and
-  the clean-up follows. If the server is full before that, the backup fails, the app says so, and nothing is
-  removed.
-- **Warning after 30 days without a clean check:** on a Mac that is only used briefly, it may never finish.
-  Nothing is removed then, but damage would go unnoticed.
-- Setup says that the oldest backups are removed when space runs out, and the app shows how far back they
-  go.
+### Permissions and Keychain
 
-Open: whether less than 2% is enough. restic names no number. A small test needed about 0.1% of the
-repository, a restic developer suggests 10 to 20 GB for 4 TB. Test on a larger disk.
+Conclusions from [the tests](restic-findings.md#macos-permissions-and-keychain):
+
+- Setup asks for every folder, and the job first checks each one with a time limit, because macOS can ask
+  again later and waits without end.
+- The released app needs a paid developer account, or every update would lock it out of the Keychain. Without
+  one, the key has to be typed in again after each build.
+- During development, a plist in `~/Library/LaunchAgents` starts the job, not `SMAppService`.
+
+**Open:** when launchd starts the program, can it read its Keychain item, does a stop or kill end restic too,
+and is there no Dock icon? If it cannot read the key, the job becomes a program of its own in the app, the
+only one that opens the Keychain. The rest of the design stays.
+
+### Order of work
+
+1. A small app to answer the open questions about permissions and the Keychain.
+2. Libraries: progress, the folder check, backups go on if the status is unreadable, a locked repository
+   stays due, and a restore first removes stale locks.
+3. The app bundle, the background job, and `backup`, `stop` and `status` in Terminal.
+4. Setup, and typing in the key again.
+5. Menu, demo mode, missed files, simple restore, notifications for problems. Now it can be used, next to an
+   existing backup.
+6. The new clean-up, before the first tester.
+7. The dog, all notifications, timeline, file history, report, and turning Backfetch off.
+8. The size limit for servers.
 
 ## Next, after the first version: a second backup location (planned)
 
-It protects against losing the Mac and the disk next to it together, for example with a disk at home and
-cloud storage.
+It protects against losing the Mac and the disk next to it together.
 
-- Same files, same schedule: "Add a second location" in the settings.
-- Each location is a repository of its own, backed up from the Mac and not copied from the first one: damage
-  in one cannot reach the other.
-- Each has its own result, weekly tidy-up and "too old" warning. If the disk is not connected, the other
-  backup still runs. The app never shows one "complete" that hides an outdated location.
+- Same files and schedule. Each location is a repository of its own, backed up from the Mac and not copied
+  from the first: damage in one cannot reach the other.
+- Each has its own result, clean-up and "too old" warning, and does not wait for the other. The app never
+  shows one "complete" that hides an outdated location.
 - Back up both in a row and evict only then, to download iCloud-only files once if there is space.
-- Prepare now: a list of destinations in the configuration and a status for each, even while only one is
-  allowed.
 
 ## Next: trust in the backup (planned)
 
 - **"Something looks wrong":** if unusually many files change or disappear at once, warn and stop removing
-  old backups until the user has looked. Backups go on. This helps with a folder deleted by accident and
-  with ransomware on this Mac, but not against somebody who can delete the backup itself. Test the limits
-  with normal days: false warnings get ignored.
-- **Practice restore:** once a month, restore a few random files into a temporary folder and compare them
-  with the originals, and with the checksums in the backup because the originals may have changed. Then
-  delete the restored copies and say how many files were tested. Never download iCloud-only files for it.
-  `check` still runs.
+  old backups until the user has looked. Backups go on. This helps with accidents and with
+  ransomware on this Mac, but not against somebody who can delete the backup itself. Test the limits with
+  normal days: false warnings get ignored.
+- **Practice restore:** once a month, restore a few random files into a temporary folder, compare them with
+  the originals and the checksums in the backup, delete the copies and say how many were tested. Never
+  download iCloud-only files for it.
 
 ## Later (planned)
 
-**A backup that this Mac cannot delete.** Optional, in case somebody takes over the Mac: Backfetch can add
-backups there, but nothing on this Mac can delete them.
+**A backup that this Mac cannot delete.** Optional, in case somebody takes over the Mac. The storage has to
+enforce it. To test: `rest-server` or `rclone serve restic` with `--append-only`, and S3 storage that keeps
+deleted files for a fixed time. Old backups are then removed by the storage, or with a second access that is
+not on this Mac, by a rule that withstands many bad backups with false dates.
 
-- The storage has to enforce it, because whoever controls the Mac controls Backfetch too. A USB disk cannot.
-  Ways to test: restic's `rest-server` or `rclone serve restic` with `--append-only`, and S3 storage that
-  keeps deleted files for a fixed time.
-- Old backups are then removed by the storage, or with a second access that is not on this Mac. Without
-  that, the location only grows, and the app says so.
-- An attacker could still add many bad backups with false dates, so that a clean-up removes the good ones.
-  The rule for removing has to withstand that.
+**A new Mac:** enter the recovery key and get the files back step by step, the most important folders first,
+never over existing files. The first version already has to restore everything into a new folder there.
 
-**A new Mac:** choose the location, enter the recovery key, get the files back step by step, the most
-important folders first, never over existing files. Restoring everything into a new folder on another Mac
-has to work in the first version already.
+**"What's taking up space?":** the biggest folders, with one click to leave them out of new backups.
 
-**"What's taking up space?":** the folders that make the backup big, with one click to leave them out. The
-app says that this only affects new backups, and that space is freed as old ones are removed.
-
-**Restoring from Finder,** once the timeline works well: drag a file from it into a folder, never replacing
-one without asking, or right-click a file in Finder → "Show earlier versions". Not `restic mount`: every
-user would have to install macFUSE, a system extension. Apple's File Provider and FSKit are much more work,
-so only after these two.
+**Restoring from Finder:** drag a file from the timeline into a folder, never replacing one without asking,
+or right-click a file → "Show earlier versions". Not `restic mount`, which needs a system extension.
 
 ## Tests on every change, and releases
 
-`main` is the tested current state, not what people use. Only a version tag such as `v1.0.0` is a release.
-
-**From the day the repo is public,** GitHub Actions runs `make gate` on every pull request and push to
-`main`, and builds the app once there is one.
-
-**Before the beta (planned),** a version tag starts the release:
+GitHub Actions runs `make gate` on every pull request and push to `main`, and builds the app once there is
+one. Only a version tag such as `v1.0.0` is a release. **Before the beta (planned),** such a tag starts it:
 
 1. Run the gate again and build the app, with the restic version that the repo pins and verifies.
 2. Sign the app and have Apple check it ("notarise"), which needs the paid developer account. The signing
    key is a GitHub secret for the release step only, never for a pull request.
 3. Create a **draft** release on GitHub with the download, its checksum and the list of changes.
-4. The maintainer installs it, makes a backup, restores from it and only then publishes the draft. This
-   stays manual: a bad version must not reach people.
-5. The website's download link then leads to the new version, and Homebrew is updated.
-
-A published release is never changed: a mistake gets a new version. Beta versions are pre-releases, so the
-normal download link does not lead to them. Documentation changes in the same commit as the code.
+4. The maintainer installs it, makes a backup, restores from it and only then publishes the draft by hand.
+5. The website's download link then leads to the new version, but never to a beta. Homebrew is updated.
+6. A published release is never changed: a mistake gets a new version.
 
 ## Not planned for the first version
 
-Auto-updates, several backup plans, other engines, Windows/Linux.
-
+Auto-updates, several backup plans, pausing, watching files for changes, other engines, Windows/Linux.
 Backfetch collects no usage data.
 
-**Not in the Mac App Store:** its mandatory sandbox conflicts with backing up the whole home folder, and
-probably with running restic and `ssh`.
+**Not in the Mac App Store:** its sandbox conflicts with backing up the whole home folder.
 
 ## Verification
 
 - **Phase 2, covered by `make test`:** the decisions in Core, and whole backups with restore and check, for
-  a disk, SFTP and S3 (`rclone` plays the server), also with a full disk, damaged data and other failures.
-  For files that are too large, the free space is made up and a file flag stands for iCloud.
-- **Random histories:** `make stress` makes backups over many months while files change, sources are
-  missing, restic is killed, the clock is wrong, and the repository is damaged. It checks that nothing was
-  removed without a clean check right before, nothing without the label `finished`, that all promised
-  backups are there, and that everything left can be read. `make gate` runs a few short ones.
-- **Phase 2, not covered yet:** a power cut or crash of Backfetch itself during a backup, real SFTP servers
-  and S3 providers, the real Keychain, and scanning and evicting real iCloud files with the Swift code. The
-  last two have to be tried by hand.
-- **Phase 3:** set up the app from scratch. The scheduled backup must run with the app closed. Then back up
-  one evicted file, restore it and compare checksums.
+  a disk, SFTP and S3 (`rclone` plays the server), also with failures such as a full disk or damaged data.
+  For files that are too large, free space and iCloud are simulated.
+- **Random histories:** `make stress` makes backups over many months with missing sources, killed restic,
+  wrong clocks and damage. It checks that only `finished` backups were removed, only right after a clean
+  check, that all promised ones are there, and that all can be read. `make gate` runs a few short ones.
+- **Phase 2, not covered yet:** a power cut or crash of Backfetch itself, real SFTP servers and S3 providers,
+  and, to be tried by hand, the real Keychain and scanning and evicting real iCloud files.
+- **Phase 3 (planned), automatic:** the real program, killed at random moments, started twice at once, and
+  with broken files; setup broken off after every step; the clean-up with random histories and small disk
+  images that fill up; pictures of every window in demo mode.
+- **Phase 3 (planned), by hand:** setup from scratch, a scheduled backup with the app closed, and one evicted
+  file, backed up, restored and compared.
 - **Before relying on it:** run it next to an existing backup, not instead of it, until several real
   restores have worked.

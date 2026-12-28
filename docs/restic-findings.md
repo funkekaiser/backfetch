@@ -3,7 +3,7 @@
 Tested 2026-12-27 with restic 0.20.0 on macOS 27.3.1, using scratch data and localhost servers.
 Each finding was tested, then repeated separately. What was not tested is marked "Untested".
 The exceptions, tested once on 2026-12-28: `rewrite`, the time that `ls` takes, damaged snapshots
-without a cache, what `check` reads, and `repair`.
+without a cache, what `check` reads, `repair`, and everything under "Space".
 
 ## Results that look better than they are
 
@@ -73,6 +73,25 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - `--time` sets the time of the snapshot. `summary.backup_end` is still the real end, and `tag` keeps
   both.
 
+## Space
+
+- `restic stats --mode raw-data` with several snapshots counts data that they share only once. So removing
+  backups frees the data of all minus the data of those that stay. With 24 generated backups, 493 MB in all:
+
+  | Oldest removed | Their own sizes added up | Estimate | Really freed |
+  |---|---|---|---|
+  | 3 | 738 MB | 0.1 MB | 0.1 MB |
+  | 6 | 1770 MB | 96.2 MB | 96.2 MB |
+  | 12 | 3571 MB | 114.4 MB | 114.3 MB |
+  | 20 | 5881 MB | 228.5 MB | 228.5 MB |
+
+- That needs `prune --max-unused 0`. By default restic leaves up to 5% unused, and freed only 76 of the 96 MB.
+- Untested: how long the estimate takes with a large repository and hundreds of snapshots.
+- `prune` writes the data to keep before it deletes the old. On an almost full disk it failed, and the
+  repository stayed intact. Repeated with `--max-repack-size` at half of the free space, it worked: from 41
+  to 168 MB free in 9 steps. With `0` it freed only 2 MB. In a small test it needed about 0.1% of the
+  repository as free space. Untested on a large disk.
+
 ## Damage
 
 - `backup` calls itself a success even if stored data is gone or damaged. Only `check` and `prune`
@@ -116,3 +135,21 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   they fail at once. Empty keys fall back to `~/.aws/credentials`. `init` creates a missing bucket.
 - **Disks:** a cloned disk has the same volume UUID. Free space "for important usage" is wrong for our
   purpose, and 0 on external disks.
+
+## macOS permissions and Keychain
+
+Tested on macOS 27.3.1 with small apps signed with a self-signed certificate. The background job was a
+separate program in the app, here called helper. Untested: the same with one single program.
+
+- **Full Disk Access** for the app also covers the helper and restic. All three keep it after an update.
+- **The normal folder permissions** cover both too, for Desktop, Documents, Downloads and iCloud Drive: one
+  question per folder, in the app's name. They survive an update. A refused folder gives a clear error
+  ("Operation not permitted", for restic exit code 3) and never looks empty.
+- **An unanswered question** holds the helper until somebody answers. It can also come later, after a
+  folder was switched off in System Settings.
+- **`SMAppService`,** which registers the helper, accepts only the first build of a self-signed app. After an
+  update, macOS refused to start the helper (`OS_REASON_CODESIGNING`). A plist in `~/Library/LaunchAgents`
+  works, also after an update.
+- **Keychain items** cannot be shared without prompts. App, helper and command line could each read only
+  their own, and after an update not even that. Untested: `SMAppService` and Keychain with a paid developer
+  account. Both have to be tested again with one before the first release.

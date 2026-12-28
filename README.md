@@ -18,10 +18,12 @@ whenever something could not be backed up.
 
 The planned app offers two choices:
 
-- **My files** (the default): Documents, Desktop, Downloads, iCloud Drive and the other normal folders
-  in your home folder.
-- **Everything** (optional): the whole home folder, so also Mail, Messages, Safari and app data in
-  `~/Library`. This needs Full Disk Access.
+- **My files** (the default): your home folder with hidden files, but without `~/Library`. The exception is
+  iCloud Drive and the iCloud folders of apps, which are in there and are included.
+- **Everything** (optional): also the rest of `~/Library`, with Mail, Messages, Safari and app data. This
+  needs Full Disk Access.
+
+You will be able to leave out folders. Other disks and folders outside your home folder are not included.
 
 ## What it does not cover
 
@@ -53,7 +55,7 @@ The planned app offers two choices:
   programs keep the size and time of a file on purpose, as some encrypted containers can be set to do.
   Backfetch notices such a change as long as the file is on this Mac.
 
-These places in the home folder are left out with either choice, unless you change it:
+These places in the home folder are left out with either choice:
 
 | Left out | Why |
 |---|---|

@@ -6,8 +6,8 @@ How the code is organised and why. What to build, in which order, and the rules 
 ## Modules
 
 ```
-backfetch (CLI)   BackfetchHelper   BackfetchApp        planned; thin: input, output
-        └────────────────┼────────────────┘
+                  Backfetch.app                         planned; thin: windows, text,
+                         │                              arguments, launchd
                   BackfetchEngine                       touches the Mac: processes, files,
                          │                              Keychain, volumes, iCloud
                   BackfetchCore                         pure: types, parsing, decisions
@@ -19,7 +19,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 |---|---|---|
 | `BackfetchCore` | config and status types, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, one backup from start to end | print, or know about a user interface |
-| `backfetch`, `BackfetchHelper`, `BackfetchApp` (planned) | arguments, text, windows, scheduling | contain backup logic |
+| `Backfetch` (planned) | windows, menu, Terminal commands, the launchd job | contain backup logic |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -27,17 +27,42 @@ To evict a file means to remove its local copy. The file itself stays in iCloud.
 milliseconds without a disk, network or iCloud. Anything Core needs from outside (time, free
 space, restic's output) is passed in as a value.
 
+## One program (planned)
+
+`Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` as the
+background job, and with `cli` from Terminal, through a small script named `backfetch`.
+
+**Only the job makes backups, and only launchd starts it,** also for "Back up now". "Stop" is a signal that
+launchd passes on.
+
+**The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the
+app and Terminal read them: the lasting status, the start of the current run, and the progress about once a
+second. Only a request for a backup goes to the job, as a file that it deletes when it starts. Whether a
+backup is running is decided by the lock alone, which readers ask about but never take.
+
+| Part | Task |
+|---|---|
+| `Backend` | the one new protocol: state, back up now, stop, setup, list, restore, recovery sheet. `Live` does it, `Demo` has made-up data and exists only in development builds |
+| `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
+| `LaunchJob` | the only place that calls `launchctl` |
+
+In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
+seconds while a backup runs or the menu is open, otherwise every 10.
+
 ## One backup
 
-1. Take the lock, so that the helper and the command line never run at the same time. Refuse settings
-   from another Mac or account. A status that cannot be read is renamed and kept, and the backup goes on
-   with an empty one. Settings that cannot be read are an error.
+This is built.
+
+1. Take the lock, so that two backups never run at the same time. Refuse settings from another Mac or
+   account. A status that cannot be read is renamed and kept, and the backup goes on with an empty one.
+   Settings that cannot be read are an error.
 2. Find the destination and open the repository. A disconnected disk ends here as "waiting".
    Open each source on a thread of its own. If one does not answer within 60 seconds, for example because
    macOS is asking the user about it, the backup has failed and names it. A refusal is an answer: the backup
-   goes on, is incomplete and names the folder. Remove stale locks and choose the newest readable snapshot as the parent.
-3. Scan the sources, with the same limit for every folder inside them, for iCloud-only files, and for local files that may have changed without restic
-   noticing it. If there are any of the latter, make a copy of the parent without them. If some
+   goes on, is incomplete and names the folder. Remove stale locks and choose the newest readable
+   snapshot as the parent.
+3. Scan the sources, with the same limit for every folder inside them, for iCloud-only files, and for
+   local files that may have changed without restic noticing it. If there are any of the latter, make a copy of the parent without them. If some
    iCloud-only files are too large for the free space, look them up in the parent, and leave out those
    that restic would have to download.
 4. Allow downloads for this process, then spawn restic, which inherits that.
@@ -71,6 +96,8 @@ A stop works during every step. The scan and restic end at once. The short steps
 | The label contains a hash of what was missed | with one label for all incomplete backups, evening backups without a disk would replace the morning ones that have it |
 | A file with a doubtful copy in the snapshot counts as another gap than a missing one | a copy that may be unusable is better than none |
 | The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
+| One program for app, job and Terminal (planned) | macOS ties Keychain items and folder permissions to a program |
+| State in files instead of messages between programs (planned) | a backup must not depend on the app, and a file can still be read after a crash |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
 | An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |

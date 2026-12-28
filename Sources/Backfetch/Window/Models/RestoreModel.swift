@@ -33,6 +33,8 @@ final class RestoreModel {
     @ObservationIgnored private let backups: any StoredBackups
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var restoring: Task<Void, Never>?
+    /// What the last restore was asked for.
+    @ObservationIgnored private var requested: [String] = []
 
     /// - Parameter work: only for pictures of the window.
     init(
@@ -143,6 +145,7 @@ final class RestoreModel {
     func restore(_ paths: [String], from snapshot: Snapshot, into place: URL) async {
         let folder = place.appending(path: newFolderName(), directoryHint: .isDirectory)
         work = .running(nil)
+        requested = paths
         problem = nil
         do {
             let result = try await backups.restore(paths, from: snapshot.id, into: folder) {
@@ -154,7 +157,9 @@ final class RestoreModel {
             }
             work = .done(result, folder)
         } catch {
-            work = Task.isCancelled ? .stopped(folder) : .failed(short(mac.words(for: error)))
+            work =
+                Task.isCancelled
+                ? .stopped(RestoreResult.unfinished(folder)) : .failed(short(mac.words(for: error)))
         }
     }
 
@@ -169,6 +174,13 @@ final class RestoreModel {
     /// Whether files can be missing although everything in the backup was restored. No other backup can be
     /// opened before the result is closed.
     var isFromIncompleteBackup: Bool { snapshot?.isComplete == false }
+
+    /// Shows what was restored. It can be many folders deep in the new one.
+    func showInFinder(_ folder: URL) {
+        let items = requested.map { URL(filePath: folder.path + $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        mac.showInFinder(items.isEmpty ? [folder] : items)
+    }
 
     /// Goes back to the list.
     func closeResult() {

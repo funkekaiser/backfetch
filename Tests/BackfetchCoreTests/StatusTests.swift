@@ -124,8 +124,8 @@ struct StatusTests {
         status.planTidyUp(now: now, problem: "no\nspace", inDays: 1)
         #expect(
             status.summary(now: now) == """
-                The stored backups are damaged, and some files may not be restorable: pack x does not \
-                exist. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
+                Your backups are damaged. Some files may not be restorable. Old backups are being kept. \
+                You can choose another place for new backups in Settings. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
                 “/3” and 2 more. There is no complete backup yet. Old backups are not being removed: no \
                 space. The next try is in 24 hours.
                 """)
@@ -219,12 +219,12 @@ struct StatusTests {
         #expect(
             status((50, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
                 == """
-                Waiting for the backup disk to be connected. Last complete backup: 2 days ago.
+                Connect the backup disk to go on. Last complete backup: 2 days ago.
                 """)
         #expect(
             status((100, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
                 == """
-                Waiting for the backup disk to be connected. Last complete backup: 4 days ago. \
+                Connect the backup disk to go on. Last complete backup: 4 days ago. \
                 A new one is overdue.
                 """)
     }

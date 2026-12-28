@@ -32,7 +32,7 @@ enum Live {
             launchJob: LaunchJob(
                 program: app.appending(path: "Contents/MacOS/Backfetch"),
                 folder: .libraryDirectory.appending(path: "LaunchAgents")),
-            home: home)
+            home: home, confirmOwner: OwnerCheck.ask)
     }
 
     /// In how many seconds the job has to end after a stop. A little sooner than launchd would kill it.
@@ -45,7 +45,7 @@ enum Live {
 }
 
 #if DEBUG
-    /// Lets tests run the real program in a temporary folder, without the Keychain and launchd. Release builds do
+    /// Lets tests run the real program in a temporary folder, without the Keychain, launchd and Touch ID. Release builds do
     /// not contain it, and `scripts/build-app.sh` makes sure of that.
     struct TestSurroundings {
         var folder: URL
@@ -72,7 +72,7 @@ enum Live {
                     program: folder.appending(path: "Backfetch.app/Contents/MacOS/Backfetch"),
                     folder: folder.appending(path: "LaunchAgents"),
                     launchctl: folder.appending(path: "launchctl")),
-                home: home)
+                home: home, confirmOwner: {})
         }
     }
 

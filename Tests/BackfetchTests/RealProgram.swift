@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Backfetch
@@ -57,8 +58,48 @@ final class RealProgram: Sendable {
 
     deinit {
         killJob()
+        if let device = device.withLock({ $0 }) {
+            // The folder cannot be removed while the disk is mounted in it. Both in one step often fails, because
+            // macOS says that the disk is busy.
+            try? detachDisk()
+            _ = try? Self.runTool("/usr/bin/hdiutil", "detach", "-force", device)
+        }
         try? FileManager.default.removeItem(at: folder)
     }
+
+    // MARK: A backup disk
+
+    /// Where it is mounted.
+    var disk: URL { folder.appending(path: "disk", directoryHint: .isDirectory) }
+    /// Such as "/dev/disk9", once there is one.
+    private let device = Mutex<String?>(nil)
+
+    /// Makes one in memory. Setup refuses a disk image that is stored on the disk of the home folder.
+    func createDisk() throws {
+        try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
+        // 40 MB, in blocks of 512 bytes.
+        let output = try Self.runTool("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
+        let new = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
+        device.withLock { $0 = new }
+        try Self.runTool("/sbin/newfs_hfs", "-v", "Test", new)
+        try attachDisk()
+    }
+
+    func attachDisk() throws {
+        let device = try #require(device.withLock { $0 })
+        try Self.runTool("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, disk.path)
+    }
+
+    func detachDisk() throws { try Self.runTool("/sbin/umount", "-f", disk.path) }
+
+    @discardableResult
+    private static func runTool(_ program: String, _ arguments: String...) throws -> String {
+        let result = try Tool.run(URL(filePath: program), arguments, timeout: 60)
+        guard result.code == 0 else { throw POSIXError(.EIO, userInfo: [program: result.errors]) }
+        return result.output
+    }
+
+    // MARK: Running it
 
     /// What the app works with, put together as in the program itself.
     func backend() throws -> LiveBackend { try TestSurroundings(folder: folder).backend() }

@@ -34,7 +34,7 @@ struct SetupModelTests {
         #expect(
             await backend.calls == [
                 .prepare(.folder(URL(filePath: "/Volumes/Disk/Backfetch/"))), .askForFolders,
-                .recoverySheet,
+                .recoverySheet(forSetup: true),
             ])
         typeKey(into: model)
         let typed = model.typed
@@ -42,6 +42,21 @@ struct SetupModelTests {
         #expect(model.step == .done)
         #expect(await backend.calls.last == .finishSetup(typed, Selection()))
         #expect(model.problem == nil && mac.isAskedToNotify)
+    }
+
+    /// What is backed up stays as it is then.
+    @Test func ifOnlyThePlaceChangesThereAreFewerSteps() async {
+        let model = SetupModel(backend: backend, mac: mac, isChange: true)
+        model.pickFolder()
+        await model.next()
+        #expect(model.step == .sheet)
+        await model.back()
+        #expect(model.step == .destination && model.sheet == nil)
+        for _ in 0..<2 { await model.next() }
+        typeKey(into: model)
+        await model.next()
+        #expect(model.step == .done)
+        #expect(await !backend.calls.contains(.askForFolders))
     }
 
     @Test func noBackupStartsBeforeTheKeyIsChecked() async {

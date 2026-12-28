@@ -12,7 +12,7 @@
             try await settings(into: folder)
             try await restore(into: folder)
             try await save(DogSheet(), "dog", into: folder)
-            let sheet = RecoverySheet(repository: DemoData.repository, region: nil, key: .random())
+            let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
                 picture(of: SheetPage.view(for: sheet, width: 495)),
                 to: folder.appending(path: "recovery-sheet-printed.png"))
@@ -131,8 +131,9 @@
             await model.next()
             try await save(model, "4-sheet")
             await model.next()
-            let groups = await backend.recoverySheet().key.text.split(separator: "-").map(
-                String.init)
+            let groups = await backend.recoverySheet(forSetup: true).key.text.split(separator: "-")
+                .map(
+                    String.init)
             for number in model.groups { model.typed[number] = groups[number - 1] }
             model.typed[model.groups[0]] = "abcd"
             await model.next()
@@ -140,6 +141,10 @@
             model.typed[model.groups[0]] = groups[model.groups[0] - 1]
             await model.next()
             try await save(model, "6-done")
+
+            let change = SetupModel(backend: backend, mac: mac, isChange: true)
+            change.pickFolder()
+            try await save(change, "change")
 
             let asking = SetupModel(
                 backend: DemoBackend(scene: .notSetUp, delay: .seconds(600)), mac: mac)
@@ -153,12 +158,14 @@
             let backend = DemoBackend(scene: .complete, delay: .zero)
             let model = SettingsModel(backend: backend, mac: DemoMac())
             await model.load()
-            try await window(SettingsView(model: model), .settings, "settings", into: folder)
+            try await window(
+                SettingsView(model: model, changePlace: {}), .settings, "settings", into: folder)
             try await save(
                 NeverBackedUpView(model: model, close: {}), "settings-never", into: folder)
             await model.setScope(.everything)
             try await window(
-                SettingsView(model: model), .settings, "settings-everything", into: folder)
+                SettingsView(model: model, changePlace: {}), .settings, "settings-everything",
+                into: folder)
             await model.showSheet()
             if let sheet = model.sheet {
                 try await save(
@@ -174,7 +181,8 @@
             await empty.include(Set(empty.leftOut))
             await empty.leaveOut(paths: ["/Volumes/Other"])
             try await window(
-                SettingsView(model: empty), .settings, "settings-problem", into: folder)
+                SettingsView(model: empty, changePlace: {}), .settings, "settings-problem",
+                into: folder)
         }
 
         private static func restore(into folder: URL) async throws {
@@ -210,9 +218,10 @@
 
             let place = URL(
                 filePath: "/Users/anna/Desktop/Restored by Backfetch 2026-12-28 at 14.30.05")
+            let unfinished = RestoreResult.unfinished(place)
             for (name, work) in [
                 ("running", RestoreModel.Work.running(DemoData.restoreProgress(0.6))),
-                ("done", .done(.complete, place)), ("stopped", .stopped(place)),
+                ("done", .done(.complete, place)), ("stopped", .stopped(unfinished)),
                 ("failed", .failed("The new folder could not be created.")),
                 (
                     "missing-files",

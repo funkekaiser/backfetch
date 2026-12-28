@@ -32,7 +32,8 @@ struct SetupView: View {
                 if model.opensExisting {
                     Text("Restore from an existing backup").foregroundStyle(.secondary)
                 } else if model.step != .done {
-                    Text("Step \(model.step.rawValue + 1) of \(SetupModel.Step.allCases.count - 1)")
+                    let number = model.steps.firstIndex(of: model.step) ?? 0
+                    Text("Step \(number + 1) of \(model.steps.count - 1)")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -117,7 +118,14 @@ private struct DestinationStep: View {
             case .server: server
             case .s3: s3
             }
-            if model.opensExisting { key }
+            if model.opensExisting {
+                key
+            } else if model.isChange {
+                Point(
+                    "clock.arrow.circlepath",
+                    "Backfetch begins with new backups there. Those you have stay where they are. To get files back from them, click “Restore from an Existing Backup”."
+                )
+            }
         }
         .disabled(model.isBusy)
     }
@@ -178,7 +186,10 @@ private struct DestinationStep: View {
     }
 
     @ViewBuilder private var server: some View {
-        Text("Your server or storage provider tells you these details.")
+        Text(
+            model.opensExisting
+                ? "These details are on your recovery sheet."
+                : "Your server or storage provider tells you these details.")
         Grid(alignment: .leadingFirstTextBaseline, verticalSpacing: 10) {
             field("Server", "backup.example.com", $model.server.host)
             field("Port", "22", $model.server.port)
@@ -212,7 +223,9 @@ private struct DestinationStep: View {
 
     @ViewBuilder private var s3: some View {
         Text(
-            "Your storage provider tells you these details. If you can, use keys that only work for this one bucket."
+            model.opensExisting
+                ? "These details are on your recovery sheet, except for the two access keys. You get those from your storage provider."
+                : "Your storage provider tells you these details. If you can, use keys that only work for this one bucket."
         )
         .fixedSize(horizontal: false, vertical: true)
         Grid(alignment: .leadingFirstTextBaseline, verticalSpacing: 10) {
@@ -271,7 +284,9 @@ private struct FoldersStep: View {
     var model: SetupModel
 
     var body: some View {
-        if model.scope == .everything { fullDiskAccess } else { explanation }
+        if model.access == nil || !model.blocked.isEmpty {
+            if model.scope == .everything { fullDiskAccess } else { explanation }
+        }
         if model.isBusy {
             Text(
                 "Please answer the questions of macOS. They appear one after the other. If you cancel, you can start again here."
@@ -375,7 +390,7 @@ private struct SheetStep: View {
     }
 }
 
-/// The two lines of the recovery sheet that matter most.
+/// The lines of the recovery sheet that matter most.
 struct SheetCard: View {
     var sheet: RecoverySheet
 
@@ -387,17 +402,15 @@ struct SheetCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Where the backup is").font(.smallHeading)
                 Text(place).font(.callout.monospaced()).textSelection(.enabled)
-                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)
         }
     }
 
-    /// Without the prefix that only means something to restic.
     private var place: String {
-        sheet.repository.hasPrefix("local:")
-            ? String(sheet.repository.dropFirst("local:".count)) : sheet.repository
+        sheet.place.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
     }
 
     /// On two lines, broken between the groups.
@@ -452,7 +465,5 @@ private struct DoneStep: View {
         Point(
             "pawprint",
             "The dog in the menu bar shows how things are. It asks for you if something is wrong.")
-        Point("doc.text", "Keep the recovery sheet somewhere other than on this Mac.")
-        Point("folder.badge.minus", "You can leave out folders at any time, in Settings.")
     }
 }

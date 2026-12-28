@@ -152,6 +152,26 @@ struct RestoreTests {
         #expect(!FileManager.default.fileExists(atPath: target.path))
     }
 
+    /// The last files can be cut off, under their right names.
+    @Test func aStoppedRestoreLooksUnfinished() throws {
+        try scratch.writeRandomFile("source/big", megabytes: 100)
+        let id = try backUp()
+        var slow = repository
+        slow.restic.executable = try scratch.wrappedRestic(#"set -- --limit-download 10000 "$@""#)
+        let unfinished = RestoreResult.unfinished(target)
+        let file = unfinished.path + source + "/big"
+        slow.shouldStop = { FileManager.default.fileExists(atPath: file) ? "stopped" : nil }
+        #expect(throws: RepositoryError.restic(.stopped, reason: "stopped")) {
+            try slow.restore([source], from: id, into: target)
+        }
+        #expect(FileManager.default.fileExists(atPath: file))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        // The next one gets the name.
+        try FileManager.default.removeItem(at: unfinished)
+        #expect(try repository.restore([source], from: id, into: target) == .complete)
+        #expect(!FileManager.default.fileExists(atPath: unfinished.path))
+    }
+
     // MARK: - Never overwriting
 
     @Test func refusesAFolderThatExists() throws {

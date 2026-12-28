@@ -41,7 +41,7 @@ final class RealMac: NSObject, Mac {
         return panel
     }
 
-    func showInFinder(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    func showInFinder(_ urls: [URL]) { NSWorkspace.shared.activateFileViewerSelecting(urls) }
 
     // MARK: System Settings
 

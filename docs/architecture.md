@@ -49,11 +49,13 @@ backup is running is decided by the lock alone, which readers ask about but neve
 |---|---|
 | `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. `DemoBackend` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
-| `LaunchJob` | installs, starts, stops and repairs the job. The only place that calls `launchctl`. While a backup runs, it repairs nothing. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
+| `LaunchJob` | installs, starts, stops and repairs the job. The only place that calls `launchctl`. While a backup runs, it repairs nothing, and the next try follows an hour later. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
 
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
-seconds while a backup runs or the menu is open, otherwise every 10. Each time the app is opened, it repairs the
-job. If that fails, the menu and a notification say so until it is solved.
+seconds while a backup runs or the menu is open, otherwise every 10. When it opens and then once an hour, the app
+repairs the job. If that fails, for example because the app was moved while it was open, the menu and a notification
+say so until it is solved. They do the same if there has been no new attempt for more than 3 hours in which the Mac was
+awake: if this Mac has no free space, the job cannot even save that it has failed.
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
@@ -113,14 +115,14 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
 1. **Prepare the destination.** On a disk, the window suggests a new folder named `Backfetch`, which is created
    here. Refuse one that no backup should use: any folder on the disk of the home folder, a read-only disk, the
    empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
-   take the one that is there, then create the repository. S3 keys are saved once they have worked.
+   take the one that is there, then create the repository.
 2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
    again. The settings do the same after a change between "My files" and "Everything".
 3. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
-4. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, remove an old status
-   and save the settings. Nothing else saves the first settings, and without them no backup runs.
+4. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, save the S3 keys, remove
+   an old status and save the settings. Nothing else saves the first settings, and without them no backup runs.
 5. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
-   finished, and `Backend.repairBackgroundJob` tries again when the app opens.
+   finished, and `Backend.repairBackgroundJob` tries again.
 
 If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
 its own and is used again. Any other stays untouched and is refused.
@@ -129,7 +131,11 @@ its own and is used again. Any other stays untouched and is refused.
 The user names the place and types the recovery key, and the restore window shows those backups until it is
 closed. The key stays in memory, nothing is written to the backup, and setup can begin again afterwards.
 
-**Setup can be done again** in two cases. Settings from another Mac or account count as none. Damaged settings are
+**Another place for the backups,** because the disk is lost, damaged or too small: "Change…" in the settings opens
+setup without the steps about files and folders. Until its last step, backups go to the old place. After it, only the
+place has changed, and the old backups stay as they are.
+
+**Setup can also be done again** in two other cases. Settings from another Mac or account count as none. Damaged settings are
 shown as a problem until the new setup is finished, and are then kept under another name. In both cases the
 existing backup stays as it is, and the new one needs a folder of its own.
 
@@ -168,6 +174,9 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | Readers ask for the lock with `F_GETLK` | trying to take it, even for a moment, could make a backup that starts just then give up |
 | The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |
 | At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
+| `open` gets the ID of the app and not its path | if the app was moved, it still opens at login, and then repairs the job |
+| A backup that the user has stopped is no alarm in the app, but any other failure is. Only the app remembers that, so after a restart it counts as failed | the job cannot tell "Stop" from a logout |
+| A restore goes into a folder with "(not finished)" in its name, which is removed from the name at the end | after a stop, a crash or a power cut, the last files are cut off, and nobody could tell |
 | The job waits for SIGTERM on a thread of its own | a dispatch queue starts nothing while its shared threads are all blocked |
 | `launchctl` and the SSH tools are not started with `Foundation.Process` | its `waitUntilExit` sometimes misses the end and then waits for ever |
 | Whether the app opens at login is in the settings, not only in the file for launchd | a repair could not tell a file that was lost from one that is not wanted |

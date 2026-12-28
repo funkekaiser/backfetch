@@ -35,7 +35,11 @@ struct OpenedBackups: StoredBackups {
             repository.restic.onOutput = { line in
                 if let progress = RestoreProgress(line: line) { onProgress(progress) }
             }
-            return try repository.restore(paths, from: snapshotID, into: folder)
+            do {
+                return try repository.restore(paths, from: snapshotID, into: folder)
+            } catch RepositoryError.restic(.locked, _) {
+                throw RestoreError.beingChecked
+            }
         }
     }
 

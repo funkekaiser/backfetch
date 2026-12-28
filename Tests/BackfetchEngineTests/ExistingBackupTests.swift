@@ -224,7 +224,9 @@ struct ExistingBackupTests {
         for await now in progress where now.bytesDone > 0 { break }
         restore.cancel()
         await #expect(throws: CancellationError.self) { try await restore.value }
-        #expect(FileManager.default.fileExists(atPath: target.path))
+        let unfinished = RestoreResult.unfinished(target)
+        #expect(FileManager.default.fileExists(atPath: unfinished.path))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
         #expect(try contents() == before)
     }
 

@@ -61,7 +61,7 @@ struct SecretStoreTests {
 
     @Test func failuresSayWhatToDo() {
         let locked = KeychainFailure(status: errSecInteractionNotAllowed).description
-        #expect(locked.contains("unlock the login keychain"))
+        #expect(locked.contains("Enter the key again in Settings."))
         #expect(KeychainFailure(status: errSecNoDefaultKeychain).description.contains("-25307"))
     }
 }

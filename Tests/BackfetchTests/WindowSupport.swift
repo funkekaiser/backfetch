@@ -15,7 +15,7 @@ actor TestBackend: Backend {
         case repair
         case prepare(NewDestination)
         case askForFolders
-        case recoverySheet
+        case recoverySheet(forSetup: Bool)
         case finishSetup([Int: String], Selection)
         case change(Selection)
         case enterKeysAgain(S3Keys?)
@@ -73,9 +73,9 @@ actor TestBackend: Backend {
         if isWaitingForAnswer { try await Task.sleep(for: .seconds(600)) }
         return access
     }
-    func recoverySheet() throws -> RecoverySheet {
-        try note(.recoverySheet)
-        return RecoverySheet(repository: "local:/Volumes/Disk/Backup", region: nil, key: key)
+    func recoverySheet(forSetup: Bool) throws -> RecoverySheet {
+        try note(.recoverySheet(forSetup: forSetup))
+        return RecoverySheet(folder: "/Volumes/Disk/Backup", key: key)
     }
     func finishSetup(keyGroups: [Int: String], selection: Selection) throws {
         try note(.finishSetup(keyGroups, selection))
@@ -126,6 +126,7 @@ final class TestMac: Mac {
     var secrets: [String] = []
     var copied: [String] = []
     var notices: [Notice] = []
+    var inFinder: [URL] = []
     var isAskedToNotify = false
     var allowsNotifications = true
 
@@ -133,7 +134,7 @@ final class TestMac: Mac {
 
     func pickFolder(message: String, button: String) -> URL? { folder }
     func pickItems(message: String, button: String) -> [URL] { [] }
-    func showInFinder(_ url: URL) {}
+    func showInFinder(_ urls: [URL]) { inFinder = urls }
     func openFullDiskAccess() {}
     func openNotificationSettings() {}
     func print(_ sheet: RecoverySheet) -> Bool { doesPrint }

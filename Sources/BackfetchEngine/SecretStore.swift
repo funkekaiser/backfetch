@@ -134,13 +134,13 @@ public struct KeychainFailure: Error, Equatable, CustomStringConvertible {
         switch status {
         case errSecInteractionNotAllowed, errSecInteractionRequired, errSecAuthFailed:
             """
-            The keychain is locked, or it does not let this program use the entry (\(status)). \
-            Log in to the Mac, unlock the login keychain and try again.
+            Backfetch cannot read the recovery key, because the keychain is locked or does not allow it \
+            (\(status)). Enter the key again in Settings.
             """
         default:
             "The keychain reported: "
                 + (SecCopyErrorMessageString(status, nil) as String? ?? "unknown error")
-                + " (\(status))"
+                + " (\(status)). If this stays, enter the recovery key again in Settings."
         }
     }
 }

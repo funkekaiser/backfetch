@@ -9,8 +9,7 @@ public protocol Backend: StoredBackups {
 
     /// How things are right now. Only reads small files of ours, so it can be asked every few seconds.
     ///
-    /// Throws ``DamagedSettings``, or another error if the status cannot be read. Show that like a problem,
-    /// never as "not set up".
+    /// Throws ``DamagedSettings`` or ``UnreadableStatus``. Show that like a problem, never as "not set up".
     func situation() async throws -> Situation
 
     /// Asks launchd for a backup and returns without waiting for it. If one is running already, nothing happens.
@@ -21,13 +20,14 @@ public protocol Backend: StoredBackups {
     func stop() async throws
 
     /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved,
-    /// and applies the setting for opening at login. The app calls this each time it opens. Does nothing before
-    /// setup is finished.
+    /// and applies the setting for opening at login. The app calls this when it opens and once an hour. Does
+    /// nothing before setup is finished.
     func repairBackgroundJob() async throws
 
     // MARK: Setup
     // In this order. It can be broken off after every step and begun again. No backup starts before
-    // `finishSetup`. After `DamagedSettings`, setup can be done again.
+    // `finishSetup`. It can also be done again, for another place or after `DamagedSettings`. Until the end, the
+    // old settings stay in force, and the backups in the old place are never changed.
 
     /// Makes the SSH key of Backfetch if there is none, and asks the server for its own key.
     ///
@@ -39,8 +39,8 @@ public protocol Backend: StoredBackups {
     /// folder does not exist, but the one around it does, this creates it.
     ///
     /// Never changes a backup that is there already, but refuses that place. The one exception is the empty
-    /// repository of a setup that was broken off, which is used again with its key. Throws if setup is
-    /// finished, because the key in use must never be replaced.
+    /// repository of a setup that was broken off, which is used again with its key. If there is a
+    /// recovery key already, the new place gets the same one.
     func prepare(_ destination: NewDestination) async throws
 
     /// Opens the folders that macOS protects, so that it asks its questions now and not during a backup.
@@ -55,7 +55,9 @@ public protocol Backend: StoredBackups {
     /// password, and this throws if the user cancels.
     ///
     /// Do not keep it, or save it anywhere.
-    func recoverySheet() async throws -> RecoverySheet
+    ///
+    /// - Parameter forSetup: whether it is for the place from ``prepare(_:)``, and not for the one in use.
+    func recoverySheet(forSetup: Bool) async throws -> RecoverySheet
 
     /// Checks three groups of the recovery key, saves the settings, turns on the hourly backups and starts the
     /// first one.
@@ -66,7 +68,7 @@ public protocol Backend: StoredBackups {
     ///   - keyGroups: what the user has typed from the printed sheet, by the numbers that
     ///     ``RecoveryKey/randomGroups()`` gave. If one is wrong, this throws ``RecoveryKey/WrongGroups``, and
     ///     nothing is saved.
-    ///   - selection: what to back up.
+    ///   - selection: what to back up. If only the place changes, all other settings stay as they are.
     func finishSetup(keyGroups: [Int: String], selection: Selection) async throws
 
     /// Saves the keys again if macOS no longer lets Backfetch read them, for example after an update.
@@ -123,7 +125,7 @@ public protocol StoredBackups: Sendable {
     /// Restores files and folders into a new folder, and never changes anything that exists.
     ///
     /// They keep their full path in it. Throws if nothing was restored. If something is missing, the result
-    /// says so. When cancelled, what was already restored stays.
+    /// says so. When cancelled, what was already restored stays in ``RestoreResult/unfinished(_:)``.
     ///
     /// - Parameters:
     ///   - paths: full paths as in the backup. A folder includes its contents.
@@ -216,6 +218,20 @@ public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// The status cannot be read. The next backup puts it aside.
+public struct UnreadableStatus: Error, Equatable, CustomStringConvertible {
+    /// Why, for programmers.
+    public var reason: String
+
+    /// Creates the error.
+    public init(reason: String) { self.reason = reason }
+
+    /// For the user.
+    public var description: String {
+        "Backfetch cannot read how your last backups went. A new backup solves this."
+    }
+}
+
 /// Setup is finished, but macOS does not start the backups.
 public struct HourlyBackupsOff: Error, Equatable, CustomStringConvertible {
     /// Why, for the user.
@@ -226,8 +242,7 @@ public struct HourlyBackupsOff: Error, Equatable, CustomStringConvertible {
 
     /// For the user.
     public var description: String {
-        "Backfetch is set up, but nothing is being backed up yet. \(reason) Backfetch tries again each time it "
-            + "is opened."
+        "Backfetch is set up, but nothing is being backed up yet. \(reason) Backfetch tries again every hour."
     }
 }
 

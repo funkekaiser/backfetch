@@ -19,9 +19,9 @@ struct LiveBackendTests {
             store: test.store, secrets: test.secrets, restic: test.job.restic,
             cacheDirectory: test.job.cacheDirectory,
             launchJob: LaunchJob(
-                program: URL(filePath: "/Applications/Backfetch.app/Contents/MacOS/Backfetch"),
+                program: try scratch.fakeApp(),
                 folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
-            home: test.source)
+            home: test.source, confirmOwner: {})
     }
 
     private var isRequested: Bool {
@@ -55,7 +55,7 @@ struct LiveBackendTests {
     @Test func aDamagedFileIsAnErrorAndNotAnEmptyOne() async throws {
         try test.setUp()
         try Data("damaged".utf8).write(to: test.store.folder.appending(path: FileName.status))
-        await #expect(throws: UnreadableFile.self) { try await backend.situation() }
+        await #expect(throws: UnreadableStatus.self) { try await backend.situation() }
         try Data("damaged".utf8).write(to: test.store.folder.appending(path: FileName.config))
         await #expect(throws: DamagedSettings()) { try await backend.situation() }
         await #expect(throws: DamagedSettings()) { try await backend.backUpNow() }
@@ -94,12 +94,13 @@ struct LiveBackendTests {
             """
         ).executable
         try scratch.write("", to: "broken")
+        let app = try scratch.fakeApp()
         func openApp() -> LiveBackend {
             LiveBackend(
                 store: fixture.store, secrets: fixture.secrets, restic: scratch.restic().executable,
                 cacheDirectory: scratch.url.appending(path: "cache"),
                 launchJob: LaunchJob(
-                    program: URL(filePath: "/Applications/Backfetch.app/Contents/MacOS/Backfetch"),
+                    program: app,
                     folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
                 home: scratch.path(of: "home"), setup: fixture.setup())
         }

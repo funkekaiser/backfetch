@@ -2,9 +2,9 @@ import Foundation
 import LocalAuthentication
 
 /// Asks for Touch ID or the password of this Mac, so that nobody else can read the recovery key from the screen.
-enum OwnerCheck {
+public enum OwnerCheck {
     /// Returns once the user has confirmed, and throws ``OwnerNotConfirmed`` otherwise.
-    @Sendable static func ask() async throws {
+    @Sendable public static func ask() async throws {
         do {
             // macOS puts "Backfetch is trying to" in front of the reason.
             try await LAContext().evaluatePolicy(

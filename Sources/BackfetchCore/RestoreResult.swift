@@ -8,6 +8,11 @@ public enum RestoreResult: Equatable, Sendable {
     /// there is a reason.
     case incomplete(missed: [MissedItem], reason: String?)
 
+    /// The name of the new folder until the restore has ended.
+    public static func unfinished(_ folder: URL) -> URL {
+        URL(filePath: folder.path + " (not finished)", directoryHint: .isDirectory)
+    }
+
     /// Decides the result.
     ///
     /// restic exits with 0 when a requested path is not in the snapshot, and when it left out a file

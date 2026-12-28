@@ -78,8 +78,8 @@
             return DemoData.access
         }
 
-        func recoverySheet() -> RecoverySheet {
-            RecoverySheet(repository: DemoData.repository, region: nil, key: key)
+        func recoverySheet(forSetup: Bool) -> RecoverySheet {
+            RecoverySheet(folder: DemoData.folder, key: key)
         }
 
         func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {

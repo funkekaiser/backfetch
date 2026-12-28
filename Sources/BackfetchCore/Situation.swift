@@ -8,6 +8,8 @@ public enum Situation: Equatable, Sendable {
     case running(BackupProgress?, Status)
     /// No backup is running.
     case idle(Status)
+    /// The same, but the only problem is that the user has stopped the last backup. Only the app knows that.
+    case stopped(Status)
 
     /// The states of the dog in the menu bar.
     public enum Dog: Equatable, Sendable, CaseIterable {
@@ -24,7 +26,7 @@ public enum Situation: Equatable, Sendable {
     /// The state of the dog. While a backup runs, it shows that. Problems are still in ``words(now:)`` then.
     public func dog(now: Date) -> Dog {
         switch self {
-        case .notSetUp: .asleep
+        case .notSetUp, .stopped: .asleep
         case .running(let progress, _):
             switch progress?.phase {
             case .checking, .makingRoom: .checking
@@ -36,7 +38,11 @@ public enum Situation: Equatable, Sendable {
 
     /// The situation in very few words, to stand above ``words(now:)``.
     public func title(now: Date) -> String {
-        if self == .notSetUp { return "Not set up yet" }
+        switch self {
+        case .notSetUp: return "Not set up yet"
+        case .stopped: return "Stopped"
+        case .running, .idle: break
+        }
         switch dog(now: now) {
         case .backingUp: return "Backing up"
         case .checking: return "Checking and tidying up"
@@ -52,9 +58,13 @@ public enum Situation: Equatable, Sendable {
     /// The situation in a few sentences. With damage, only the most important ones: see ``details(now:)``.
     public func words(now: Date) -> String {
         words(now: now) { status in
-            status.damage == nil
-                ? status.summary(now: now)
-                : "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+            if status.damage == nil { return status.summary(now: now) }
+            switch status.lastAttempt?.outcome {
+            case .failed: return "\(Status.damageWarning) New backups are failing too."
+            case .waitingForDisk:
+                return "\(Status.damageWarning) Connect the backup disk to go on."
+            case .complete, .incomplete, nil: return Status.damageWarning
+            }
         }
     }
 
@@ -71,6 +81,7 @@ public enum Situation: Equatable, Sendable {
             before.needsAttention(now: now)
                 ? "\(Self.words(for: progress)) \(status(before))" : Self.words(for: progress)
         case .idle(let current): status(current)
+        case .stopped: "You stopped the last backup. The next one starts within an hour."
         }
     }
 
@@ -99,10 +110,15 @@ extension Status {
     /// Whether something is wrong that the user should know about at once. A disk that is not connected is
     /// not, until the last complete backup is too old.
     public func needsAttention(now: Date) -> Bool {
-        if damage != nil || tidyUpProblem != nil || isCompleteBackupTooOld(now: now) { return true }
+        if hasLastingProblem(now: now) { return true }
         switch lastAttempt?.outcome {
         case .incomplete, .failed: return true
         case .complete, .waitingForDisk, nil: return false
         }
+    }
+
+    /// The same, whatever came of the last attempt.
+    public func hasLastingProblem(now: Date) -> Bool {
+        damage != nil || tidyUpProblem != nil || isCompleteBackupTooOld(now: now)
     }
 }

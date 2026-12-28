@@ -13,8 +13,8 @@ struct RecoverySheetCommandsTests {
     @Test func theCommandsOnTheSheetRestoreTheNewestCompleteBackup() throws {
         let key = RecoveryKey.random()
         var restic = scratch.restic(password: key.text)
-        restic.repository = Destination.Folder.repository(
-            at: scratch.url.appending(path: "it's a $HOME disk").path)
+        let folder = scratch.url.appending(path: "it's a $HOME disk").path
+        restic.repository = Destination.Folder.repository(at: folder)
         let source = scratch.url.appending(path: "source").path
         func run(_ arguments: String...) throws {
             #expect(try restic.run(arguments, onLine: { _ in }).code == 0)
@@ -26,7 +26,7 @@ struct RecoverySheetCommandsTests {
         try scratch.write("newer, but incomplete", to: "source/file.txt")
         try run("backup", "--tag", Retention.tag, source)
 
-        let sheet = RecoverySheet(repository: restic.repository, region: nil, key: key).text
+        let sheet = RecoverySheet(folder: folder, key: key).text
         let commands = sheet.split(separator: "\n").filter { $0.hasPrefix("    ") }
         #expect(commands.count == 4)
         let home = scratch.url.appending(path: "home")

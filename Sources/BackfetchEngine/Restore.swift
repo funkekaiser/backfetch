@@ -7,6 +7,9 @@ extension Repository {
     /// They keep their full path inside that folder, so two files with the same name cannot get in
     /// each other's way. Throws if nothing was restored, and then leaves no folder behind.
     ///
+    /// The folder gets its name at the end. Until then, and for good if the restore is stopped or cut short, it
+    /// is called ``RestoreResult/unfinished(_:)``, because the last files in it can be cut off.
+    ///
     /// - Parameters:
     ///   - paths: absolute paths, spelled as in the snapshot. A folder includes its contents.
     ///   - snapshotID: the full ID.
@@ -35,8 +38,11 @@ extension Repository {
     private func restore(
         _ paths: [String], from snapshotID: String, into folder: URL, includeFile: URL
     ) throws -> RestoreResult {
+        let final = folder.absoluteURL.path
+        var existing = stat()
+        guard lstat(final, &existing) != 0 else { throw RestoreError.folderExists(final) }
         // mkdir fails if there is anything with this name, so no other check is needed.
-        let target = folder.absoluteURL.path
+        let target = RestoreResult.unfinished(folder).absoluteURL.path
         guard mkdir(target, 0o700) == 0 else {
             let failure = POSIXFailure("mkdir")
             throw failure.code == EEXIST ? RestoreError.folderExists(target) : failure
@@ -51,9 +57,12 @@ extension Repository {
                 try Self.throwIfFailed(exit, lines)
                 throw RestoreError.notInSnapshot(paths)
             }
-            return RestoreResult(
+            let result = RestoreResult(
                 lines: lines, exitCode: exit.code, target: target,
                 absent: paths.filter { !Self.isRestored($0, in: target) })
+            // Fails if there is something with this name by now, unless it is an empty folder.
+            guard rename(target, final) == 0 else { throw POSIXFailure("rename") }
+            return result
         } catch {
             rmdir(target)
             throw error
@@ -77,6 +86,8 @@ public enum RestoreError: Error, Equatable, CustomStringConvertible {
     case invalidPath(String)
     /// There is already something with the name of the new folder.
     case folderExists(String)
+    /// A check or `prune` locks the repository for all others.
+    case beingChecked
     /// The snapshot contains none of these.
     case notInSnapshot([String])
 
@@ -89,6 +100,9 @@ public enum RestoreError: Error, Equatable, CustomStringConvertible {
             "\(path) is not a full path. It has to start with / and must not contain . or .. parts."
         case .folderExists(let path):
             "\(path) already exists. Choose a new folder, so that nothing is overwritten."
+        case .beingChecked:
+            "Backfetch is checking or tidying up your backups right now. Wait until that is done, or stop it "
+                + "in the menu."
         case .notInSnapshot(let paths):
             "Not in this snapshot: " + paths.joined(separator: ", ")
         }

@@ -87,13 +87,40 @@ struct SituationTests {
     @Test func damageIsSaidInShortAndEverythingElseInTheDetails() {
         var status = status((5, .complete(vanished: [])), (1, .incomplete(missed: [missed])))
         status.damage = "pack x"
-        let short =
-            "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+        let short = Self.damage
         #expect(Situation.idle(status).words(now: now) == short)
         #expect(
             Situation.running(.init(phase: .preparing), status).words(now: now)
                 == "Getting ready to back up. " + short)
-        #expect(Situation.idle(status).details(now: now) == status.summary(now: now))
+        var others = status
+        others.damage = nil
+        #expect(
+            Situation.idle(status).details(now: now)
+                == Self.damageDetails + others.summary(now: now))
+    }
+
+    private static let damage =
+        "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+    private static let damageDetails =
+        damage + " You can choose another place for new backups in Settings. "
+
+    /// Damage alone would sound as if new backups were still being made.
+    @Test func damageDoesNotHideThatThereAreNoNewBackups() {
+        for (outcome, words) in [
+            (.failed(reason: "no"), " New backups are failing too."),
+            (.waitingForDisk, " Connect the backup disk to go on."),
+            (.incomplete(missed: []), ""),
+        ] as [(Status.Outcome, String)] {
+            var status = status((5, .complete(vanished: [])), (1, outcome))
+            status.damage = "pack x"
+            #expect(Situation.idle(status).words(now: now) == Self.damage + words)
+        }
+    }
+
+    @Test func aBackupThatTheUserHasStoppedIsNoAlarm() {
+        let stopped = Situation.stopped(status((5, .complete(vanished: []))))
+        #expect(stopped.dog(now: now) == .asleep && stopped.title(now: now) == "Stopped")
+        #expect(stopped.words(now: now).hasPrefix("You stopped the last backup."))
     }
 
     @Test func theTitleSaysItInAFewWords() {

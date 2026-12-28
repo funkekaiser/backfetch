@@ -45,7 +45,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             followModel()
             model.watch()
             if model.state == .known(.notSetUp) { open(.setup) }
-            await model.repairJob()
         }
     }
 
@@ -141,7 +140,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         switch kind {
         case .setup:
             let setup = SetupModel(
-                backend: backend, mac: mac, onOpen: { [weak self] in self?.restore(from: $0) },
+                backend: backend, mac: mac, isChange: !model.needsSetup,
+                onOpen: { [weak self] in self?.restore(from: $0) },
                 onFinish: { [model] in await model.setupFinished(jobProblem: $0) })
             self.setup = setup
             return AnyView(
@@ -152,7 +152,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .restore:
             return AnyView(RestoreView(model: model.restore))
         case .settings:
-            return AnyView(SettingsView(model: SettingsModel(backend: backend, mac: mac)))
+            return AnyView(
+                SettingsView(model: SettingsModel(backend: backend, mac: mac)) { [weak self] in
+                    // It would go on showing the old place.
+                    self?.windows[.settings]?.close()
+                    self?.open(.setup)
+                })
         }
     }
 }

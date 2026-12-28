@@ -147,6 +147,26 @@ struct RestoreModelTests {
         #expect(await backend.calls == [.restore(["\(mac.home)/Music"], "demo-0", folder)])
     }
 
+    @Test func finderShowsTheRestoredItemsThemselves() async throws {
+        let place = FileManager.default.temporaryDirectory
+            .appending(path: "backfetch-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: place) }
+        let model = await model()
+        let paths = ["\(mac.home)/Music", "\(mac.home)/gone"]
+        await model.restore(paths, from: try #require(model.snapshot), into: place)
+        guard case .done(_, let folder) = model.work else {
+            Issue.record("\(model.work)")
+            return
+        }
+        model.showInFinder(folder)
+        #expect(mac.inFinder == [folder])
+        let music = folder.path + paths[0]
+        try FileManager.default.createDirectory(
+            atPath: music, withIntermediateDirectories: true)
+        model.showInFinder(folder)
+        #expect(mac.inFinder.map(\.path) == [music])
+    }
+
     @Test func aFailedRestoreIsReported() async throws {
         let model = await model()
         await backend.set(.failure(.init()))

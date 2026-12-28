@@ -133,13 +133,12 @@ extension Status {
     }
 
     /// The state in a few sentences, the same for all places that show it: the most important problem first, and
-    /// none left out.
+    /// none left out. What exactly the check has found means nothing to the user, and is only in ``damage``.
     public func summary(now: Date) -> String {
         var sentences: [String] = []
-        if let damage {
-            sentences.append(
-                "The stored backups are damaged, and some files may not be restorable: "
-                    + Self.sentence(damage))
+        if damage != nil {
+            sentences.append(Self.damageWarning)
+            sentences.append("You can choose another place for new backups in Settings.")
         }
         sentences.append(lastAttempt.map { Self.text(for: $0, now: now) } ?? "No backup yet.")
         if let lastComplete {
@@ -160,6 +159,10 @@ extension Status {
         return sentences.joined(separator: " ")
     }
 
+    /// What matters most while there is ``damage``.
+    static let damageWarning =
+        "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+
     private static func text(for attempt: Attempt, now: Date) -> String {
         let age = age(of: attempt.start, now: now)
         switch attempt.outcome {
@@ -176,7 +179,7 @@ extension Status {
         case .failed(let reason):
             return "The last backup failed (\(age)): \(sentence(reason))"
         case .waitingForDisk:
-            return "Waiting for the backup disk to be connected."
+            return "Connect the backup disk to go on."
         }
     }
 

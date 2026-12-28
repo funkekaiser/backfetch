@@ -13,8 +13,8 @@ protocol Mac: AnyObject {
     func pickFolder(message: String, button: String) -> URL?
     /// Lets the user pick files and folders in the home folder. Empty if they cancel.
     func pickItems(message: String, button: String) -> [URL]
-    /// Shows a file or folder in Finder.
-    func showInFinder(_ url: URL)
+    /// Shows files and folders in Finder.
+    func showInFinder(_ urls: [URL])
     /// Opens the page for Full Disk Access in System Settings.
     func openFullDiskAccess()
     /// Opens the page for notifications in System Settings.

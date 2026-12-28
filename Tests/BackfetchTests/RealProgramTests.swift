@@ -78,13 +78,12 @@ struct RealProgramTests {
             "Library/Mobile Documents/iCloud~md~obsidian/b.txt", "Library/Mail/left out",
         ]
         for file in files { try program.write("content of \(file)", to: "../home/\(file)") }
-        let disk = try DiskImage(in: program.folder)
-        defer { withExtendedLifetime(disk) {} }
+        try program.createDisk()
         #expect(try program.run("cli", "status").output.contains("Not set up yet"))
 
         let backend = try program.backend()
         let mac = TestMac(home: home.path)
-        mac.folder = disk.mountPoint
+        mac.folder = program.disk
         let app = AppModel(backend: backend, mac: mac)
         await app.repairJob()
         #expect(app.needsSetup && app.jobProblem == nil)
@@ -275,7 +274,8 @@ struct RealProgramTests {
         // The other one either came to the lock too late, or was so late that a backup was no longer due.
         let outputs = try jobs.map { try String(contentsOf: $0.output, encoding: .utf8) }
         #expect(outputs.contains(""))
-        #expect(outputs.allSatisfy { ["", "Another backup is already running.\n"].contains($0) })
+        #expect(
+            outputs.allSatisfy { $0.isEmpty || $0.hasPrefix("Another backup is already running.") })
     }
 
     @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {

@@ -166,4 +166,16 @@ struct BackupResultTests {
                 sources: ["/s"], vanished: ["/s/a"])
                 == .complete(snapshotID: "abc", vanished: ["/s/a"]))
     }
+
+    @Test func theMostCommonReasonsSayWhatToDo() {
+        func explanation(_ reason: String) -> String {
+            MissedItem(path: "/a", reason: reason).explanation
+        }
+        // From restic and from our scan.
+        for reason in ["open /a: operation not permitted", "Operation not permitted"] {
+            #expect(explanation(reason).contains("System Settings under Privacy & Security"))
+        }
+        #expect(explanation("open /a: permission denied").contains("Get Info"))
+        #expect(explanation("read /a: input/output error") == "read /a: input/output error")
+    }
 }

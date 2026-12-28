@@ -55,15 +55,6 @@ struct StatusTests {
             Status.Outcome(.complete(snapshotID: "x"), isDamaged: true) == .incomplete(missed: []))
     }
 
-    /// Its result was saved before the tidy-up, so the backup is there.
-    @Test func aRunThatWasCutShortInTheTidyUpIsNotMentioned() {
-        var status = status((3, .complete(vanished: [])))
-        status.recordCutShort(start: hoursAgo(3))
-        #expect(status.cutShort == nil)
-        status.recordCutShort(start: hoursAgo(1))
-        #expect(status.cutShort == hoursAgo(1))
-    }
-
     @Test(
         arguments: [
             .complete(vanished: ["/a"]), .incomplete(missed: [.init(path: "/a", reason: "no")]),
@@ -96,7 +87,6 @@ struct StatusTests {
         #expect(status.nextTidyUp == start + 24 * 3600 && status.cleanChecks == 3)
         #expect(status.damage == "pack x does not exist" && status.tidyUpProblem == "no space")
         #expect(status.spaceFloor == 5_000_000_000 && status.unexpectedOutput == ["hello"])
-        #expect(status.cutShort == start - 7200)
     }
 
     /// The same for all outcomes, and for a status without anything that is optional.
@@ -127,17 +117,6 @@ struct StatusTests {
                 .isCompleteBackupTooOld(now: now))
         #expect(status((1, .incomplete(missed: []))).isCompleteBackupTooOld(now: now))
         #expect(Status().isCompleteBackupTooOld(now: now))
-    }
-
-    @Test func aRunThatWasCutShortIsMentionedUntilThereIsASnapshot() {
-        var status = Status()
-        status.recordCutShort(start: hoursAgo(3))
-        let note = "An earlier backup was cut short (3 hours ago)."
-        #expect(status.summary(now: now) == "No backup yet. " + note)
-        status.record(.init(start: now, end: now, outcome: .waitingForDisk))
-        #expect(status.summary(now: now).hasSuffix(note))
-        status.record(.init(start: now, end: now, outcome: .incomplete(missed: [])))
-        #expect(!status.summary(now: now).contains("cut short"))
     }
 
     @Test func aProblemWithTheTidyUpIsMentioned() {

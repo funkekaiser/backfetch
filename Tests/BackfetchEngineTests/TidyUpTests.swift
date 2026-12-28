@@ -247,8 +247,6 @@ extension BackupJobTests {
         #expect(saved.lastAttempt?.outcome == .complete(vanished: []))
         #expect(saved.lastComplete != nil && saved.isTidyUpDue(now: .now))
 
-        #expect(
-            try interrupted.read(BackupLock.RunningRecord.self, from: BackupLock.recordFile) != nil)
         var next = job
         next.store = interrupted
         var changed = try configuration()
@@ -256,7 +254,7 @@ extension BackupJobTests {
         try interrupted.write(changed, to: FileName.config)
         let status = try next.run()
         #expect(status.lastAttempt?.outcome == .waitingForDisk)
-        #expect(status.cutShort == nil && status.lastComplete == saved.lastComplete)
+        #expect(status.lastComplete == saved.lastComplete)
     }
 
     /// Whatever the reason, a check can take hours.

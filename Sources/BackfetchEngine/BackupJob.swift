@@ -51,16 +51,11 @@ public struct BackupJob: Sendable {
     ) throws -> Status {
         let start = now()
         let stop = StopRequest(grace: stopGrace, shouldStop)
-        return try BackupLock.run(in: store, now: start) { interrupted in
+        return try BackupLock.run(in: store) {
             let progress = ProgressReport(store: store, onProgress: onProgress)
             defer { progress.end() }
             progress.enter(.preparing)
             var status = try readStatus(now: start)
-            if let interrupted {
-                status.recordCutShort(start: interrupted.start ?? start)
-                // Now, because this run could be cut short as well.
-                try store.write(status, to: FileName.status)
-            }
             guard let configuration = try store.read(Configuration.self, from: FileName.config)
             else { throw NotSetUp() }
 

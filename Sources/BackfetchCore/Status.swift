@@ -67,9 +67,6 @@ public struct Status: Codable, Equatable, Sendable {
     /// What restic wrote during the last backup that we did not understand. Often harmless, such as
     /// the greeting of a server, but it could also mean that restic's output has changed.
     public var unexpectedOutput: [String] = []
-    /// Start of the last run that was cut short, for example because the Mac was switched off. Nil
-    /// again as soon as a later run has made a snapshot.
-    public private(set) var cutShort: Date?
 
     /// Creates the status of a Mac that has never been backed up.
     public init() {}
@@ -93,21 +90,13 @@ public struct Status: Codable, Equatable, Sendable {
         case .complete:
             lastSnapshot = attempt.start
             lastComplete = attempt.start
-            cutShort = nil
             spaceFloor = nil
         case .incomplete:
             lastSnapshot = attempt.start
-            cutShort = nil
             spaceFloor = nil
         case .failed, .waitingForDisk:
             break
         }
-    }
-
-    /// Takes note of a run that ended without saying how. If its result is known, only the clean-up
-    /// was cut short. That is still due, and nothing is missing.
-    public mutating func recordCutShort(start: Date) {
-        if lastAttempt?.start != start { cutShort = start }
     }
 }
 
@@ -156,9 +145,6 @@ extension Status {
             text =
                 "The stored backups are damaged, and some files may not be restorable: "
                 + "\(Self.sentence(damage)) \(text)"
-        }
-        if let cutShort {
-            text += " An earlier backup was cut short (\(Self.age(of: cutShort, now: now)))."
         }
         if let tidyUpProblem {
             text += " Old backups are not being removed: \(Self.sentence(tidyUpProblem))"

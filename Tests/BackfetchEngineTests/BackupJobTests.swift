@@ -174,24 +174,6 @@ struct BackupJobTests {
         try repository.check(part: "1/1")
     }
 
-    @Test func aRunThatWasCutShortIsRememberedUntilThereIsASnapshot() throws {
-        try setUp()
-        let connected = try configuration()
-        var disconnected = connected
-        disconnected.destination = .folder(try .init(volume: UUID(), path: "repo"))
-        try save(disconnected)
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        try store.write(BackupLock.RunningRecord(start: start), to: BackupLock.recordFile)
-
-        let waiting = try job.run()
-        #expect(waiting.lastAttempt?.outcome == .waitingForDisk)
-        #expect(waiting.cutShort == start)
-        #expect(try store.read(BackupLock.RunningRecord.self, from: BackupLock.recordFile) == nil)
-
-        try save(connected)
-        #expect(try job.run().cutShort == nil)
-    }
-
     @Test func withoutSetupItSaysSo() throws {
         #expect(throws: NotSetUp.self) { try job.run() }
     }

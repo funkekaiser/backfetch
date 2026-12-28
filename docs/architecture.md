@@ -36,8 +36,8 @@ background job, and with `cli` from Terminal, through a small script named `back
 launchd passes on.
 
 **The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the
-app and Terminal read them: the lasting status, the start of the current run, and the progress about once a
-second. Only a request for a backup goes to the job, as a file that it deletes when it starts. Whether a
+app and Terminal read them: the lasting status, and the progress about once a second. Only a
+request for a backup goes to the job, as a file that it deletes when it starts. Whether a
 backup is running is decided by the lock alone, which readers ask about but never take.
 
 | Part | Task |

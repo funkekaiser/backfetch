@@ -35,6 +35,9 @@ You can leave out files and folders. Other disks and folders outside your home f
   reaches its size limit on a server, the oldest of these go, but never those of the newest 30 days
   with a backup or the newest complete one. Old backups are only removed if a check has found no
   damage right before, and an incomplete backup never replaces a complete one.
+- **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are
+  there. It does not re-read their contents, so it does not notice if a disk or server returns something
+  else than what was saved.
 - **Someone who takes over your Mac.** A person or a harmful program with access to your account may
   also be able to delete the backup.
 - **Photos that are only in iCloud.** If Photos itself is set to "Optimize Mac Storage", the

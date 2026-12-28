@@ -171,7 +171,7 @@ struct BackupJobTests {
         #expect(isRunning.withLock { $0 })
         #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
         #expect(try repository.snapshots().isEmpty)
-        try repository.check(part: "1/1")
+        #expect(try repository.output(["check", "--read-data"]).exit.code == 0)
     }
 
     @Test func withoutSetupItSaysSo() throws {
@@ -194,23 +194,17 @@ struct BackupJobTests {
         }
     }
 
-    /// For example a status from another version. Otherwise the next check would read another part of the
-    /// data, find nothing, and old backups would be removed although there is damage.
+    /// For example a status from another version. The check at once after that may not be able to finish.
     @Test func knownDamageIsNotForgottenWithAnUnreadableStatus() throws {
         try setUp()
         try scratch.write(
-            #"{"lastAttempt":{"new":1},"cleanChecks":3,"damage":"pack x does not exist"}"#,
+            #"{"lastAttempt":{"new":1},"damage":"pack x does not exist"}"#,
             to: "Application Support/status.json")
-        let arguments = scratch.path(of: "arguments")
         var job = job
-        job.restic = try scratch.wrappedRestic(
-            "if [ $command = check ]; then echo \"$@\" >> '\(arguments)'; \(Scratch.reportDamage); fi"
-        )
+        job.restic = try scratch.wrappedRestic("[ $command != check ] || exit 1")
         let status = try job.run()
         #expect(status.lastAttempt?.outcome == .incomplete(missed: []))
-        #expect(status.damage != nil && status.cleanChecks == 3 && status.lastComplete == nil)
-        let part = try configuration().destination.checkPart(cleanChecks: 3)
-        #expect(try String(contentsOfFile: arguments, encoding: .utf8).contains(part))
+        #expect(status.damage == "pack x does not exist" && status.lastComplete == nil)
         #expect(try scratch.calls(of: "forget") == 0)
     }
 

@@ -102,9 +102,10 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 
 - `backup` calls itself a success even if stored data is gone or damaged. Only `check` and `prune`
   notice, and `prune` reports it as plain text.
-- `check` finds changed contents only if it reads them. `--read-data-subset=n/t` takes the files whose
-  first byte, divided by t, leaves n - 1, so always the same ones for the same n. t can be at most 256.
-  With a size, it takes others each time: 6 of 6 tries missed one damaged file out of 8.
+- With one stored file missing, the next backup reported success, although 3 to 8 of 120 files could not be
+  restored. `forget` then removed intact backups and kept damaged ones.
+- `check` finds a missing file in `data`. It finds changed contents only with `--read-data`, which reads
+  everything.
 - `check` does not notice that the file of a snapshot is gone.
 - A `check` that is stopped with SIGINT ends with 130, whatever it was doing.
 - With its cache, restic lists a snapshot as fine although its file at the destination is damaged. With

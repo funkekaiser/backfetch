@@ -83,7 +83,7 @@ struct StatusTests {
                         .init(path: "/Users/example/b.dmg", reason: "in use"),
                     ])))
         #expect(status.lastSnapshot == start && status.lastComplete == start - 3600)
-        #expect(status.nextTidyUp == start + 24 * 3600 && status.cleanChecks == 3)
+        #expect(status.nextTidyUp == start + 24 * 3600)
         #expect(status.damage == "pack x does not exist" && status.tidyUpProblem == "no space")
         #expect(status.unexpectedOutput == ["hello"])
     }
@@ -98,7 +98,7 @@ struct StatusTests {
         ] as [(String, Status.Outcome)])
     func readsAllOutcomesOfTheFirstVersion(json: String, outcome: Status.Outcome) throws {
         let text = """
-            {"cleanChecks":0,"lastAttempt":{"end":1,"outcome":\(json),"start":0},"unexpectedOutput":[]}
+            {"lastAttempt":{"end":1,"outcome":\(json),"start":0},"unexpectedOutput":[]}
             """
         let status = try JSONDecoder().decode(Status.self, from: Data(text.utf8))
         #expect(status.lastAttempt?.outcome == outcome)
@@ -160,21 +160,6 @@ struct StatusTests {
         status = due(daysAgo: 0.1, wasCheckClean: false)
         status.suspectDamage(now: now)
         #expect(!status.isTidyUpDue(now: now))
-    }
-
-    @Test func onlyACleanCheckMovesOnToTheNextPart() throws {
-        var status = Status()
-        status.damage = "pack x is damaged"
-        let disk = Destination.folder(try .init(volume: UUID(), path: ""))
-        #expect(disk.checkPart(cleanChecks: status.cleanChecks) == "1/12")
-        status.recordCleanCheck()
-        #expect(status.damage == nil)
-        #expect(disk.checkPart(cleanChecks: status.cleanChecks) == "2/12")
-        #expect(Set((0..<12).map(disk.checkPart)).count == 12)
-        let bucket = Destination.s3(
-            try .init(endpoint: "https://example.com", bucket: "b", prefix: nil, region: "r"))
-        #expect(Set((5..<261).map(bucket.checkPart)).count == 256)
-        #expect(bucket.checkPart(cleanChecks: 256) == "1/256")
     }
 
     @Test func summarisesEachState() {

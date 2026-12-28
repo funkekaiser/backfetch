@@ -54,9 +54,6 @@ public struct Status: Codable, Equatable, Sendable {
     /// When the next tidy-up is due: a check for damage and, only if there is none, the removal of old
     /// backups. Nil if it is due now.
     public private(set) var nextTidyUp: Date?
-    /// How many checks have found no damage. It decides which part of the stored data the next one reads,
-    /// so a part in which there was damage is read again until it is fine.
-    public private(set) var cleanChecks = 0
     /// What the last check found, or nil if all was well. While there is damage, no backup counts as
     /// complete, because it may rely on data that is gone, and nothing is removed.
     public var damage: String?
@@ -72,13 +69,11 @@ public struct Status: Codable, Equatable, Sendable {
     /// The part of a status that protects old backups: while there is damage, none is removed.
     public struct CheckRecord: Decodable, Sendable {
         var damage: String?
-        var cleanChecks: Int
     }
 
-    /// Creates an empty status that still knows what the checks have found.
+    /// Creates an empty status that still knows what the last check has found.
     public init(_ record: CheckRecord) {
         damage = record.damage
-        cleanChecks = record.cleanChecks
     }
 
     /// Takes note of an attempt. Only a complete backup moves ``lastComplete``.
@@ -111,7 +106,6 @@ extension Status {
     /// Takes note of a check that found no damage. The next one is due after a week.
     public mutating func recordCleanCheck() {
         damage = nil
-        cleanChecks += 1
     }
 
     /// Plans the next tidy-up for in a week, or for tomorrow if the check has not ended well.

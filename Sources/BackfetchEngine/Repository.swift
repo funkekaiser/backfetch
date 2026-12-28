@@ -202,10 +202,9 @@ public struct Repository: Sendable {
     /// - Parameters:
     ///   - newest: the time of the backup that has just run. If another one has a later date, the clock is or
     ///     was wrong, and dates do not say what is old.
-    ///   - part: see ``check(part:)``.
     ///   - onCleanCheck: called before anything is removed, which can take hours.
-    func tidyUp(newest: Date, part: String, onCleanCheck: () throws -> Void) throws {
-        try check(part: part)
+    func tidyUp(newest: Date, onCleanCheck: () throws -> Void) throws {
+        try check()
         try onCleanCheck()
         let snapshots = try snapshots()
         let later = snapshots.filter { $0.isOurs && $0.time > newest }
@@ -222,43 +221,27 @@ public struct Repository: Sendable {
         try run(["prune"], longCommandLimit)
     }
 
-    /// Checks that the repository is consistent, that no data file is missing, and that one part of the
-    /// data can still be read. If it was stopped or took too long, it throws.
+    /// Checks that the repository is consistent and that no stored file is missing. Does not read the contents
+    /// of files again, so it does not notice if they have changed.
     ///
-    /// A connection that breaks during the check can look like damage. So damage only counts if a
-    /// second check finds some too, and if the repository could be opened after each of them. If it does not,
-    /// the check still was not clean: a disk that begins to fail looks the same.
-    ///
-    /// - Parameter part: from ``Destination/checkPart(cleanChecks:)``.
-    public func check(part: String) throws {
-        guard let first = try findDamage(part: part) else { return }
-        try open()
-        guard let second = try findDamage(part: part) else {
-            throw RepositoryError.foundOnlyOnce(first)
-        }
-        try open()
-        throw RepositoryError.damaged(second)
-    }
-
-    /// One check. Returns the first problem, or nil if there is none.
-    private func findDamage(part: String) throws -> String? {
+    /// Throws ``RepositoryError/damaged(_:)`` for damage, and another error if the check could not finish.
+    public func check() throws {
         let (exit, output) = try output(
-            lockArguments + ["check", "--json", "--read-data-subset", part],
-            timeLimit: longCommandLimit)
+            lockArguments + ["check", "--json"], timeLimit: longCommandLimit)
         // Unlike other commands, this one also wraps the messages of ssh in JSON.
         let problems = output.compactMap {
             try? Self.decoder.decode(CheckProblem.self, from: Data($0.utf8))
         }
         .filter { $0.messageType == "error" }
         .map { $0.message.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let lines = problems + output
         // The error count is no help: a missing repository or a wrong password counts as well.
         if exit.code == 1, ResticFailure.reason(in: output) == "repository contains errors" {
+            // Without a connection it can say the same. Then this throws why.
+            try open()
             let details = problems.filter { !$0.hasPrefix("subprocess ") }
-            return details.first ?? "restic gave no details"
+            throw RepositoryError.damaged(details.first ?? "restic gave no details")
         }
-        try Self.throwIfFailed(exit, lines)
-        return nil
+        try Self.throwIfFailed(exit, problems + output)
     }
 
     // MARK: - Running restic
@@ -365,10 +348,8 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
     case noAnswer(reason: String?)
     /// Setup found a repository where it wanted to create one.
     case alreadyExists
-    /// The check found problems, twice.
+    /// The check found problems.
     case damaged(String)
-    /// The check found a problem, but a second one right after it did not.
-    case foundOnlyOnce(String)
     /// A backup has a later date than the one that has just run.
     case laterBackup(Date)
     /// restic reported success, but not what we need to know.
@@ -394,9 +375,6 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
             "There is already a backup at this destination. It was not changed."
         case .damaged(let detail):
             "The check found problems in the backup: \(detail)"
-        case .foundOnlyOnce(let detail):
-            "The check found a problem that was gone a moment later. The connection may have been lost, or "
-                + "the disk may be starting to fail: \(detail)"
         case .laterBackup(let date):
             "One backup has the date \(Self.text(date)), which is later than the current one. The clock of "
                 + "this Mac is or was wrong. If it is right now, old backups will be removed again after "

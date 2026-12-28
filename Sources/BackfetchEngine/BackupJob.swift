@@ -222,8 +222,7 @@ public struct BackupJob: Sendable {
         }
         if status.isTidyUpDue(now: attempt.start) {
             tidyUp(
-                stoppable, after: backup, configuration, status: &status, attempt: &attempt,
-                progress: progress)
+                stoppable, after: backup, status: &status, attempt: &attempt, progress: progress)
         } else if backup.isBackupDiskFull, status.damage == nil {
             // What the failed backup left behind would keep the disk full. This removes only data that no
             // snapshot uses, never a snapshot. If it fails as well, the reason we have is still the right one.
@@ -233,17 +232,14 @@ public struct BackupJob: Sendable {
     }
 
     private func tidyUp(
-        _ repository: Repository, after backup: FinishedBackup, _ configuration: Configuration,
-        status: inout Status, attempt: inout Status.Attempt, progress: ProgressReport
+        _ repository: Repository, after backup: FinishedBackup, status: inout Status,
+        attempt: inout Status.Attempt, progress: ProgressReport
     ) {
         progress.enter(.checking)
         let now = attempt.start
         var wasCheckClean = false
         do {
-            try repository.tidyUp(
-                newest: backup.time,
-                part: configuration.destination.checkPart(cleanChecks: status.cleanChecks)
-            ) {
+            try repository.tidyUp(newest: backup.time) {
                 wasCheckClean = true
                 status.recordCleanCheck()
                 attempt.outcome = .init(backup.result, isDamaged: false)

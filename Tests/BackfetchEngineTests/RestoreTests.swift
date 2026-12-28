@@ -117,7 +117,7 @@ struct RestoreTests {
         defer { chmod(locks, 0o700) }
         #expect(try repository.snapshots().map(\.id) == [id])
         #expect(try repository.restore([source], from: id, into: target) == .complete)
-        try repository.check(part: "1/1")
+        try repository.check()
     }
 
     /// The power can fail during a check, which locks the repository for all others.

@@ -205,9 +205,7 @@ private final class RandomHistory {
         let problem = try chooseProblem()
         let marker = scratch.path(of: "waiting")
         let statusBefore = try? Data(contentsOf: store.folder.appending(path: FileName.status))
-        for name in ["calls", "seen"] {
-            try? FileManager.default.removeItem(atPath: scratch.path(of: name))
-        }
+        try? FileManager.default.removeItem(atPath: scratch.path(of: "calls"))
         log.append(
             "\(time.formatted(.iso8601)) error \(Int(clockError)) problem: \(problem ?? "none") "
                 + "locked: \(locked.sorted()) disk: \(isDiskConnected) space: \(!hasLittleSpace) "
@@ -387,9 +385,8 @@ private final class RandomHistory {
             fi
             """,
             "check without an answer": "[ $command != check ] || note 1",
-            "damage in the first check only": """
-            if [ $command = check ] && [ ! -e '\(scratch.path(of: "seen"))' ]; then
-              touch '\(scratch.path(of: "seen"))'
+            "damage that the next check does not find": """
+            if [ $command = check ]; then
               printf '%s\n' '{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}'
               note 1
             fi

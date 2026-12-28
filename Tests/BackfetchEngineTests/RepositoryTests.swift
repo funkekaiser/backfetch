@@ -64,7 +64,7 @@ struct RepositoryTests {
     @Test func aMissingRepositoryIsRecognisedAndNotCreated() throws {
         let calls: [() throws -> Void] = [
             { try repository.open() }, { _ = try repository.snapshots() },
-            { try repository.unlockStale() }, { try repository.check(part: "1/1") },
+            { try repository.unlockStale() }, { try repository.check() },
             { try repository.prune() },
         ]
         for call in calls {
@@ -199,7 +199,7 @@ struct RepositoryTests {
         try repository.prune()
         #expect(Set(try scratch.dataFiles().keys) == before)
         #expect(try repository.snapshots().map(\.id) == [kept])
-        try repository.check(part: "1/1")
+        try repository.check()
     }
 
     // MARK: - Locks and damage
@@ -261,7 +261,7 @@ struct RepositoryTests {
         #expect(
             throws: RepositoryError.restic(
                 .other(1), reason: "x: Permission denied (publickey).")
-        ) { try unreachable.check(part: "1/1") }
+        ) { try unreachable.check() }
     }
 
     /// Real output for a server that greets everyone, shortened.
@@ -278,28 +278,29 @@ struct RepositoryTests {
                 exit 1
                 """#))
         #expect(throws: RepositoryError.damaged("pack bfdec03a: does not exist")) {
-            try damaged.check(part: "1/1")
+            try damaged.check()
         }
     }
 
     @Test func theCheckFindsAMissingDataFile() throws {
         try scratch.createQuickRepository()
         _ = try backUp()
-        try repository.check(part: "1/1")
+        try repository.check()
         let data = scratch.url.appending(path: "repo/data").path
         let packs = try FileManager.default.subpathsOfDirectory(atPath: data)
             .filter { $0.count > 64 }
         try moveAway("repo/data/\(#require(packs.first))")
-        let error = #expect(throws: RepositoryError.self) { try repository.check(part: "1/1") }
+        let error = #expect(throws: RepositoryError.self) { try repository.check() }
         guard case .damaged(let detail) = error else {
             Issue.record("expected damage, got \(String(describing: error))")
             return
         }
         #expect(detail.contains("does not exist"))
     }
-    /// The size and the name of the file are the same as before, so only reading it helps. Each check has to
-    /// find it again, or the second one would take back what the first one has found.
-    @Test func theCheckFindsDataThatHasGoneBadOnceItsTurnComes() throws {
+
+    /// The size and the name of the file are the same as before, so only reading it would help. The README says
+    /// that Backfetch does not do that.
+    @Test func theCheckDoesNotFindChangedContents() throws {
         try scratch.createQuickRepository()
         try scratch.writeRandomFile("source/big", megabytes: 1)
         _ = try backUp()
@@ -310,14 +311,7 @@ struct RepositoryTests {
         var data = try Data(contentsOf: URL(filePath: path))
         data[1000] ^= 1
         try data.write(to: URL(filePath: path))
-        let byte = try #require(Int((name as NSString).lastPathComponent.prefix(2), radix: 16))
-        let disk = Destination.folder(try .init(volume: UUID(), path: "repo"))
-        for _ in 1...2 {
-            #expect(throws: RepositoryError.self) {
-                try repository.check(part: disk.checkPart(cleanChecks: byte % 12))
-            }
-        }
-        // Any other part is fine.
-        try repository.check(part: disk.checkPart(cleanChecks: byte % 12 + 1))
+        try repository.check()
+        #expect(try repository.output(["check", "--read-data"]).exit.code == 1)
     }
 }

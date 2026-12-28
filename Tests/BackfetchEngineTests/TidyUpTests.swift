@@ -16,25 +16,20 @@ extension BackupJobTests {
 
     // MARK: - Damage
 
-    /// It can be a lost connection, but also a disk that begins to fail.
-    @Test func afterDamageThatTheSecondCheckDoesNotFindNothingIsRemoved() throws {
+    @Test func afterDamageNothingIsRemovedUntilACheckIsClean() throws {
         let repository = try setUp()
         for hour in [0, 0.1, 0.2] { try backUp(hour: hour) }
         let (status, time) = try backUp(
-            hour: 0.3,
-            """
-            if [ $command = check ] && [ ! -e '\(scratch.path(of: "seen"))' ]; then
-              touch '\(scratch.path(of: "seen"))'
-              \(Scratch.reportDamage)
-            fi
-            """, tidyUp: true)
-        #expect(try scratch.calls(of: "check") == 2)
+            hour: 0.3, "if [ $command = check ]; then \(Scratch.reportDamage); fi", tidyUp: true)
+        #expect(try scratch.calls(of: "check") == 1)
         #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
         #expect(try repository.snapshots().count == 4)
-        #expect(status.damage == nil && status.cleanChecks == 0)
-        #expect(status.tidyUpProblem?.contains("pack bfdec03a: does not exist") == true)
-        #expect(status.lastAttempt?.outcome == complete)
-        #expect(status.isTidyUpDue(now: time + 24 * 3600))
+        #expect(status.damage == "pack bfdec03a: does not exist")
+        #expect(status.nextTidyUp == time + 24 * 3600)
+
+        let (next, _) = try backUp(hour: 0.4, tidyUp: true)
+        #expect(next.damage == nil && next.lastAttempt?.outcome == complete)
+        #expect(try repository.snapshots().count == 2)
     }
 
     @Test func aConnectionThatIsLostDuringTheCheckIsNotDamage() throws {
@@ -49,7 +44,6 @@ extension BackupJobTests {
             """
         ).run()
         #expect(status.damage == nil && status.tidyUpProblem != nil)
-        #expect(status.cleanChecks == 0)
         #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60))
         #expect(status.lastAttempt?.outcome == .complete(vanished: []))
     }
@@ -63,7 +57,7 @@ extension BackupJobTests {
         #expect(try store.read(Status.self, from: FileName.status) == status)
         // Nothing was missed, so the label is the same.
         #expect(try repository.snapshots().map(\.isComplete) == [true])
-        #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60) && status.cleanChecks == 0)
+        #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60))
         #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
     }
 
@@ -100,7 +94,7 @@ extension BackupJobTests {
         ).run()
         let saved = try #require(
             try JSONStore(folder: scratch.url).read(Status.self, from: "status during forget"))
-        #expect(saved.damage == nil && saved.cleanChecks == 1 && saved.lastComplete != nil)
+        #expect(saved.damage == nil && saved.lastComplete != nil)
     }
 
     /// Each of them is downloaded once, and not again by every backup until the damage is gone.
@@ -167,7 +161,7 @@ extension BackupJobTests {
         repository.longCommandLimit = 1
         var wasClean = false
         #expect(throws: RepositoryError.noAnswer(reason: nil)) {
-            try repository.tidyUp(newest: .now, part: "1/1") { wasClean = true }
+            try repository.tidyUp(newest: .now) { wasClean = true }
         }
         #expect(!wasClean)
         #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
@@ -222,7 +216,7 @@ extension BackupJobTests {
         #expect(!restore.waitForExit(seconds: 0))
         #expect(status.lastAttempt?.outcome == complete)
         #expect(status.tidyUpProblem == nil && status.damage == nil)
-        #expect(status.cleanChecks == before?.cleanChecks && status.isTidyUpDue(now: .now))
+        #expect(status.nextTidyUp == before?.nextTidyUp && status.isTidyUpDue(now: .now))
     }
 
     /// Keeps a copy of our files as they are during the check, and goes on from there.
@@ -269,7 +263,6 @@ extension BackupJobTests {
             #expect(status.tidyUpProblem?.contains("not allowed") == true)
             // If the check was clean, there is no hurry.
             #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60) == (command == "check"))
-            #expect(status.cleanChecks == (command == "check" ? 0 : 1))
         }
         #expect(try scratch.calls(of: "check") == 1)
         #expect(try scratch.calls(of: "prune") == 0)
@@ -421,7 +414,7 @@ extension BackupJobTests {
         #expect(status.nextTidyUp == last + 7 * 24 * 3600)
         #expect(try times(in: repository) == [first, last])
         #expect(try scratch.dataFiles().values.reduce(0, +) < 1_000_000)
-        try repository.check(part: "1/1")
+        #expect(try repository.output(["check", "--read-data"]).exit.code == 0)
     }
 
     /// The exact numbers, with a history that is made without Backfetch.
@@ -454,7 +447,7 @@ extension BackupJobTests {
         let unlabelled = start - 50 * 24 * 3600 - 3600
         makeBackups("backfetch", at: [unlabelled])
 
-        try repository.tidyUp(newest: start, part: "1/1") {}
+        try repository.tidyUp(newest: start) {}
         let all = try repository.snapshots()
         let left = all.filter { Set($0.tags) != ["backfetch"] }
         #expect(all.filter { Set($0.tags) == ["backfetch"] }.map(\.time) == [unlabelled])
@@ -525,7 +518,8 @@ extension BackupJobTests {
         let future = try backUp(hour: 9000).time
         let (status, _) = try backUp(hour: 0.3, tidyUp: true)
         #expect(status.tidyUpProblem == RepositoryError.laterBackup(future).description)
-        #expect(status.lastAttempt?.outcome == complete && status.cleanChecks == 1)
+        #expect(status.lastAttempt?.outcome == complete)
+        #expect(try scratch.calls(of: "check") == 1)
         #expect(try repository.snapshots().count == 5)
         #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
     }

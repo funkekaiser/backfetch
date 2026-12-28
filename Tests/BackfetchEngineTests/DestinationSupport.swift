@@ -88,7 +88,7 @@ extension Scratch {
                 contentsOfFile: target.path + source + "/" + file, encoding: .utf8)
             #expect(restored == content)
         }
-        try repository.check(part: "1/1")
+        #expect(try repository.output(["check", "--read-data"]).exit.code == 0)
     }
 }
 

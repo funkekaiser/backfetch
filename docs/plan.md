@@ -103,9 +103,11 @@ After any other problem, the clean-up is tried again a day later.
 - **Servers and cloud storage** seldom get full, so they have a size limit: what must be freed is the size
   of the repository minus the limit. Setup suggests twice the size of the files. It can be changed.
 
-**The check** also reads a part of the stored data, in turn: a twelfth on a disk, 1/256 on a server. It may
-take 12 hours, and no backup runs meanwhile. Damage counts only if a second check finds some too, because a
-lost connection can look the same. Until it is gone, no backup counts as complete.
+**The check** is a plain `restic check`, the same for disks, servers and cloud storage. It finds missing files,
+but does not read contents again. Reading everything takes hours on a disk, and time and often money on a
+server. The check is needed: with one stored file missing, a backup still
+[reported success](restic-findings.md#damage). Until a later check is clean, no backup counts as complete. A
+check that could not finish, for example without a connection, is no damage, but nothing is removed either.
 
 **Repairing:** `restic repair` keeps the labels, also of a backup in which it has emptied a file, and that
 one could then replace an intact one. So the labels go first, and nothing from before the repair is ever
@@ -152,8 +154,10 @@ Besides those in the README:
 - A file that was changed while the clock was behind can be missed. Backups from that time are thinned out
   by their wrong dates. One from the future stops all removal until its date has come, or `restic forget
   <ID>` removes it.
-- Data that goes bad is not noticed before its part is read, which on a server can take five years. It
-  affects all backups that use it.
+- Stored contents that go bad are not noticed before `prune` or a restore reads them. That affects all backups
+  that use them.
+- A connection that breaks during the check and is back right after it can look like damage, until the check
+  on the next day.
 - If the file of a snapshot disappears from the repository, restic does not notice, and `prune` removes the
   data that only this backup used.
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
@@ -163,8 +167,6 @@ Besides those in the README:
 **Not tested yet:** a download that fails or hangs, reading the files of "My files" without Full Disk Access
 (opening the folders works), a power cut, real SFTP servers and S3 providers, and how long the estimate, the
 check and `prune` take with a large backup.
-
-**Open:** how often the check should run and how much it should read.
 
 ## Tests and releases
 

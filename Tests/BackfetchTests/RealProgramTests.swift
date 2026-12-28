@@ -253,7 +253,7 @@ struct RealProgramTests {
             #expect(try program.run("cli", "status").code == 0, "killed after \(milliseconds) ms")
         }
         #expect(try program.backUp() == .complete(vanished: []))
-        try program.repository.check(part: "1/1")
+        #expect(try program.repository.output(["check", "--read-data"]).exit.code == 0)
         for snapshot in try program.repository.snapshots() where snapshot.isOurs {
             #expect(!(try program.repository.files(in: snapshot.id, folder: "/")).isEmpty)
         }

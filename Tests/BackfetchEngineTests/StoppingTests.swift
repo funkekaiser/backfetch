@@ -196,7 +196,7 @@ extension BackupJobTests {
             FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
         })
         #expect(status.lastAttempt?.outcome == .complete(vanished: []))
-        #expect(status.isTidyUpDue(now: .now) && status.cleanChecks == 0)
+        #expect(status.isTidyUpDue(now: .now))
         #expect(try repository.snapshots().map(\.isComplete) == [true])
     }
 

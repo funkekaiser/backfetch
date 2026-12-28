@@ -23,26 +23,6 @@ public enum Destination: Codable, Equatable, Sendable {
     }
 }
 
-extension Destination {
-    /// Which part of the stored data the next check reads, so that data that has gone bad is found. For
-    /// `restic check --read-data-subset`.
-    ///
-    /// One part after the other and never restic's random choice, because a second check would probably miss
-    /// what the first one has found. 256 parts are the most that restic allows.
-    ///
-    /// - Parameter cleanChecks: from the ``Status``.
-    public func checkPart(cleanChecks: Int) -> String {
-        let parts =
-            switch self {
-            // Everything in about three months.
-            case .folder: 12
-            // Reading takes time there, and may cost money: 4 GB a week for 1 TB, everything in 5 years.
-            case .sftp, .s3: 256
-            }
-        return "\(cleanChecks % parts + 1)/\(parts)"
-    }
-}
-
 /// Input that cannot be used as a destination, with an explanation for the user.
 public struct InvalidDestination: Error, Equatable, CustomStringConvertible {
     /// What is wrong and what to do about it.

@@ -155,7 +155,7 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |
-| The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
+| After a check that found damage, the repository is opened once more | without a connection, restic can report the same |
 | One program for app, job and Terminal | macOS ties Keychain items and folder permissions to a program |
 | `main` is not `async` | the window app would run inside a task of the main actor and hold up everything else there |
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |

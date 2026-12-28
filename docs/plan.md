@@ -11,7 +11,7 @@ background cannot read those by default and leave them out: about 16,000 files (
 |---|---|
 | 1. Prove that restic can back up iCloud-only files | done, results in [icloud-findings.md](icloud-findings.md); a failing download is untested |
 | 2. The layer around restic | the libraries exist |
-| 3. Menu bar app, also usable from Terminal | the background job, the Terminal commands and the engine part of setup exist; the windows do not |
+| 3. Menu bar app, also usable from Terminal | in progress: the background job, the Terminal commands, setup and the windows exist |
 
 ## Phase 2: the layer around restic
 
@@ -243,7 +243,7 @@ the files in them is still to be tested.
 - User, server, bucket and host names, keys and passwords are never in it. Unknown messages from restic are
   only counted: they can contain anything. Tests check this with made-up names.
 
-## Phase 3: small menu bar app (planned)
+## Phase 3: small menu bar app (in progress)
 
 **One program, `Backfetch.app`,** is the menu bar app, the background job and the Terminal command, so only
 one needs the key and the folder permissions ([architecture.md](architecture.md#one-program-planned)).
@@ -262,8 +262,8 @@ Built. The end of setup turns it on, and the app is to repair it each time it op
 
 - **Nobody answers when macOS asks about a folder:** after 60 seconds the backup has **failed** and names it.
 - **A folder is refused,** also deep inside another one: the backup of the rest is **incomplete** and names it.
-- Both show at once, as a notification and in the menu bar, until solved. The notification comes again once
-  a day. Neither counts as a complete backup or replaces one.
+- Both show at once, as a notification and in the menu bar, until solved. The notification comes when a problem
+  starts or changes its kind, then once a day. Neither counts as a complete backup or replaces one.
 - Warn when the last *complete* backup is too old, and after 30 days without a clean check: damage could go
   unnoticed. Offer to leave out a file that can never be read. Notify only when something needs attention.
 
@@ -294,6 +294,7 @@ The engine part is built ([architecture.md](architecture.md#setup)), the windows
   see all versions of a file. Preview, then restore into a new folder. Show progress.
 - **Demo mode, from the start:** made-up sample data. It never reads the user's files, settings or Keychain,
   and never starts a backup. Only development builds contain it. The website's screenshots use it.
+  `swift run Backfetch --demo` shows it, `make screenshots` draws every window into files.
 
 ### Clean-up when space runs out (planned)
 

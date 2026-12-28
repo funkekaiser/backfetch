@@ -1,0 +1,310 @@
+import BackfetchCore
+import Foundation
+import Observation
+
+/// The steps of setup, one after the other. The first backup starts in the last one, once the user has shown
+/// that the printed sheet is there.
+@MainActor @Observable
+final class SetupModel {
+    /// In this order.
+    enum Step: Int, CaseIterable {
+        case destination
+        case files
+        case folders
+        case sheet
+        case check
+        case done
+    }
+
+    /// Where the backups go.
+    enum Kind: CaseIterable {
+        case disk
+        case server
+        case s3
+    }
+
+    private(set) var step = Step.destination
+    /// Whether something is going on that takes a moment.
+    private(set) var isBusy = false
+    private(set) var problem: String?
+
+    // MARK: What the user enters
+
+    var kind = Kind.disk { didSet { problem = nil } }
+    private(set) var folder: URL?
+    var server = ServerForm() {
+        // What was confirmed was the key of another server.
+        didSet { if server.address != oldValue.address { sshKeys = nil } }
+    }
+    private(set) var sshKeys: SSHKeys? { didSet { isServerConfirmed = false } }
+    /// Whether the user has added our key and compared the fingerprint.
+    var isServerConfirmed = false
+    var s3 = S3Form()
+    /// What is backed up.
+    private(set) var selection = Selection()
+    /// What macOS said about the folders, or nil before it was asked.
+    private(set) var access: [FolderAccess]?
+    /// The sheet with the key. Only here while it is on the screen.
+    private(set) var sheet: RecoverySheet?
+    /// The numbers of the groups to type in.
+    private(set) var groups: [Int] = []
+    /// What was typed, by the number of the group.
+    var typed: [Int: String] = [:]
+
+    @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private let mac: any Mac
+    @ObservationIgnored private let onFinish: () async -> Void
+    @ObservationIgnored private var work: Task<Void, Never>?
+
+    /// - Parameter onFinish: called when the first backup has been started.
+    init(backend: any Backend, mac: any Mac, onFinish: @escaping () async -> Void = {}) {
+        self.backend = backend
+        self.mac = mac
+        self.onFinish = onFinish
+    }
+
+    // MARK: Going through the steps
+
+    /// Whether everything for this step is there.
+    var canContinue: Bool {
+        if isBusy { return false }
+        switch step {
+        case .destination:
+            switch kind {
+            case .disk: return folder != nil
+            case .server: return isServerConfirmed && server.isFilled
+            case .s3: return s3.isFilled
+            }
+        case .files: return true
+        case .folders: return access != nil && blocked.isEmpty
+        case .sheet: return sheet != nil
+        case .check: return groups.allSatisfy { typed[$0]?.isEmpty == false }
+        case .done: return false
+        }
+    }
+
+    var canGoBack: Bool {
+        !isBusy && step != .destination && step != .done
+    }
+
+    /// Finishes this step and goes to the next one. If something is wrong, it stays and says so.
+    func next() async {
+        guard canContinue else { return }
+        switch step {
+        case .destination:
+            await perform {
+                try await self.backend.prepare(self.destination())
+                self.groups = RecoveryKey.randomGroups()
+                self.typed = [:]
+                self.step = .files
+            }
+        case .files:
+            step = .folders
+        case .folders:
+            await showSheet()
+        case .sheet:
+            sheet = nil
+            step = .check
+        case .check:
+            let typed = typed.filter { groups.contains($0.key) }
+            await perform {
+                try await self.backend.finishSetup(keyGroups: typed, selection: self.selection)
+                self.typed = [:]
+                self.step = .done
+            }
+            if step == .done { await finish() }
+        case .done: break
+        }
+    }
+
+    /// Goes to the step before. What was entered stays.
+    func back() async {
+        guard canGoBack, let before = Step(rawValue: step.rawValue - 1) else { return }
+        problem = nil
+        sheet = nil
+        if before == .sheet { await showSheet() } else { step = before }
+    }
+
+    /// Runs one of the calls here so that ``cancel()`` can end it.
+    func start(_ action: @escaping @MainActor (SetupModel) async -> Void) {
+        work = Task { await action(self) }
+    }
+
+    /// Ends what is going on and forgets the key. Setup can begin again later.
+    func cancel() {
+        work?.cancel()
+        sheet = nil
+        typed = [:]
+    }
+
+    private func perform(_ action: () async throws -> Void) async {
+        isBusy = true
+        problem = nil
+        defer { isBusy = false }
+        do {
+            try await action()
+        } catch {
+            if !Task.isCancelled { problem = words(for: error) }
+        }
+    }
+
+    // MARK: Destination
+
+    func pickFolder() {
+        guard
+            let url = mac.pickFolder(
+                message: "Choose a folder on your backup disk. A new, empty one is best.",
+                button: "Choose")
+        else { return }
+        folder = url
+        problem = nil
+    }
+
+    /// Asks the server for its key and shows ours.
+    func connect() async {
+        await perform {
+            let keys = try await self.backend.sshKeys(
+                host: self.server.address.host, port: try self.server.portNumber())
+            self.sshKeys = keys
+        }
+    }
+
+    func copyOurKey() {
+        guard let sshKeys else { return }
+        mac.copy(sshKeys.ours, isSecret: false)
+    }
+
+    private func destination() throws -> NewDestination {
+        switch kind {
+        case .disk:
+            guard let folder else { throw CancellationError() }
+            return .folder(folder)
+        case .server:
+            guard let sshKeys else { throw CancellationError() }
+            return .sftp(try server.destination(hostKey: sshKeys.server))
+        case .s3:
+            return .s3(try s3.destination(), s3.keys)
+        }
+    }
+
+    // MARK: Files and folders
+
+    var scope: Selection.Scope {
+        get { selection.scope }
+        set {
+            guard newValue != selection.scope else { return }
+            selection = Selection(scope: newValue)
+            access = nil
+        }
+    }
+
+    /// Lets macOS ask about every folder, or looks again.
+    func askForFolders() async {
+        await perform { self.access = try await self.backend.askForFolders(self.scope) }
+    }
+
+    /// The folders that still stand in the way of a complete backup.
+    var blocked: [FolderAccess] {
+        (access ?? []).filter { $0.answer != .allowed && !selection.leftOut.contains($0.path) }
+    }
+
+    func leaveOut(_ folder: FolderAccess) {
+        do {
+            try selection.leaveOut(folder.path, home: mac.home)
+            problem = nil
+        } catch {
+            problem = words(for: error)
+        }
+    }
+
+    func short(_ path: String) -> String { mac.short(path) }
+
+    func openFullDiskAccess() { mac.openFullDiskAccess() }
+
+    // MARK: Recovery sheet
+
+    private func showSheet() async {
+        await perform {
+            let sheet = try await self.backend.recoverySheet()
+            try Task.checkCancellation()
+            self.sheet = sheet
+            self.step = .sheet
+        }
+    }
+
+    /// Prints the sheet. After that, the key is no longer on the screen.
+    func printSheet() async {
+        guard let sheet, mac.print(sheet) else { return }
+        await next()
+    }
+
+    func copyKey() {
+        guard let sheet else { return }
+        mac.copy(sheet.key.text, isSecret: true)
+    }
+
+    // MARK: End
+
+    private func finish() async {
+        do {
+            try mac.setOpensAtLogin(true)
+        } catch {
+            problem =
+                "Backfetch could not be set to open at login: \(words(for: error)) "
+                + "You can try again in Settings."
+        }
+        await mac.askToNotify()
+        await onFinish()
+    }
+}
+
+/// What the user enters for a server.
+struct ServerForm: Equatable {
+    var host = ""
+    var port = "22"
+    var user = ""
+    var path = ""
+
+    /// Which server it is.
+    var address: (host: String, port: String) { (trimmed(host), trimmed(port)) }
+    var isFilled: Bool { [host, port, user, path].allSatisfy { !trimmed($0).isEmpty } }
+
+    func portNumber() throws -> Int {
+        // 0 is refused with the right words.
+        let number = Int(address.port) ?? 0
+        try Destination.SFTP.check(host: address.host, port: number)
+        return number
+    }
+
+    func destination(hostKey: SSHHostKey) throws -> Destination.SFTP {
+        try Destination.SFTP(
+            user: trimmed(user), host: address.host, port: portNumber(), path: trimmed(path),
+            hostKey: hostKey)
+    }
+}
+
+/// What the user enters for S3 storage.
+struct S3Form: Equatable {
+    var endpoint = ""
+    var bucket = ""
+    var folder = ""
+    var region = ""
+    var keyID = ""
+    var secret = ""
+
+    var isFilled: Bool {
+        [endpoint, bucket, region, keyID, secret].allSatisfy { !trimmed($0).isEmpty }
+    }
+    var keys: S3Keys { S3Keys(id: trimmed(keyID), secret: trimmed(secret)) }
+
+    func destination() throws -> Destination.S3 {
+        try Destination.S3(
+            endpoint: trimmed(endpoint), bucket: trimmed(bucket), prefix: trimmed(folder),
+            region: trimmed(region))
+    }
+}
+
+/// Without the spaces and line breaks that come along when copying.
+func trimmed(_ text: String) -> String {
+    text.trimmingCharacters(in: .whitespacesAndNewlines)
+}

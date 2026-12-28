@@ -1,0 +1,19 @@
+{
+  "destination" : {
+    "folder" : {
+      "_0" : {
+        "path" : "backup",
+        "volume" : "11111111-2222-3333-4444-555555555555"
+      }
+    }
+  },
+  "exclusions" : [
+    "/Users/example/Documents/a",
+    "node_modules"
+  ],
+  "host" : "mac",
+  "repositoryID" : "abc",
+  "sources" : [
+    "/Users/example/Documents"
+  ]
+}

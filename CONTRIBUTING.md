@@ -14,6 +14,7 @@ plays the SFTP and S3 server in the tests; without it, those tests are skipped.
 ```sh
 make hooks    # once per clone: checks before each commit and push
 make gate     # everything a commit on main must pass
+make app      # builds build/Backfetch.app
 make help     # all targets
 ```
 

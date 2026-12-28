@@ -90,4 +90,27 @@ struct RecoveryKeyTests {
             #expect(!text.contains("abcd"))
         }
     }
+
+    @Test func asksForThreeDifferentGroups() {
+        for _ in 0..<100 {
+            let groups = RecoveryKey.randomGroups()
+            #expect(Set(groups).count == 3 && groups == groups.sorted())
+            #expect(groups.allSatisfy((1...8).contains))
+        }
+    }
+
+    @Test func confirmsGroupsOfThisKeyOnly() throws {
+        let key = try RecoveryKey(typed: example)
+        try key.confirm([1: "abcd", 3: " JK-mn ", 8: "789a"])
+        for (typed, wrong) in [
+            ([1: "abcd", 3: "jkmm", 8: "789"], [3, 8]),
+            ([1: "efgh", 2: "abcd", 3: "jkmn"], [1, 2]),
+            ([1: "abcd", 2: "", 3: "jkmn"], [2]), ([0: "abcd", 1: "abcd", 9: "789a"], [0, 9]),
+            // Too few or too many.
+            ([:], []), ([1: "abcd", 2: "efgh"], []),
+            ([1: "abcd", 2: "efgh", 3: "jkmn", 4: "pqrs"], []),
+        ] as [([Int: String], [Int])] {
+            #expect(throws: RecoveryKey.WrongGroups(numbers: wrong)) { try key.confirm(typed) }
+        }
+    }
 }

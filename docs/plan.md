@@ -10,8 +10,8 @@ background cannot read those by default and leave them out: about 16,000 files (
 | Phase | State |
 |---|---|
 | 1. Prove that restic can back up iCloud-only files | done, results in [icloud-findings.md](icloud-findings.md); a failing download is untested |
-| 2. The layer around restic | the libraries exist; no program uses them yet |
-| 3. Menu bar app, also usable from Terminal | designed, not started |
+| 2. The layer around restic | the libraries exist |
+| 3. Menu bar app, also usable from Terminal | the background job and the first Terminal commands exist; setup and windows do not |
 
 ## Phase 2: the layer around restic
 
@@ -19,8 +19,8 @@ background cannot read those by default and leave them out: about 16,000 files (
 reimplements none of that. This phase builds the rest, as a Swift package for macOS 15 and later
 ([architecture.md](architecture.md)).
 
-Sections and points marked *planned* are not built, and neither is anything in phase 3 or after it. The
-others are in the libraries, except for what setup or the app shows, offers or recommends.
+Sections and points marked *planned* are not built, and neither is anything in phase 3 or after it, unless it
+says so there. The others are in the libraries, except for what setup or the app shows, offers or recommends.
 
 **restic:** version 0.20.0. `scripts/fetch-restic.sh` makes one universal binary from the official ones and
 checks their SHA-256 values. A build with it must include restic's BSD licence notice.
@@ -202,15 +202,17 @@ restic repair snapshots --forget
 - *S3:* endpoint, bucket, region and keys. HTTPS only, except for localhost in tests.
 - Before each backup, open the repository (limit: 30 seconds), to notice wrong keys or a missing network.
 
-### What is backed up (planned)
+### What is backed up
 
-The libraries take any list of folders and exclusions. The app offers two choices:
+The rule is built (`Selection`), but the background job does not apply it yet. There are two choices:
 
 - *My files (default):* the home folder with hidden files, without `~/Library`, but with all of
   `~/Library/Mobile Documents`. That holds iCloud Drive and, next to it, the iCloud folders of apps.
 - *Everything (optional):* also the rest of `~/Library`, with Mail, Messages, Safari and app data. Needs Full
   Disk Access, which shows alarming warnings since macOS 27.3, so it is not the default.
 - The choice is stored and turned into folders at every backup. So a new folder is included by itself.
+- Hidden files are small and often cannot be replaced, such as `.ssh`. Caches among them are left out, but only
+  known ones: when in doubt, a folder is backed up.
 - **One list of folders to leave out,** empty at the start, and none for adding. Setup only says that it
   exists. Leaving out a folder does not remove it from older backups, and the app says so.
 - "What is never backed up?" shows the built-in exclusions, such as caches, and the gaps: other disks,
@@ -222,14 +224,14 @@ The libraries take any list of folders and exclusions. The app offers two choice
 folder except the Trash could be opened, also the photo library and the iCloud folders of other apps. Reading
 the files in them is still to be tested.
 
-### Terminal commands and help (planned)
+### Terminal commands and help
 
-- **Commands:** `backup`, `stop` and `status` first, then `snapshots`, `history`, `restore`, `check` and
-  `report`. Built with Apple's Swift Argument Parser. Setup exists only in the app, where macOS asks for
+- **Commands:** `backup`, `stop`, `status`, `snapshots` and `restore` are built. Planned: `history`, `check` and
+  `report`. They use Apple's Swift Argument Parser. Setup exists only in the app, where macOS asks for
   the folders and the key is confirmed.
-- **`history <file>`** lists the versions of one file with date and size, from `restic find`. Equal versions
+- **`history <file>`** (planned) lists the versions of one file with date and size, from `restic find`. Equal versions
   count once. It says if one comes from an incomplete backup. `restore` brings one back into a new folder.
-- **Help on the website:** guides, and a command reference that `make gate` checks against the program.
+- **Help on the website (planned):** guides, and a command reference that `make gate` checks against the program.
 
 ### Report for support (planned)
 
@@ -247,6 +249,8 @@ the files in them is still to be tested.
 one needs the key and the folder permissions ([architecture.md](architecture.md#one-program-planned)).
 
 ### When a backup runs
+
+Built, except that the app installs the job.
 
 - **macOS (launchd) starts every backup:** hourly, at login, when a disk is connected, and for "Back up
   now". None depends on the app being open. The app itself opens at login.

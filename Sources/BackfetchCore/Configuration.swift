@@ -8,12 +8,25 @@ public struct Configuration: Codable, Equatable, Sendable {
     /// The Mac and the user account that these settings and the repository belong to, and the host of all its
     /// snapshots. Nobody else may use them.
     public var host: String
-    /// What is backed up, as absolute paths.
+    /// What the user has chosen, or nil if the file has fixed sources instead, as in the first version.
+    public var selection: Selection?
+    /// What is backed up, as absolute paths. With a ``selection``, it is empty until
+    /// ``applyingSelection(home:library:)``.
     public var sources: [String]
-    /// What is left out.
+    /// What is left out. As for ``sources``.
     public var exclusions: [Exclusion]
 
-    /// Creates a configuration. Call ``validate()`` before using it.
+    /// Creates the configuration that setup saves.
+    public init(
+        destination: Destination, repositoryID: String, host: String, selection: Selection
+    ) {
+        self.init(
+            destination: destination, repositoryID: repositoryID, host: host, sources: [],
+            exclusions: [])
+        self.selection = selection
+    }
+
+    /// Creates a configuration with fixed sources. Call ``validate()`` before using it.
     public init(
         destination: Destination, repositoryID: String, host: String, sources: [String],
         exclusions: [Exclusion]
@@ -23,6 +36,18 @@ public struct Configuration: Codable, Equatable, Sendable {
         self.host = host
         self.sources = sources.map { ResticPattern.cleanAbsolutePath($0) ?? $0 }
         self.exclusions = exclusions
+    }
+
+    /// The configuration for one backup, with the sources and exclusions that follow from the ``selection``.
+    /// Needed at every start. One that was forgotten has no sources, so ``validate()`` refuses it.
+    ///
+    /// For the parameters see ``Selection/sourcesAndExclusions(home:library:)``.
+    public func applyingSelection(home: String, library: [String]) throws -> Configuration {
+        guard let selection else { return self }
+        var result = self
+        (result.sources, result.exclusions) = try selection.sourcesAndExclusions(
+            home: home, library: library)
+        return result
     }
 
     /// Throws if this would leave out more than the user can expect.

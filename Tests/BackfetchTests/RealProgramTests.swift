@@ -80,7 +80,7 @@ struct RealProgramTests {
         for file in files { try program.write("content of \(file)", to: "../home/\(file)") }
         try FileManager.default.createDirectory(
             at: program.folder.appending(path: "disk"), withIntermediateDirectories: false)
-        #expect(try program.run("cli", "status").output.contains("not set up"))
+        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
 
         let backend = try program.backend()
         let mac = TestMac(home: home.path)
@@ -90,9 +90,8 @@ struct RealProgramTests {
         #expect(app.needsSetup && app.jobProblem == nil)
         #expect(!FileManager.default.fileExists(atPath: backend.launchJob.folder.path))
 
-        let setup = SetupModel(backend: backend, mac: mac) {
-            await app.setupFinished(jobProblem: $0)
-        }
+        let setup = SetupModel(
+            backend: backend, mac: mac, onFinish: { await app.setupFinished(jobProblem: $0) })
         setup.pickFolder()
         for _ in 0..<2 { await setup.next() }
         await setup.askForFolders()
@@ -101,7 +100,7 @@ struct RealProgramTests {
         let groups = try #require(setup.sheet).key.text.split(separator: "-").map(String.init)
         await setup.next()
         for number in setup.groups { setup.typed[number] = groups[number - 1] }
-        #expect(try program.run("cli", "status").output.contains("not set up"))
+        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
         await setup.next()
         #expect(setup.step == .done && setup.problem == nil)
 
@@ -113,7 +112,7 @@ struct RealProgramTests {
         await app.repairJob()
         #expect(app.title == "Backed up" && !app.needsAttention && mac.notices.isEmpty)
 
-        let restore = RestoreModel(backend: backend, mac: mac)
+        let restore = app.restore
         await restore.load()
         #expect(restore.snapshots?.map(\.isComplete) == [true])
         #expect(restore.trail == [home.path] && restore.items?.count == 3)
@@ -177,7 +176,7 @@ struct RealProgramTests {
 
     @Test func withoutSetupNothingIsBackedUp() throws {
         try program.store.remove(FileName.config)
-        #expect(try program.run("cli", "status").output.contains("not set up"))
+        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
         for arguments in [["run"], ["cli", "backup"], ["cli", "snapshots"]] {
             let (process, output) = try program.start(arguments)
             process.waitUntilExit()
@@ -192,7 +191,7 @@ struct RealProgramTests {
         try program.createSlowFile()
         #expect(try program.run("cli", "backup").code == 0)
         try program.wait {
-            try program.run("cli", "status").output.contains("Backing up: ")
+            try program.run("cli", "status").output.contains(" files, ")
         }
         #expect(try program.run("cli", "backup").output == "A backup is already running.\n")
         #expect(try program.run("cli", "stop").output.contains("being stopped"))
@@ -233,7 +232,7 @@ struct RealProgramTests {
     @Test func aKilledJobIsNotTakenForARunningOne() throws {
         try program.createSlowFile()
         #expect(try program.run("cli", "backup").code == 0)
-        try program.wait { try program.run("cli", "status").output.contains("Backing up: ") }
+        try program.wait { try program.run("cli", "status").output.contains(" files, ") }
         #expect(try program.isBackupRunning())
         program.killJob()
         try program.waitForJob()

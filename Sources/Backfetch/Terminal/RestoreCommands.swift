@@ -34,17 +34,21 @@ struct RestoreCommand: AsyncParsableCommand {
         let result = try await backend.restore(
             paths.map(Self.fullPath), from: snapshot.id, into: URL(filePath: Self.fullPath(into)),
             onProgress: Self.show)
+        let folder = shown(Self.fullPath(into), home: Live.home)
         switch result {
         case .complete:
-            print("Everything is restored: \(Self.fullPath(into))")
+            print("Everything is restored: \(folder)")
             if !snapshot.isComplete {
                 print(
                     "But this backup may have gaps. If something is missing, look in another one.")
             }
         case .incomplete(let missed, let reason):
-            print("Not everything could be restored. What there is: \(Self.fullPath(into))")
-            for item in missed { print("Missing or damaged: \(item.path) (\(item.reason))") }
-            if let reason { print(reason) }
+            print("Not everything could be restored. What there is: \(folder)")
+            for item in missed {
+                print(
+                    shown("Missing or damaged: \(item.path) (\(item.reason))", home: Live.home))
+            }
+            if let reason { print(shown(reason, home: Live.home)) }
             throw ExitCode.failure
         }
     }

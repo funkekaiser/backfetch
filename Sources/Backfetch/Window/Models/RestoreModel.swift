@@ -26,26 +26,23 @@ final class RestoreModel {
     var selected: Set<String> = []
     private(set) var work: Work
     private(set) var problem: String?
+    /// Why some backups are missing from the list.
+    private(set) var listProblem: String?
 
     @ObservationIgnored let mac: any Mac
-    @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private let backups: any StoredBackups
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var restoring: Task<Void, Never>?
 
     /// - Parameter work: only for pictures of the window.
     init(
-        backend: any Backend, mac: any Mac, work: Work = .none,
+        backups: any StoredBackups, mac: any Mac, work: Work = .none,
         clock: @escaping () -> Date = Date.init
     ) {
         self.work = work
-        self.backend = backend
+        self.backups = backups
         self.mac = mac
         self.clock = clock
-    }
-
-    /// Reads the list anew, except while a restore is running or its result has not been seen yet.
-    func windowOpened() {
-        if work == .none { snapshots = nil }
     }
 
     // MARK: Looking around
@@ -53,15 +50,18 @@ final class RestoreModel {
     /// Reads the list of backups and opens the newest one.
     func load() async {
         problem = nil
+        listProblem = nil
         do {
-            let snapshots = try await backend.snapshots()
-            self.snapshots = snapshots
-            if let newest = snapshots.first(where: { $0.id == snapshot?.id }) ?? snapshots.first {
-                await open(newest)
-            }
+            snapshots = try await backups.snapshots()
+        } catch let error as UnreadableBackups where !error.others.isEmpty {
+            // One damaged backup does not keep the user from restoring the others.
+            snapshots = error.others
+            listProblem = "\(error)"
         } catch {
-            if !Task.isCancelled { problem = words(for: error) }
+            if !Task.isCancelled { problem = mac.words(for: error) }
+            return
         }
+        if let newest = snapshots?.first { await open(newest) }
     }
 
     /// Opens a backup, in the same folder as the one before.
@@ -78,15 +78,21 @@ final class RestoreModel {
         selected = []
         problem = nil
         do {
-            let items = try await backend.files(in: snapshot.id, folder: folder)
+            let items = try await backups.files(in: snapshot.id, folder: folder)
             // The user may have gone on meanwhile.
             guard self.snapshot?.id == snapshot.id, self.folder == folder else { return }
             self.items = items
         } catch {
             guard self.snapshot?.id == snapshot.id, self.folder == folder else { return }
-            if !Task.isCancelled { problem = words(for: error) }
+            if !Task.isCancelled { problem = short(mac.words(for: error)) }
         }
     }
+
+    /// The home folder of the Mac that was backed up, which can be another one.
+    private var home: String { top ?? mac.home }
+
+    /// A path, or a message with paths in it, as people know them.
+    func short(_ text: String) -> String { shown(text, home: home) }
 
     /// The backed up folder that everything is in.
     private var top: String? {
@@ -105,10 +111,10 @@ final class RestoreModel {
 
     /// The name of a file or folder as Finder shows it.
     func name(of path: String) -> String {
-        if path == mac.home { return "Home folder" }
+        if path == home { return "Home folder" }
         if path == "/" { return "Everything" }
-        if path == mac.home + "/Library/Mobile Documents" { return "iCloud Drive and apps" }
-        if path == mac.home + "/Library/Mobile Documents/com~apple~CloudDocs" {
+        if path == home + "/Library/Mobile Documents" { return "iCloud Drive and apps" }
+        if path == home + "/Library/Mobile Documents/com~apple~CloudDocs" {
             return "iCloud Drive"
         }
         return (path as NSString).lastPathComponent
@@ -139,7 +145,7 @@ final class RestoreModel {
         work = .running(nil)
         problem = nil
         do {
-            let result = try await backend.restore(paths, from: snapshot.id, into: folder) {
+            let result = try await backups.restore(paths, from: snapshot.id, into: folder) {
                 progress in
                 Task { @MainActor in
                     // The last report can arrive after the end.
@@ -148,7 +154,7 @@ final class RestoreModel {
             }
             work = .done(result, folder)
         } catch {
-            work = Task.isCancelled ? .stopped(folder) : .failed(words(for: error))
+            work = Task.isCancelled ? .stopped(folder) : .failed(short(mac.words(for: error)))
         }
     }
 

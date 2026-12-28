@@ -1,0 +1,29 @@
+/// A path as people know it: "iCloud Drive/Film.mov" or "~/Documents/a.txt". Also takes a whole message with
+/// paths in it. Only for showing: what is saved, or given to restic, keeps the full path.
+///
+/// - Parameter home: the full path of the home folder that the paths are from.
+public func shown(_ text: String, home: String) -> String {
+    var text = text
+    // iCloud Drive is in the home folder, so it comes first. Folders of other apps in iCloud have only their
+    // technical name, and stay as they are.
+    for (folder, name) in [
+        ("\(home)/Library/Mobile Documents/com~apple~CloudDocs", "iCloud Drive"), (home, "~"),
+    ] {
+        var result = ""
+        var rest = text[...]
+        while let found = rest.firstRange(of: folder) {
+            let before =
+                found.lowerBound == text.startIndex
+                ? nil : text[text.index(before: found.lowerBound)]
+            let after = rest[found.upperBound...].first
+            // Not in the middle of another path, and not "/Users/annabel" for "/Users/anna".
+            let isWhole =
+                (before.map { " \n“\"'(".contains($0) } ?? true)
+                && (after.map { "/”\"':".contains($0) } ?? true)
+            result += rest[..<found.lowerBound] + (isWhole ? name : folder)
+            rest = rest[found.upperBound...]
+        }
+        text = result + rest
+    }
+    return text
+}

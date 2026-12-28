@@ -160,7 +160,8 @@ struct SetupModelTests {
     @Test func ifMacOSDoesNotStartTheBackupsSetupStillEndsAndSaysSo() async {
         await backend.set(jobProblem: TestBackend.Failure())
         var reasons: [String?] = []
-        let model = SetupModel(backend: backend, mac: mac) { reasons.append($0) }
+        let model = SetupModel(
+            backend: backend, mac: mac, onFinish: { reasons.append($0) })
         model.pickFolder()
         for _ in 0..<2 { await model.next() }
         await model.askForFolders()
@@ -173,6 +174,29 @@ struct SetupModelTests {
         while model.step != .done || reasons.isEmpty { await Task.yield() }
         #expect(model.problem?.contains("nothing is being backed up yet") == true)
         #expect(reasons == [model.problem])
+    }
+
+    @Test func opensAnExistingBackupInsteadOfSettingUp() async {
+        var opened = 0
+        let model = SetupModel(backend: backend, mac: mac, onOpen: { _ in opened += 1 })
+        model.pickFolder()
+        model.chooseExisting(true)
+        // The place for new backups is not the folder of the old ones.
+        #expect(model.place == nil && model.canGoBack)
+        mac.folder = URL(filePath: "/Volumes/Old/Backfetch", directoryHint: .isDirectory)
+        model.pickFolder()
+        #expect(!model.canContinue)
+        model.typedKey = RecoveryKey.random().text
+        await model.next()
+        #expect(model.problem != nil && opened == 0 && !model.typedKey.isEmpty)
+        model.typedKey = " \(backend.key.text)\n"
+        #expect(model.problem == nil)
+        await model.next()
+        #expect(opened == 1 && model.typedKey.isEmpty && model.step == .destination)
+        let place = NewDestination.folder(URL(filePath: "/Volumes/Old/Backfetch/"))
+        #expect(await backend.calls == [.openExisting(place), .openExisting(place)])
+        await model.back()
+        #expect(!model.opensExisting && model.place == nil && !model.canGoBack)
     }
 
     @Test func aServerHasToBeConfirmedAndEachNewOneAgain() async {

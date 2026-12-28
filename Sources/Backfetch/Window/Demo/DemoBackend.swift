@@ -120,12 +120,14 @@
             _ place: NewDestination, key: RecoveryKey
         ) async throws -> any StoredBackups {
             try await Task.sleep(for: delay)
-            return self
+            return DemoBackend(scene: .complete, delay: delay, clock: clock)
         }
 
         func snapshots() throws -> [Snapshot] {
             if scene == .diskMissing { throw DestinationNotConnected() }
-            return DemoData.snapshots(now: clock())
+            let snapshots = DemoData.snapshots(now: clock())
+            if scene == .damaged { throw UnreadableBackups(others: snapshots) }
+            return snapshots
         }
 
         func files(in snapshotID: String, folder: String) -> [BackedUpItem] {

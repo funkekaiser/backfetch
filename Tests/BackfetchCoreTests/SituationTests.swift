@@ -36,7 +36,7 @@ struct SituationTests {
         ] as [(Status, Situation.Dog)] {
             #expect(Situation.idle(status).dog(now: now) == dog, "\(status)")
         }
-        #expect(Situation.notSetUp.dog(now: now) == .needsAttention)
+        #expect(Situation.notSetUp.dog(now: now) == .asleep)
     }
 
     @Test(
@@ -56,8 +56,8 @@ struct SituationTests {
         let done = status((1, .complete(vanished: [])))
         #expect(
             Situation.running(.init(phase: .backingUp, counters: counters), done).words(now: now)
-                == "Backing up: 0 of 5,000 files, 0 bytes of 3.2 GB.")
-        #expect(Situation.running(nil, done).words(now: now) == "A backup is running.")
+                == "0 of 5,000 files, 0 bytes of 3.2 GB.")
+        #expect(Situation.running(nil, done).words(now: now) == "This can take a while.")
         #expect(
             Situation.running(.init(phase: .checking), done).words(now: now)
                 == "Checking the stored backups for damage.")
@@ -92,7 +92,7 @@ struct SituationTests {
         status.tidyUpProblem = "no space"
         status.recordCutShort(start: now)
         #expect(
-            Situation.idle(status).words(now: now)
+            Situation.idle(status).details(now: now)
                 == first + " The stored backups are damaged: pack x. An earlier try was cut short."
                 + " Old backups are not being removed: no space.")
     }
@@ -100,6 +100,33 @@ struct SituationTests {
     @Test func afterTheFirstCompleteBackupItUsesTheSummary() {
         let status = status((5, .complete(vanished: [])), (1, .incomplete(missed: [missed])))
         #expect(Situation.idle(status).words(now: now) == status.summary(now: now))
-        #expect(Situation.notSetUp.words(now: now).hasPrefix("Backfetch is not set up yet."))
+        #expect(Situation.idle(status).details(now: now) == status.summary(now: now))
+    }
+
+    @Test func damageIsSaidInShortAndEverythingElseInTheDetails() {
+        var status = status((5, .complete(vanished: [])), (1, .incomplete(missed: [missed])))
+        status.damage = "pack x"
+        let short =
+            "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+        #expect(Situation.idle(status).words(now: now) == short)
+        #expect(
+            Situation.running(.init(phase: .preparing), status).words(now: now)
+                == "Getting ready to back up. " + short)
+        #expect(Situation.idle(status).details(now: now) == status.summary(now: now))
+    }
+
+    @Test func theTitleSaysItInAFewWords() {
+        let done = status((1, .complete(vanished: [])))
+        for (situation, title) in [
+            (.notSetUp, "Not set up yet"), (.idle(done), "Backed up"),
+            (
+                .idle(status((5, .complete(vanished: [])), (1, .waitingForDisk))),
+                "Waiting for the backup disk"
+            ),
+            (.idle(Status()), "Needs your attention"), (.running(nil, done), "Backing up"),
+            (.running(.init(phase: .makingRoom), done), "Checking and tidying up"),
+        ] as [(Situation, String)] {
+            #expect(situation.title(now: now) == title)
+        }
     }
 }

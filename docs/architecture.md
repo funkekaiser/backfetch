@@ -63,6 +63,9 @@ with a script in place of `launchctl` and a password that everybody knows. Only 
 for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, and their windows
 only have the made-up data of `--demo`, so none can touch the real settings.
 
+One function in Core, `shown`, turns full paths into "iCloud Drive/…" or "~/…", in the windows, notifications and
+Terminal. It is applied last, to the finished text. Saved paths and those given to restic stay as they are.
+
 In `Window/`, `Models/` decides what is shown and is tested with a made-up `Backend` and a made-up `Mac`, the
 protocol for panels, printing and notifications. `Views/` only draws. `make screenshots` draws every
 window with made-up data, light and dark, without opening one.
@@ -123,6 +126,10 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
 
 If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
 its own and is used again. Any other stays untouched and is refused.
+
+**Restoring from an existing backup** is the second choice on the first page, for a new Mac or damaged settings.
+The user names the place and types the recovery key, and the restore window shows those backups until it is
+closed. The key stays in memory, nothing is written to the backup, and setup can begin again afterwards.
 
 **Setup can be done again** in two cases. Settings from another Mac or account count as none. Damaged settings are
 shown as a problem until the new setup is finished, and are then kept under another name. In both cases the

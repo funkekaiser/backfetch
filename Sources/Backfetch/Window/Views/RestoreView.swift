@@ -24,10 +24,17 @@ struct RestoreView: View {
 
     @ViewBuilder private var browser: some View {
         if let snapshots = model.snapshots, !snapshots.isEmpty {
-            HStack(spacing: 0) {
-                backups(snapshots).frame(width: 250)
-                Divider()
-                files
+            VStack(spacing: 0) {
+                if let problem = model.listProblem {
+                    ProblemText(problem).padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Divider()
+                }
+                HStack(spacing: 0) {
+                    backups(snapshots).frame(width: 250)
+                    Divider()
+                    files
+                }
             }
         } else {
             VStack(spacing: 14) {
@@ -229,12 +236,14 @@ struct RestoreView: View {
             case .incomplete(let missed, let reason):
                 Text("Some files are missing").font(.heading).accessibilityAddTraits(.isHeader)
                 ProblemText("Not everything could be restored. Try the same with another backup.")
-                if let reason { Text(reason).fixedSize(horizontal: false, vertical: true) }
+                if let reason {
+                    Text(model.short(reason)).fixedSize(horizontal: false, vertical: true)
+                }
                 if !missed.isEmpty {
                     List(missed, id: \.path) { item in
                         VStack(alignment: .leading) {
-                            Text(model.mac.short(item.path)).lineLimit(2).truncationMode(.middle)
-                            Text(item.reason).foregroundStyle(.secondary)
+                            Text(model.short(item.path)).lineLimit(2).truncationMode(.middle)
+                            Text(model.short(item.reason)).foregroundStyle(.secondary)
                         }
                         .textSelection(.enabled)
                     }

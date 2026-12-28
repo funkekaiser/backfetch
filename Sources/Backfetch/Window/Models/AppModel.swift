@@ -2,7 +2,7 @@ import BackfetchCore
 import Foundation
 import Observation
 
-/// What the menu shows. Reads the situation again and again, and everything on the screen follows it.
+/// What the app shows. Reads the situation again and again, and everything on the screen follows it.
 @MainActor @Observable
 final class AppModel {
     /// What is known about the backups.
@@ -30,6 +30,8 @@ final class AppModel {
     private(set) var mayNotify = true
     /// Whether the menu asks if it should really quit.
     var isAskingToQuit = false
+    /// What the restore window shows. Here, because a restore goes on when that window is closed.
+    private(set) var restore: RestoreModel
 
     @ObservationIgnored let backend: any Backend
     @ObservationIgnored let mac: any Mac
@@ -45,8 +47,13 @@ final class AppModel {
         case stop(Date)
     }
 
-    init(backend: any Backend, mac: any Mac, clock: @escaping () -> Date = Date.init) {
+    /// - Parameter restore: only for pictures of the menu.
+    init(
+        backend: any Backend, mac: any Mac, restore: RestoreModel? = nil,
+        clock: @escaping () -> Date = Date.init
+    ) {
         self.backend = backend
+        self.restore = restore ?? RestoreModel(backups: backend, mac: mac)
         self.mac = mac
         self.clock = clock
         now = clock()
@@ -93,7 +100,7 @@ final class AppModel {
         } catch is DamagedSettings {
             new = .damagedSettings
         } catch {
-            new = .unreadable(words(for: error))
+            new = .unreadable(mac.words(for: error))
         }
         let mayNotify = await mac.mayNotify()
         // An interrupted read says nothing about the backups.
@@ -107,7 +114,8 @@ final class AppModel {
             notices = NoticeSchedule()
             return
         }
-        if let notice = notices.notice(for: new, jobProblem: jobProblem, now: now) {
+        if var notice = notices.notice(for: new, jobProblem: jobProblem, now: now) {
+            notice.text = mac.short(notice.text)
             await mac.notify(notice)
         }
     }
@@ -124,7 +132,7 @@ final class AppModel {
             // The state says so already.
             jobProblem = nil
         } catch {
-            jobProblem = words(for: error)
+            jobProblem = mac.words(for: error)
         }
         await refresh()
     }
@@ -138,11 +146,28 @@ final class AppModel {
         watch()
     }
 
+    // MARK: Restoring
+
+    /// Has the restore window show other backups than those of this Mac, until it is closed. A restore that is
+    /// still running stays there instead.
+    func showInRestore(_ others: any StoredBackups) {
+        if !restore.isRunning { restore = RestoreModel(backups: others, mac: mac) }
+    }
+
+    /// Begins afresh the next time. That also forgets the key of other backups.
+    func restoreWindowClosed() { showInRestore(backend) }
+
+    /// Before setup there is nothing to restore from, except what was opened there.
+    var canOpenRestore: Bool { !needsSetup || restore.isRunning || restore.work != .none }
+
     // MARK: What the user can do
 
     var canBackUp: Bool {
-        guard case .known(.idle) = state else { return false }
-        return request == nil && !isRepairing
+        switch state {
+        // With an unreadable status, only a new backup helps.
+        case .known(.idle), .unreadable: return request == nil && !isRepairing
+        case .loading, .damagedSettings, .known: return false
+        }
     }
 
     var canStop: Bool {
@@ -166,7 +191,7 @@ final class AppModel {
 
     /// Copies what the menu says, for example for a question to somebody else.
     func copyMessage() {
-        mac.copy([text, problem].compactMap { $0 }.joined(separator: " "), isSecret: false)
+        mac.copy([details, problem].compactMap { $0 }.joined(separator: " "), isSecret: false)
         hasCopied = true
     }
 
@@ -178,7 +203,7 @@ final class AppModel {
             await refresh()
         } catch {
             self.request = nil
-            problem = words(for: error)
+            problem = mac.words(for: error)
         }
     }
 
@@ -215,25 +240,27 @@ final class AppModel {
         }
         switch state {
         case .loading: return "One moment"
-        case .known(.notSetUp): return "Not set up yet"
-        case .unreadable, .damagedSettings, .known: break
-        }
-        switch dog {
-        case .backingUp: return "Backing up"
-        case .checking: return "Checking and tidying up"
-        case .needsAttention: return "Needs your attention"
-        case .asleep:
-            if case .waitingForDisk = state.status?.lastAttempt?.outcome {
-                return "Waiting for the backup disk"
-            }
-            return "Backed up"
+        case .unreadable, .damagedSettings: return "Needs your attention"
+        case .known(let situation):
+            // Also if the only problem is that macOS does not start the backups.
+            return dog == .needsAttention ? "Needs your attention" : situation.title(now: now)
         }
     }
 
     /// The state in a few sentences.
-    var text: String {
-        [jobProblem, state.words(now: now)].compactMap { $0 }.joined(separator: " ")
+    var text: String { withJobProblem(state.words(now: now)) }
+
+    /// Everything that is known. More than ``text`` only if the backups are damaged.
+    var details: String {
+        guard case .known(let situation) = state else { return text }
+        return withJobProblem(situation.details(now: now))
     }
+
+    private func withJobProblem(_ words: String) -> String {
+        mac.short([jobProblem, words].compactMap { $0 }.joined(separator: " "))
+    }
+
+    var isDamaged: Bool { state.status?.damage != nil }
 
     /// Whether something is wrong, also while a backup runs.
     var needsAttention: Bool { jobProblem != nil || state.needsAttention(now: now) }
@@ -244,21 +271,23 @@ final class AppModel {
     /// What stands above the list of missed files.
     var missedFilesText: String {
         // With damage, no backup can be relied on.
-        let others = state.status?.damage == nil ? "Everything else is backed up." : text
+        let others = isDamaged ? "\(details)\n\n" : "Everything else is backed up. "
         return """
-            \(others) Backfetch tries these again with the next backup. If one can never be backed up, you can \
+            \(others)Backfetch tries these again with the next backup. If one can never be backed up, you can \
             leave it out, and Backfetch no longer warns you about it.
             """
     }
 
     /// What the menu says before it quits.
-    func quitText(isRestoring: Bool) -> String {
-        if needsSetup { return "Nothing is being backed up until you set up Backfetch." }
-        let backups = """
+    var quitText: String {
+        let backups =
+            needsSetup
+            ? "Nothing is being backed up until you set up Backfetch."
+            : """
             Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
             again.
             """
-        return isRestoring
+        return restore.isRunning
             ? "A restore is still running. If you quit now, files may be missing from it. \(backups)"
             : backups
     }
@@ -305,8 +334,8 @@ extension AppModel.State {
 
     func needsAttention(now: Date) -> Bool {
         switch self {
-        case .loading: false
-        case .unreadable, .damagedSettings, .known(.notSetUp): true
+        case .loading, .known(.notSetUp): false
+        case .unreadable, .damagedSettings: true
         case .known(.idle(let status)): status.needsAttention(now: now)
         case .known(.running(_, let status)):
             // Nothing is wrong yet while the very first backup runs.
@@ -319,7 +348,6 @@ extension AppModel.State {
         case .loading: "Looking at your backups."
         case .unreadable(let reason): "Backfetch cannot tell how your backups are. \(reason)"
         case .damagedSettings: DamagedSettings().description
-        case .known(.notSetUp): "Choose where your backups go, and Backfetch does the rest."
         case .known(let situation): situation.words(now: now)
         }
     }

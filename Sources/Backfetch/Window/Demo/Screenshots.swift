@@ -36,18 +36,17 @@
         // MARK: Windows
 
         private static func menus(into folder: URL) async throws {
-            func model(_ scene: DemoScene, mac: DemoMac = DemoMac()) async -> AppModel {
-                let model = AppModel(backend: DemoBackend(scene: scene), mac: mac)
+            func model(
+                _ scene: DemoScene, mac: DemoMac = DemoMac(), restore: RestoreModel? = nil
+            ) async -> AppModel {
+                let model = AppModel(
+                    backend: DemoBackend(scene: scene), mac: mac, restore: restore)
                 await model.refresh()
                 await model.repairJob()
                 return model
             }
-            func save(
-                _ model: AppModel, _ name: String, restoring: RestoreModel.Work = .none
-            ) async throws {
-                let restore = RestoreModel(
-                    backend: model.backend, mac: model.mac, work: restoring)
-                let view = MenuView(model: model, restore: restore, open: { _ in }, quit: {})
+            func save(_ model: AppModel, _ name: String) async throws {
+                let view = MenuView(model: model, open: { _ in }, quit: {})
                 try await Self.save(view, "menu-\(name)", into: folder)
             }
             for scene in DemoScene.allCases { try await save(model(scene), scene.rawValue) }
@@ -55,7 +54,12 @@
             let quitting = await model(.complete)
             quitting.isAskingToQuit = true
             try await save(quitting, "quit")
-            try await save(quitting, "quit-restoring", restoring: .running(nil))
+            let restoring = await model(
+                .complete,
+                restore: RestoreModel(
+                    backups: DemoBackend(scene: .complete), mac: DemoMac(), work: .running(nil)))
+            restoring.isAskingToQuit = true
+            try await save(restoring, "quit-restoring")
             let unused = await model(.notSetUp)
             unused.isAskingToQuit = true
             try await save(unused, "quit-new")
@@ -65,10 +69,10 @@
 
             for scene in [DemoScene.incomplete, .damaged] {
                 let backend = DemoBackend(scene: scene)
-                let view = MissedFilesView(
+                let view = DetailsView(
                     model: await model(scene),
                     settings: SettingsModel(backend: backend, mac: DemoMac()))
-                try await window(view, .missedFiles, "missed-files-\(scene.rawValue)", into: folder)
+                try await window(view, .details, "missed-files-\(scene.rawValue)", into: folder)
             }
         }
 
@@ -94,6 +98,18 @@
                 keyID: "EXAMPLE", secret: "example")
             await server.next()
             try await save(server, "1-s3-problem")
+
+            let existing = SetupModel(backend: backend, mac: mac)
+            existing.chooseExisting(true)
+            try await save(existing, "existing")
+            existing.pickFolder()
+            existing.typedKey = "abcd-efgh"
+            await existing.next()
+            try await save(existing, "existing-problem")
+            existing.kind = .server
+            try await save(existing, "existing-server")
+            existing.kind = .s3
+            try await save(existing, "existing-s3")
 
             let model = SetupModel(backend: backend, mac: mac)
             try await save(model, "1-disk")
@@ -167,7 +183,7 @@
                     RestoreView(model: model), .restore, "restore-\(name)", into: folder)
             }
             let mac = DemoMac()
-            let model = RestoreModel(backend: DemoBackend(scene: .complete), mac: mac)
+            let model = RestoreModel(backups: DemoBackend(scene: .complete), mac: mac)
             await model.load()
             try await save(model, "home")
             if let incomplete = model.snapshots?[1] { await model.open(incomplete) }
@@ -176,7 +192,7 @@
             try await save(model, "incomplete-backup")
 
             let incomplete = RestoreModel(
-                backend: DemoBackend(scene: .complete, delay: .zero), mac: mac)
+                backups: DemoBackend(scene: .complete, delay: .zero), mac: mac)
             await incomplete.load()
             if let snapshot = incomplete.snapshots?[1] {
                 await incomplete.open(snapshot)
@@ -184,7 +200,11 @@
             }
             try await save(incomplete, "done-incomplete-backup")
 
-            let missing = RestoreModel(backend: DemoBackend(scene: .diskMissing), mac: mac)
+            let damaged = RestoreModel(backups: DemoBackend(scene: .damaged), mac: mac)
+            await damaged.load()
+            try await save(damaged, "damaged-backup")
+
+            let missing = RestoreModel(backups: DemoBackend(scene: .diskMissing), mac: mac)
             await missing.load()
             try await save(missing, "disk-missing")
 
@@ -206,7 +226,7 @@
                 ),
             ] {
                 try await save(
-                    RestoreModel(backend: DemoBackend(scene: .complete), mac: mac, work: work), name
+                    RestoreModel(backups: DemoBackend(scene: .complete), mac: mac, work: work), name
                 )
             }
         }
@@ -219,18 +239,14 @@
         }
 
         private static func window(
-            _ view: some View, _ kind: AppWindow, _ name: String, into folder: URL,
-            prepare: () async -> Void = {}
+            _ view: some View, _ kind: AppWindow, _ name: String, into folder: URL
         ) async throws {
-            try await save(view, name, title: kind.title, into: folder, prepare: prepare)
+            try await save(view, name, title: kind.title, into: folder)
         }
 
         /// Without a title, the view is drawn without a window around it.
-        ///
-        /// - Parameter prepare: what happens once the view is there and has read its data.
         private static func save(
-            _ view: some View, _ name: String, title: String? = nil, into folder: URL,
-            prepare: () async -> Void = {}
+            _ view: some View, _ name: String, title: String? = nil, into folder: URL
         ) async throws {
             let window = PictureWindow(
                 contentViewController: NSHostingController(
@@ -239,7 +255,6 @@
             if title == nil { window.styleMask = .borderless }
             defer { window.contentViewController = nil }
             try await settle(window)
-            await prepare()
             for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 // Some controls take their colour from the app and not from the window.
                 NSApp.appearance = NSAppearance(named: appearance)

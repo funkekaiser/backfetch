@@ -4,7 +4,7 @@ import SwiftUI
 /// The windows that can be opened from the menu.
 enum AppWindow: Hashable, CaseIterable {
     case setup
-    case missedFiles
+    case details
     case restore
     case settings
 }
@@ -12,7 +12,6 @@ enum AppWindow: Hashable, CaseIterable {
 /// What appears below the dog in the menu bar.
 struct MenuView: View {
     var model: AppModel
-    var restore: RestoreModel
     var open: (AppWindow) -> Void
     var quit: () -> Void
 
@@ -52,16 +51,20 @@ struct MenuView: View {
             Divider()
         }
         VStack(spacing: 0) {
-            if model.hasMissedFiles {
-                row("Show Missed Files…", "exclamationmark.circle") { open(.missedFiles) }
+            if model.isDamaged {
+                row("Show Details…", "exclamationmark.circle") { open(.details) }
+            } else if model.hasMissedFiles {
+                row("Show Missed Files…", "exclamationmark.circle") { open(.details) }
             }
             if model.needsAttention && isSetUp || model.problem != nil {
                 row(
                     model.hasCopied ? "Copied" : "Copy Message", "doc.on.doc",
                     action: model.copyMessage)
             }
-            if isSetUp {
+            if model.canOpenRestore {
                 row("Restore…", "arrow.uturn.backward") { open(.restore) }
+            }
+            if isSetUp {
                 row("Settings…", "gearshape") { open(.settings) }
                     .keyboardShortcut(",")
             }
@@ -123,7 +126,7 @@ struct MenuView: View {
     @ViewBuilder private var question: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Quit Backfetch?").font(.heading).accessibilityAddTraits(.isHeader)
-            Text(model.quitText(isRestoring: restore.isRunning)).fixedSize(
+            Text(model.quitText).fixedSize(
                 horizontal: false, vertical: true)
             HStack {
                 Spacer()

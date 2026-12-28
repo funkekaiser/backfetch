@@ -14,6 +14,14 @@ enum Live {
         #endif
     }
 
+    /// The full path of the home folder.
+    static var home: String {
+        #if DEBUG
+            if let test = TestSurroundings.current { return test.home }
+        #endif
+        return NSHomeDirectory()
+    }
+
     private static func realBackend() throws -> LiveBackend {
         let app = Bundle.main.bundleURL
         return LiveBackend(
@@ -24,7 +32,7 @@ enum Live {
             launchJob: LaunchJob(
                 program: app.appending(path: "Contents/MacOS/Backfetch"),
                 folder: .libraryDirectory.appending(path: "LaunchAgents")),
-            home: NSHomeDirectory())
+            home: home)
     }
 
     /// In how many seconds the job has to end after a stop. A little sooner than launchd would kill it.
@@ -52,6 +60,8 @@ enum Live {
             }
         }
 
+        var home: String { folder.appending(path: "home").path }
+
         func backend() throws -> LiveBackend {
             let store = try JSONStore(folder: folder.appending(path: "Application Support"))
             return LiveBackend(
@@ -62,7 +72,7 @@ enum Live {
                     program: folder.appending(path: "Backfetch.app/Contents/MacOS/Backfetch"),
                     folder: folder.appending(path: "LaunchAgents"),
                     launchctl: folder.appending(path: "launchctl")),
-                home: folder.appending(path: "home").path)
+                home: home)
         }
     }
 

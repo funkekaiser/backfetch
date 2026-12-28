@@ -26,6 +26,7 @@ actor TestBackend: Backend {
 
     private(set) var calls: [Call] = []
     private var hasDamagedSettings = false
+    private var hasDamagedBackup = false
     var state: Result<Situation, Failure> = .success(.notSetUp)
     var access: [FolderAccess] = []
     var configuration: Configuration?
@@ -43,6 +44,7 @@ actor TestBackend: Backend {
     func set(jobProblem: (any Error)?) { self.jobProblem = jobProblem }
     func set(isWaitingForAnswer: Bool) { self.isWaitingForAnswer = isWaitingForAnswer }
     func damageSettings() { hasDamagedSettings = true }
+    func damageABackup() { hasDamagedBackup = true }
     func set(_ configuration: Configuration) { self.configuration = configuration }
     func set(_ result: Result<RestoreResult, Failure>) { restoreResult = result }
 
@@ -90,13 +92,18 @@ actor TestBackend: Backend {
     }
     func openExisting(_ place: NewDestination, key: RecoveryKey) throws -> any StoredBackups {
         try note(.openExisting(place))
+        guard key == self.key else { throw Failure() }
         return self
     }
     func setOpensAtLogin(_ isOn: Bool) throws {
         try note(.setOpensAtLogin(isOn))
         configuration?.opensAtLogin = isOn
     }
-    func snapshots() -> [Snapshot] { DemoData.snapshots(now: Date()) }
+    func snapshots() throws -> [Snapshot] {
+        let snapshots = DemoData.snapshots(now: Date())
+        if hasDamagedBackup { throw UnreadableBackups(others: snapshots) }
+        return snapshots
+    }
     func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
         DemoData.files(in: folder, now: Date())
     }

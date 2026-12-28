@@ -42,5 +42,9 @@ struct StatusCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "status", abstract: "Show how your backups are doing.")
 
-    func run() async throws { print(try await Live.backend().situation().words(now: .now)) }
+    func run() async throws {
+        let situation = try await Live.backend().situation()
+        print(situation.title(now: .now))
+        print(shown(situation.details(now: .now), home: Live.home))
+    }
 }

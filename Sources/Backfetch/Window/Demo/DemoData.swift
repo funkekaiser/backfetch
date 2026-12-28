@@ -117,7 +117,7 @@
             case .diskMissing: record(0.4, .waitingForDisk)
             case .damaged:
                 status.damage = "Some of the stored data can no longer be read."
-                record(0.4, .incomplete(missed: []))
+                record(0.4, .incomplete(missed: Array(missed.prefix(1))))
             case .notSetUp, .firstBackup, .complete, .running, .checking, .unreadable,
                 .damagedSettings, .backupsOff:
                 break

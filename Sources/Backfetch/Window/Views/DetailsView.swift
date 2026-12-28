@@ -1,14 +1,15 @@
 import BackfetchCore
 import SwiftUI
 
-/// What the last backup missed, with the reason for each.
-struct MissedFilesView: View {
+/// What the last backup missed, with the reason for each, and all that is known about damage.
+struct DetailsView: View {
     var model: AppModel
     var settings: SettingsModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("What the last backup missed").font(.heading).accessibilityAddTraits(.isHeader)
+            Text(model.isDamaged ? "Your backups are damaged" : "What the last backup missed")
+                .font(.heading).accessibilityAddTraits(.isHeader)
             content
             if let problem = settings.problem { ProblemText(problem) }
         }
@@ -25,17 +26,16 @@ struct MissedFilesView: View {
     @ViewBuilder private var content: some View {
         switch model.state.status?.lastAttempt?.outcome {
         case .incomplete(let missed) where missed.isEmpty:
-            Text("Something may be missing, but it is not known what.")
-            Text(model.text).foregroundStyle(.secondary).fixedSize(
-                horizontal: false, vertical: true)
+            if !model.isDamaged { Text("Something may be missing, but it is not known what.") }
+            Text(model.details).fixedSize(horizontal: false, vertical: true)
         case .incomplete(let missed):
             Text(model.missedFilesText).fixedSize(horizontal: false, vertical: true)
             List(missed, id: \.path) { item in row(item) }
                 .listStyle(.bordered(alternatesRowBackgrounds: true))
-        case .complete:
+        case .complete where !model.isDamaged:
             Text("Nothing. The last backup was complete.")
-        case .failed, .waitingForDisk, nil:
-            Text(model.text).fixedSize(horizontal: false, vertical: true)
+        case .complete, .failed, .waitingForDisk, nil:
+            Text(model.details).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -44,7 +44,7 @@ struct MissedFilesView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(settings.mac.short(item.path)).fontWeight(.medium).lineLimit(2)
                     .truncationMode(.middle)
-                Text(item.reason).foregroundStyle(.secondary)
+                Text(settings.mac.short(item.reason)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if item.hasDoubtfulCopy {
                     Text("There is a copy in the backup, but it may not be usable.")

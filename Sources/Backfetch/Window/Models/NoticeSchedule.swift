@@ -93,14 +93,10 @@ struct NoticeSchedule {
             return Notice(title: "Backfetch needs your attention", text: state.words(now: now))
         }
         let title =
-            if status.damage != nil {
-                "Your stored backups are damaged"
-            } else {
-                switch status.lastAttempt?.outcome {
-                case .failed: "Your backup failed"
-                case .incomplete: "Your backup is incomplete"
-                case .complete, .waitingForDisk, nil: "Backfetch needs your attention"
-                }
+            switch status.lastAttempt?.outcome {
+            case .failed where status.damage == nil: "Your backup failed"
+            case .incomplete where status.damage == nil: "Your backup is incomplete"
+            default: "Backfetch needs your attention"
             }
         let words = Situation.idle(status).words(now: now)
         return Notice(title: title, text: jobProblem.map { "\($0) \(words)" } ?? words)

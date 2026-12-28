@@ -8,7 +8,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let model: AppModel
     private let mac: any Mac
     private let backend: any Backend
-    private let restore: RestoreModel
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var dog: DogPlayer?
@@ -19,8 +18,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         self.backend = backend
         self.mac = mac
         model = AppModel(backend: backend, mac: mac)
-        // Lives as long as the app, because a restore goes on when its window is closed.
-        restore = RestoreModel(backend: backend, mac: mac)
     }
 
     // MARK: Start
@@ -36,7 +33,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             show: { [weak item] image in item?.button?.image = image })
         let content = NSHostingController(
             rootView: MenuView(
-                model: model, restore: restore, open: { [weak self] in self?.open($0) },
+                model: model, open: { [weak self] in self?.open($0) },
                 quit: { NSApp.terminate(nil) }))
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
@@ -132,21 +129,28 @@ final class AppController: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// Shows existing backups that were opened in setup. Setup can begin again from the menu.
+    private func restore(from backups: any StoredBackups) {
+        windows[.setup]?.close()
+        windows[.restore]?.close()
+        model.showInRestore(backups)
+        open(.restore)
+    }
+
     private func view(for kind: AppWindow) -> AnyView {
         switch kind {
         case .setup:
-            let setup = SetupModel(backend: backend, mac: mac) { [model] in
-                await model.setupFinished(jobProblem: $0)
-            }
+            let setup = SetupModel(
+                backend: backend, mac: mac, onOpen: { [weak self] in self?.restore(from: $0) },
+                onFinish: { [model] in await model.setupFinished(jobProblem: $0) })
             self.setup = setup
             return AnyView(
                 SetupView(model: setup) { [weak self] in self?.windows[.setup]?.performClose(nil) })
-        case .missedFiles:
+        case .details:
             return AnyView(
-                MissedFilesView(model: model, settings: SettingsModel(backend: backend, mac: mac)))
+                DetailsView(model: model, settings: SettingsModel(backend: backend, mac: mac)))
         case .restore:
-            restore.windowOpened()
-            return AnyView(RestoreView(model: restore))
+            return AnyView(RestoreView(model: model.restore))
         case .settings:
             return AnyView(SettingsView(model: SettingsModel(backend: backend, mac: mac)))
         }
@@ -161,6 +165,7 @@ extension AppController: NSWindowDelegate, NSPopoverDelegate {
             setup?.cancel()
             setup = nil
         }
+        if closed === windows[.restore] { model.restoreWindowClosed() }
         closed.contentViewController = nil
         windows = windows.filter { $0.value !== closed }
     }
@@ -173,7 +178,7 @@ extension AppWindow {
     var title: String {
         switch self {
         case .setup: "Set Up Backfetch"
-        case .missedFiles: "Missed Files"
+        case .details: "Details"
         case .restore: "Restore"
         case .settings: "Backfetch Settings"
         }

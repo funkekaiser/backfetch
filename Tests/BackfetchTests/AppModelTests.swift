@@ -54,7 +54,7 @@ struct AppModelTests {
         let model = AppModel(backend: backend, mac: mac)
         await model.refresh()
         #expect(model.state == .unreadable("It did not work."))
-        #expect(model.needsAttention && !model.canBackUp)
+        #expect(model.needsAttention && model.canBackUp)
         #expect(mac.notices.count == 1)
     }
 
@@ -65,7 +65,7 @@ struct AppModelTests {
         #expect(model.needsSetup && model.needsAttention && !model.canBackUp)
         #expect(model.text == DamagedSettings().description)
         #expect(mac.notices.count == 1)
-        #expect(!model.quitText(isRestoring: false).contains("go on"))
+        #expect(!model.quitText.contains("go on"))
     }
 
     @Test func aJobThatCannotBeRepairedIsAProblemUntilItIsSolved() async {
@@ -166,14 +166,59 @@ struct AppModelTests {
         let damaged = await model(.idle(status))
         #expect(!damaged.missedFilesText.contains("Everything else is backed up."))
         #expect(damaged.missedFilesText.contains("Data is gone."))
+        // The menu only has the most important, and what is copied has everything.
+        #expect(damaged.isDamaged && damaged.needsAttention)
+        #expect(
+            damaged.text
+                == "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+        )
+        damaged.copyMessage()
+        #expect(mac.copied.last?.contains("Data is gone.") == true)
     }
 
     @Test func quittingPromisesNoBackupsBeforeSetup() async {
-        #expect(!(await model(.notSetUp).quitText(isRestoring: false).contains("go on")))
+        let new = await model(.notSetUp)
+        #expect(!new.quitText.contains("go on") && !new.quitText.contains("restore"))
         let model = await model(.idle(Status()))
-        #expect(model.quitText(isRestoring: false).contains("nobody warns you"))
-        #expect(!model.quitText(isRestoring: false).contains("restore"))
-        #expect(model.quitText(isRestoring: true).contains("restore"))
+        #expect(model.quitText.contains("nobody warns you"))
+        #expect(!model.quitText.contains("restore"))
+    }
+
+    @Test func notSetUpYetIsNoAlarm() async {
+        let model = await model(.notSetUp)
+        #expect(model.title == "Not set up yet" && model.needsSetup)
+        #expect(!model.needsAttention && model.dog == .asleep && mac.notices.isEmpty)
+    }
+
+    @Test func aRestoreOutlivesItsWindowAndIsThenForgotten() async throws {
+        let model = await model(.notSetUp)
+        #expect(!model.canOpenRestore)
+        let place = URL(filePath: "/Users/anna/Desktop", directoryHint: .isDirectory)
+        let slow = DemoBackend(scene: .complete, delay: .milliseconds(100))
+        model.showInRestore(slow)
+        let restore = model.restore
+        await restore.load()
+        let work = Task {
+            await restore.restore(["/a"], from: try #require(restore.snapshot), into: place)
+        }
+        while !restore.isRunning { await Task.yield() }
+        model.restoreWindowClosed()
+        model.showInRestore(backend)
+        #expect(model.restore === restore && model.canOpenRestore)
+        #expect(model.quitText.contains("restore is still running"))
+        try await work.value
+        #expect(model.canOpenRestore)
+        // Now the result was on the screen, and the key of the other backups must go.
+        model.restoreWindowClosed()
+        #expect(model.restore !== restore && !model.canOpenRestore)
+    }
+
+    @Test func showsPathsAsPeopleKnowThem() async {
+        let iCloud = "\(mac.home)/Library/Mobile Documents/com~apple~CloudDocs"
+        let model = await model(
+            .idle(.after((now, .incomplete(missed: [.init(path: "\(iCloud)/a", reason: "b")])))))
+        #expect(model.text.contains("“iCloud Drive/a”"))
+        #expect(mac.notices.map(\.text) == [model.text])
     }
 
     @Test func aRequestThatFailsIsReported() async {

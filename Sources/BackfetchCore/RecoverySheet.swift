@@ -46,6 +46,11 @@ public struct RecoverySheet: Sendable {
             ]
         }
         lines += [
+            "How to restore with Backfetch",
+            "",
+            "Open Backfetch on a new Mac. On the first page of its setup, choose \"Restore from an",
+            "Existing Backup\".",
+            "",
             "How to restore without Backfetch",
             "",
             "Install restic (https://restic.net), open Terminal and enter these commands. restic",

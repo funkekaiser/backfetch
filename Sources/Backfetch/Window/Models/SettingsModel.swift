@@ -38,7 +38,7 @@ final class SettingsModel {
         do {
             try await action()
         } catch {
-            if !Task.isCancelled { problem = words(for: error) }
+            if !Task.isCancelled { problem = mac.words(for: error) }
         }
     }
 
@@ -205,8 +205,9 @@ extension Selection {
 }
 
 extension Mac {
-    /// A path as people know it, with `~` for the home folder.
-    func short(_ path: String) -> String {
-        path == home || path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
-    }
+    /// A path, or a message with paths in it, as people know them.
+    func short(_ text: String) -> String { shown(text, home: home) }
+
+    /// Turns an error into words for the user, with the paths as people know them.
+    func words(for error: any Error) -> String { short(Backfetch.words(for: error)) }
 }

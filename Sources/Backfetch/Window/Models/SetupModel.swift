@@ -53,17 +53,26 @@ final class SetupModel {
     private(set) var groups: [Int] = []
     /// What was typed, by the number of the group.
     var typed: [Int: String] = [:]
+    /// Whether the first step opens backups that exist, to restore from them, instead of beginning new ones.
+    private(set) var opensExisting = false
+    /// The recovery key of those backups.
+    var typedKey = "" { didSet { problem = nil } }
 
     @ObservationIgnored private let backend: any Backend
     @ObservationIgnored private let mac: any Mac
     @ObservationIgnored private let onFinish: (String?) async -> Void
+    @ObservationIgnored private let onOpen: (any StoredBackups) -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    /// - Parameter onFinish: called when setup is finished, with the reason if macOS has not started the first
-    ///   backup.
+    /// - Parameters:
+    ///   - onOpen: called with existing backups that the user has opened.
+    ///   - onFinish: called when setup is finished, with the reason if macOS has not started the first backup.
     init(
-        backend: any Backend, mac: any Mac, onFinish: @escaping (String?) async -> Void = { _ in }
+        backend: any Backend, mac: any Mac,
+        onOpen: @escaping (any StoredBackups) -> Void = { _ in },
+        onFinish: @escaping (String?) async -> Void = { _ in }
     ) {
+        self.onOpen = onOpen
         self.backend = backend
         self.mac = mac
         self.onFinish = onFinish
@@ -76,8 +85,9 @@ final class SetupModel {
         if isBusy { return false }
         switch step {
         case .destination:
+            if opensExisting && trimmed(typedKey).isEmpty { return false }
             switch kind {
-            case .disk: return place != nil && !trimmed(folderName).isEmpty
+            case .disk: return folder != nil
             case .server: return isServerConfirmed && server.isFilled
             case .s3: return s3.isFilled
             }
@@ -90,13 +100,21 @@ final class SetupModel {
     }
 
     var canGoBack: Bool {
-        !isBusy && step != .destination && step != .done
+        !isBusy && (step != .destination || opensExisting) && step != .done
     }
 
     /// Finishes this step and goes to the next one. If something is wrong, it stays and says so.
     func next() async {
         guard canContinue else { return }
         switch step {
+        case .destination where opensExisting:
+            await perform {
+                let backups = try await self.backend.openExisting(
+                    self.destination(), key: RecoveryKey(typed: self.typedKey))
+                try Task.checkCancellation()
+                self.typedKey = ""
+                self.onOpen(backups)
+            }
         case .destination:
             await perform {
                 try await self.backend.prepare(self.destination())
@@ -119,7 +137,7 @@ final class SetupModel {
                     try await self.backend.finishSetup(keyGroups: typed, selection: self.selection)
                 } catch let error as HourlyBackupsOff {
                     // Setup is finished all the same, and cannot be done again.
-                    jobProblem = words(for: error)
+                    jobProblem = self.mac.words(for: error)
                 }
                 self.typed = [:]
                 self.step = .done
@@ -134,9 +152,11 @@ final class SetupModel {
 
     /// Goes to the step before. What was entered stays.
     func back() async {
-        guard canGoBack, let before = Step(rawValue: step.rawValue - 1) else { return }
+        guard canGoBack else { return }
         problem = nil
         sheet = nil
+        if opensExisting { return chooseExisting(false) }
+        guard let before = Step(rawValue: step.rawValue - 1) else { return }
         if before == .sheet { await showSheet() } else { step = before }
     }
 
@@ -158,6 +178,7 @@ final class SetupModel {
         stop()
         sheet = nil
         typed = [:]
+        typedKey = ""
     }
 
     private func perform(_ action: () async throws -> Void) async {
@@ -167,25 +188,39 @@ final class SetupModel {
         do {
             try await action()
         } catch {
-            if !Task.isCancelled { problem = words(for: error) }
+            if !Task.isCancelled { problem = mac.words(for: error) }
         }
     }
 
     // MARK: Destination
 
+    /// Switches between opening backups that exist and beginning new ones.
+    func chooseExisting(_ opensExisting: Bool) {
+        guard !isBusy, step == .destination else { return }
+        self.opensExisting = opensExisting
+        // The one is the backup folder itself, the other the place for a new one.
+        place = nil
+        typedKey = ""
+        problem = nil
+    }
+
     func pickFolder() {
         guard
             let url = mac.pickFolder(
-                message: "Choose your backup disk, or a folder on it.",
+                message: opensExisting
+                    ? "Choose the backup folder on your backup disk. It contains a file named “config”."
+                    : "Choose your backup disk, or a folder on it.",
                 button: "Choose")
         else { return }
         place = url
         problem = nil
     }
 
-    /// The full path of the folder for the backups.
+    /// The full path of the folder for the backups, or nil if something is missing.
     var folder: URL? {
-        place?.appending(path: trimmed(folderName), directoryHint: .isDirectory)
+        if opensExisting { return place }
+        let name = trimmed(folderName)
+        return name.isEmpty ? nil : place?.appending(path: name, directoryHint: .isDirectory)
     }
 
     private struct NotAName: Error, CustomStringConvertible {
@@ -211,7 +246,9 @@ final class SetupModel {
         case .disk:
             guard let folder else { throw CancellationError() }
             let name = trimmed(folderName)
-            guard !name.contains("/"), ![".", ".."].contains(name) else { throw NotAName() }
+            guard opensExisting || !(name.contains("/") || [".", ".."].contains(name)) else {
+                throw NotAName()
+            }
             return .folder(folder)
         case .server:
             guard let sshKeys else { throw CancellationError() }
@@ -245,7 +282,7 @@ final class SetupModel {
             try selection.leaveOut(folder.path, home: mac.home)
             problem = nil
         } catch {
-            problem = words(for: error)
+            problem = mac.words(for: error)
         }
     }
 

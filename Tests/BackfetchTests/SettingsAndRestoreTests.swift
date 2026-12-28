@@ -116,7 +116,7 @@ struct RestoreModelTests {
 
     private func model() async -> RestoreModel {
         let model = RestoreModel(
-            backend: backend, mac: mac, clock: { Date(timeIntervalSince1970: 1_800_000_000) })
+            backups: backend, mac: mac, clock: { Date(timeIntervalSince1970: 1_800_000_000) })
         await model.load()
         return model
     }
@@ -152,11 +152,25 @@ struct RestoreModelTests {
         await backend.set(.failure(.init()))
         await model.restore([mac.home], from: try #require(model.snapshot), into: place)
         #expect(model.work == .failed("It did not work."))
-        // Also if the window was closed meanwhile.
-        model.windowOpened()
-        #expect(model.work == .failed("It did not work."))
         model.closeResult()
         #expect(model.work == .none)
+    }
+
+    @Test func aDamagedBackupDoesNotHideTheOthers() async {
+        await backend.damageABackup()
+        let model = await model()
+        #expect(model.listProblem?.contains("damaged") == true && model.problem == nil)
+        #expect(model.snapshots?.isEmpty == false && model.items?.isEmpty == false)
+    }
+
+    /// Its home folder has another name.
+    @Test func showsThePathsOfAnotherMacInTheSameWay() async {
+        let model = RestoreModel(backups: backend, mac: TestMac(home: "/Users/otto"))
+        await model.load()
+        #expect(model.name(of: model.folder) == "Home folder")
+        #expect(
+            model.short("\(DemoData.home)/Library/Mobile Documents/com~apple~CloudDocs/a")
+                == "iCloud Drive/a")
     }
 
     @Test func aRestoreFromAnIncompleteBackupIsMarked() async throws {

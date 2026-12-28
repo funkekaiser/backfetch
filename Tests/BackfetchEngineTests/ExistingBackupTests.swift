@@ -65,7 +65,7 @@ struct ExistingBackupTests {
         }
     }
 
-    /// Looks around in the newest backup, restores all of it and compares.
+    /// Looks around in the newest backup, searches for the versions of a file, restores all of it and compares.
     private func expectRestore(from backups: any StoredBackups) async throws {
         let newest = try #require(try await backups.snapshots().first)
         #expect(newest.host == "another-mac")
@@ -74,6 +74,10 @@ struct ExistingBackupTests {
         #expect(
             try await backups.files(in: newest.id, folder: folder.path).map(\.path)
                 == ["\(folder.path)/deep"])
+        let found = try await backups.versions(
+            of: "\(folder.path)/deep", in: backups.snapshots()
+        ) { _ in }
+        #expect(found.versions.first?.snapshot == newest && found.unsearched == 0)
         #expect(
             try await backups.restore([source], from: newest.id, into: target) { _ in }
                 == .complete)

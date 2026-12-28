@@ -24,6 +24,15 @@ struct OpenedBackups: StoredBackups {
         try await withRepository { try $0.files(in: snapshotID, folder: folder) }
     }
 
+    func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) async throws -> FileVersions {
+        try await withRepository {
+            try $0.versions(of: path, in: snapshots, onProgress: onProgress)
+        }
+    }
+
     func restore(
         _ paths: [String], from snapshotID: String, into folder: URL,
         onProgress: @escaping @Sendable (RestoreProgress) -> Void

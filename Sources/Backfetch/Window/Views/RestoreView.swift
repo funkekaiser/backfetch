@@ -8,7 +8,12 @@ struct RestoreView: View {
     var body: some View {
         Group {
             switch model.work {
-            case .none: browser
+            case .none:
+                if let versions = model.versions {
+                    VersionsView(model: versions, restore: model)
+                } else {
+                    browser
+                }
             case .running(let progress): running(progress)
             case .done(let result, let folder): done(result, folder)
             case .stopped(let folder): stopped(folder)
@@ -103,6 +108,8 @@ struct RestoreView: View {
                 Text("Files come back into a new folder. Nothing is overwritten.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
+                Button("Show All Versions", action: model.showVersions)
+                    .disabled(!model.canShowVersions)
                 Button(restoreTitle, action: model.pickPlaceAndRestore)
                     .buttonStyle(.borderedProminent).disabled(!model.canRestore)
             }
@@ -235,6 +242,9 @@ struct RestoreView: View {
                         "But this backup is incomplete. If something is missing, look in another one."
                     )
                 }
+                if model.versions?.version?.mayBeUnusable == true {
+                    ProblemText(VersionsView.mayBeUnusable)
+                }
             case .incomplete(let missed, let reason):
                 Text("Some files are missing").font(.heading).accessibilityAddTraits(.isHeader)
                 ProblemText("Not everything could be restored. Try the same with another backup.")
@@ -271,15 +281,20 @@ struct RestoreView: View {
         page {
             Text("The restore did not work").font(.heading).accessibilityAddTraits(.isHeader)
             ProblemText(reason)
-            Button("Back to the Backups", action: model.closeResult).controlSize(.large)
+            Button(backTitle, action: model.closeResult).controlSize(.large)
         }
+    }
+
+    /// Where the result was opened from.
+    private var backTitle: String {
+        model.versions == nil ? "Back to the Backups" : "Back to the Versions"
     }
 
     private func resultButtons(_ folder: URL) -> some View {
         HStack {
             Button("Show in Finder") { model.showInFinder(folder) }
                 .buttonStyle(.borderedProminent)
-            Button("Back to the Backups", action: model.closeResult)
+            Button(backTitle, action: model.closeResult)
         }
         .controlSize(.large)
     }

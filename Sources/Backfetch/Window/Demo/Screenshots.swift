@@ -11,6 +11,7 @@
             try await setup(into: folder)
             try await settings(into: folder)
             try await restore(into: folder)
+            try await versions(into: folder)
             try await save(DogSheet(), "dog", into: folder)
             let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
@@ -242,6 +243,36 @@
                 SettingsView(model: empty, app: app, changePlace: {}), .settings,
                 "settings-problem",
                 into: folder)
+        }
+
+        private static func versions(into folder: URL) async throws {
+            let mac = DemoMac()
+            func save(
+                _ file: String, _ name: String, scene: DemoScene = .complete,
+                delay: Duration = .zero, change: (inout FileVersions) -> Void = { _ in }
+            ) async throws {
+                let backend = DemoBackend(scene: scene, delay: delay)
+                let restore = RestoreModel(backups: backend, mac: mac)
+                await restore.load()
+                let path = "\(mac.home)/\(file)"
+                var found = DemoData.versions(of: path, in: restore.snapshots ?? [])
+                change(&found)
+                let model = VersionsModel(
+                    path: path, backups: backend, snapshots: restore.snapshots ?? [],
+                    words: { mac.words(for: $0) },
+                    search: delay == .zero ? .done(found) : .running(nil))
+                model.selected = found.versions.first?.snapshot.id
+                restore.versions = model
+                try await window(
+                    RestoreView(model: restore), .restore, "versions-\(name)", into: folder)
+            }
+            try await save("Documents/Contract.pdf", "list")
+            try await save("Documents/Contract.pdf", "searching", delay: .milliseconds(400))
+            try await save("Virtual Machines/Linux.img", "may-be-unusable")
+            try await save("Documents/Contract.pdf", "damaged", scene: .damaged) {
+                $0.unsearched = 2
+            }
+            try await save("Documents/Contract.pdf", "none") { $0.versions = [] }
         }
 
         private static func restore(into folder: URL) async throws {

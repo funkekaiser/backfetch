@@ -144,6 +144,13 @@ actor TestBackend: Backend {
     func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
         DemoData.files(in: folder, now: Date())
     }
+    func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) throws -> FileVersions {
+        if isFailing { throw Failure() }
+        return DemoData.versions(of: path, in: snapshots)
+    }
     func restore(
         _ paths: [String], from snapshotID: String, into folder: URL,
         onProgress: @escaping @Sendable (RestoreProgress) -> Void

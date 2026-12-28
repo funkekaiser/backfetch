@@ -159,6 +159,15 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
   to our SSH key, because the backups of this Mac may go to another server.
 - A damaged backup is reported, and the others can still be restored.
 
+## All versions of a file
+
+`VersionsModel` asks `StoredBackups.versions` for them, for the backups of this Mac and of another one alike. That
+runs `restic find` with the full path for 100 backups at a time, without a lock. `FileCopy` in Core decides which
+copies are the same: size, date, ctime and inode are. If only size and date are, the contents are compared
+with `restic cat tree`. A version is shown with its newest complete backup, or with the newest one if none is
+complete. If backups seem damaged, all are searched once more, because a pulled disk or a clean-up looks the same.
+Those that still are get counted and named, and the others are searched without them.
+
 ## Decisions
 
 | Decision | Reason |
@@ -209,6 +218,8 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | Time limits do not count sleep | a check that takes hours would never end in time on a laptop |
 | Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
 | In the list of files to be read in full, a folder stands for its files if all of them are meant | `rewrite` compares every file with every entry, so a long list is slow |
+| Versions with the same size and date are not simply taken for the same | an encrypted container can set its date back after a change, and that version would be hidden |
+| In an incomplete backup, every disk image or similar file is named as possibly unusable | which one was in use is only in the status, not in the backup, and a new Mac does not have it |
 | Files are looked up in a list of the whole snapshot | `restic ls` compares every file with every path, so asking for many is slower than reading the whole list. We read the times only of the files that we look for |
 | restic's output is read with `read` | `FileHandle.read(upToCount:)` waits for 64 KB, so files were evicted seconds too late |
 | `--force` if there is no parent | otherwise restic chooses one itself, maybe one that is not ours |

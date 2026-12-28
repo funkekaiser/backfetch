@@ -91,8 +91,7 @@ public struct Repository: Sendable {
             // Probably one of them is damaged. restic then shows none, or tries for 15 minutes to read
             // it. So they are read one by one. If the destination is gone, this fails as well.
         }
-        let ids = try run(["list", "snapshots", "--no-cache", "--no-lock"], shortCommandLimit)
-            .filter { $0.wholeMatch(of: /[0-9a-f]{64}/) != nil }
+        let ids = try snapshotIDs()
         let found = try ids.flatMap { id in
             do {
                 return try list(["--", id], min(30, shortCommandLimit))
@@ -103,6 +102,12 @@ public struct Repository: Sendable {
             }
         }
         return (found, found.count < ids.count)
+    }
+
+    /// The IDs of all snapshots, also of damaged ones.
+    func snapshotIDs() throws -> [String] {
+        try run(["list", "snapshots", "--no-cache", "--no-lock"], shortCommandLimit)
+            .filter { $0.wholeMatch(of: /[0-9a-f]{64}/) != nil }
     }
 
     /// Looks up files in a snapshot. Those that are not in it, or cannot be looked up, are missing from

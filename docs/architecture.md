@@ -72,7 +72,7 @@ One function in Core, `shown`, turns full paths into "iCloud Drive/â€¦" or "~/â€
 Terminal. It is applied last, to the finished text. Saved paths and those given to restic stay as they are.
 
 In `Window/`, `Models/` decides what is shown and is tested with a made-up `Backend` and a made-up `Mac`, the
-protocol for panels, printing and notifications. `Views/` only draws, with the colours, text styles, controls and
+protocol for panels, printing and notifications. `Views/` only draws, with the colours, text styles, controls, lists and
 window frames of `Look/`, which has each of them once. `make screenshots` draws every
 window with made-up data, light and dark, without opening one.
 

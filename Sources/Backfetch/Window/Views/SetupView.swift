@@ -401,30 +401,23 @@ struct SheetCard: View {
     var sheet: RecoverySheet
 
     var body: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Recovery key").textStyle(.smallTitle)
-                Text(key).font(.title3.monospaced()).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Where the backup is").textStyle(.smallTitle)
-                Text(place).font(.callout.monospaced()).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                // On one line, because a break could be taken for a part of the key.
+                Text(sheet.key.text).kerning(-0.15).textStyle(.code(15, lineHeight: 22))
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Where the backup is").textStyle(.smallTitle)
+                Text(sheet.place.map { "\($0.name): \($0.value)" }.joined(separator: "\n"))
+                    .textStyle(.code(13, lineHeight: 19))
+            }
         }
-    }
-
-    private var place: String {
-        sheet.place.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
-    }
-
-    /// On two lines, broken between the groups.
-    private var key: String {
-        let groups = sheet.key.text.split(separator: "-")
-        let half = groups.count / 2
-        return groups.prefix(half).joined(separator: "-") + "-\n"
-            + groups.dropFirst(half).joined(separator: "-")
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

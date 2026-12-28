@@ -6,6 +6,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct FolderQuestionsTests {
     private let scratch: Scratch
     private var home: String { scratch.path(of: "home") }

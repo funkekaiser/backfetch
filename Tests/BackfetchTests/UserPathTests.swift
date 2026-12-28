@@ -15,12 +15,13 @@ struct UserPathTests {
     private let app: AppModel
     private var home: URL { program.folder.appending(path: "home") }
 
-    init() throws {
+    init() async throws {
         program = try RealProgram(isSetUp: false)
         backend = try program.backend()
         mac = TestMac(home: program.folder.appending(path: "home").path)
         app = AppModel(backend: backend, mac: mac)
-        try program.createDisk()
+        // Takes seconds, and the other tests need this thread too.
+        try await Task.detached { [program] in try program.createDisk() }.value
         for name in ["Documents/a.txt", "Library/Mobile Documents/com~apple~CloudDocs/Film.mov"] {
             try program.write(name, to: "../home/\(name)")
         }
@@ -47,7 +48,7 @@ struct UserPathTests {
     }
 
     private func waitForJob() async throws {
-        try program.waitForJob()
+        try await program.waitForJob()
         await app.refresh()
     }
 
@@ -55,7 +56,7 @@ struct UserPathTests {
         let last = try program.status()?.lastAttempt?.start
         await app.backUpNow()
         #expect(app.problem == nil)
-        try program.wait { try program.status()?.lastAttempt?.start != last }
+        try await program.wait { try program.status()?.lastAttempt?.start != last }
         try await waitForJob()
     }
 
@@ -99,7 +100,7 @@ struct UserPathTests {
         try #require(FileManager.default.createFile(atPath: slow, contents: nil))
         try #require(truncate(slow, 400_000_000_000) == 0)
         await app.backUpNow()
-        try program.wait {
+        try await program.wait {
             try backend.store.read(BackupProgress.self, from: FileName.progress)?.counters != nil
         }
         await app.refresh()
@@ -148,7 +149,7 @@ struct UserPathTests {
         await app.refresh()
         #expect(app.needsAttention && !app.needsSetup && app.canBackUp)
         await app.backUpNow()
-        try program.wait { (try? program.status()?.lastAttempt) != nil }
+        try await program.wait { (try? program.status()?.lastAttempt) != nil }
         try await waitForJob()
         #expect(app.title == "Backed up" && app.problem == nil && !app.needsAttention)
     }

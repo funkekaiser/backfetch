@@ -5,6 +5,7 @@ import Testing
 @testable import BackfetchEngine
 
 /// Keys and host keys, which need no server.
+@Suite(.ownThreads)
 struct SSHSetupTests {
     private let scratch: Scratch
     private let setup: SSHSetup
@@ -70,7 +71,7 @@ struct SSHSetupTests {
     }
 }
 
-@Suite(.enabled(if: Rclone.path != nil, Rclone.missing))
+@Suite(.ownThreads, .enabled(if: Rclone.path != nil, Rclone.missing))
 struct SFTPDestinationTests {
     private let scratch: Scratch
     private let setup: SSHSetup
@@ -193,7 +194,7 @@ struct SFTPDestinationTests {
     }
 }
 
-@Suite(.enabled(if: Rclone.path != nil, Rclone.missing))
+@Suite(.ownThreads, .enabled(if: Rclone.path != nil, Rclone.missing))
 struct S3DestinationTests {
     private let scratch: Scratch
 

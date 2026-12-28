@@ -4,6 +4,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct RecoverySheetCommandsTests {
     private let scratch: Scratch
 

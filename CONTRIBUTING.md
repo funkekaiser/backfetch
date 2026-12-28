@@ -53,6 +53,8 @@ runs with access to all of the user's files, though, so it has to pass this test
 - Tests use temporary folders and need the network only once, to download restic. Core tests start
   no processes; engine tests run the real restic. Test parsers on real, captured output with
   neutral paths, in `Tests/*/Fixtures/`.
+- `make test` puts the temporary folders on a disk in memory, because the tests otherwise mostly wait for the
+  SSD. `scripts/test.sh --filter <name>` does the same for a few tests, and plain `swift test` works too.
 - If you change how backups are labelled or removed, also run `make stress` for a while. It prints the
   seed and the history of what it finds; `make stress FIRST=<seed> SEEDS=1` repeats it.
 - Fix a bug by first writing the test that shows it.

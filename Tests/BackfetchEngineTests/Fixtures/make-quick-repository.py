@@ -2,13 +2,15 @@
 
 restic spends half a second per command on turning the password into a key, on purpose. The tests with
 hundreds of backups cannot wait for that. This takes a new repository with the password "test-password"
-and encrypts its master key once more, with the cheapest settings that restic accepts.
+and encrypts its master key again, with the cheapest settings that restic accepts: once for the same password
+and once for one that looks like a recovery key.
 
     python3 make-quick-repository.py <new repository> <folder to create>
 """
 import base64, hashlib, json, os, pathlib, shutil, subprocess, sys
 
 PASSWORD = b"test-password"
+RECOVERY_KEY = b"-".join([b"test"] * 8)
 
 
 def aes(mode, key, data, iv=None):
@@ -18,10 +20,10 @@ def aes(mode, key, data, iv=None):
     ).stdout
 
 
-def keys(kdf):
+def keys(password, kdf):
     salt = base64.b64decode(kdf["salt"])
     key = hashlib.scrypt(
-        PASSWORD, salt=salt, n=kdf["N"], r=kdf["r"], p=kdf["p"], maxmem=2**30, dklen=64)
+        password, salt=salt, n=kdf["N"], r=kdf["r"], p=kdf["p"], maxmem=2**30, dklen=64)
     return key[:32], key[32:48], key[48:]
 
 
@@ -37,18 +39,19 @@ def mac(k, r, nonce, data):  # Poly1305-AES
 source, target = map(pathlib.Path, sys.argv[1:])
 [file] = (source / "keys").iterdir()
 key = json.loads(file.read_text())
-encryption, k, r = keys(key)
+encryption, k, r = keys(PASSWORD, key)
 sealed = base64.b64decode(key["data"])
 nonce, secret, tag = sealed[:16], sealed[16:-16], sealed[-16:]
 assert mac(k, r, nonce, secret) == tag
 master = aes("ctr", encryption, secret, nonce)
 
-key |= {"username": "test", "hostname": "test", "N": 2, "r": 1, "p": 1}
-encryption, k, r = keys(key)
-nonce = os.urandom(16)
-secret = aes("ctr", encryption, master, nonce)
-key["data"] = base64.b64encode(nonce + secret + mac(k, r, nonce, secret)).decode()
-text = json.dumps(key).encode()
 (target / "keys").mkdir(parents=True)
-(target / "keys" / hashlib.sha256(text).hexdigest()).write_bytes(text)
+for password in [PASSWORD, RECOVERY_KEY]:
+    key |= {"username": "test", "hostname": "test", "N": 2, "r": 1, "p": 1}
+    encryption, k, r = keys(password, key)
+    nonce = os.urandom(16)
+    secret = aes("ctr", encryption, master, nonce)
+    key["data"] = base64.b64encode(nonce + secret + mac(k, r, nonce, secret)).decode()
+    text = json.dumps(key).encode()
+    (target / "keys" / hashlib.sha256(text).hexdigest()).write_bytes(text)
 shutil.copy(source / "config", target / "config")

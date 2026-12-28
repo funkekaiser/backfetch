@@ -96,6 +96,7 @@ final class LockableSecretStore: SecretStore {
     }
 }
 
+@Suite(.ownThreads)
 struct SetupTests {
     private let fixture: SetupFixture
     private var scratch: Scratch { fixture.scratch }
@@ -598,7 +599,7 @@ struct SetupTests {
 }
 
 /// Setup with servers that rclone plays.
-@Suite(.enabled(if: Rclone.path != nil, Rclone.missing))
+@Suite(.ownThreads, .enabled(if: Rclone.path != nil, Rclone.missing))
 struct ServerSetupTests {
     private let fixture: SetupFixture
     private var scratch: Scratch { fixture.scratch }

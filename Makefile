@@ -16,11 +16,11 @@ app:  ## build build/Backfetch.app (SIGN_ID=<name of a certificate>)
 	scripts/build-app.sh
 
 test: restic  ## run all tests (with the real restic, in temporary folders)
-	swift test $(STRICT)
+	scripts/test.sh $(STRICT)
 
 stress: restic  ## run many long random histories (SEEDS=, FIRST=, STEPS=, THREADS=)
 	STRESS_SEEDS=$(or $(SEEDS),40) STRESS_FIRST=$(or $(FIRST),1000) STRESS_STEPS=$(or $(STEPS),150) \
-	  STRESS_THREADS=$(or $(THREADS),20) swift test $(STRICT) --filter RandomHistoryTests
+	  STRESS_THREADS=$(or $(THREADS),20) scripts/test.sh $(STRICT) --filter RandomHistoryTests
 
 fmt:  ## format the Swift code
 	swift format format --in-place --parallel --recursive $(SWIFT_DIRS)

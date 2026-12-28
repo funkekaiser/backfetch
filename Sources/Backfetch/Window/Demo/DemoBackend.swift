@@ -107,6 +107,13 @@
 
         // MARK: Restoring
 
+        func openExisting(
+            _ place: NewDestination, key: RecoveryKey
+        ) async throws -> any StoredBackups {
+            try await Task.sleep(for: delay)
+            return self
+        }
+
         func snapshots() throws -> [Snapshot] {
             if scene == .diskMissing { throw DestinationNotConnected() }
             return DemoData.snapshots(now: clock())

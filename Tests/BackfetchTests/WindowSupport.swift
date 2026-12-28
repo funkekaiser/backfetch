@@ -19,6 +19,7 @@ actor TestBackend: Backend {
         case finishSetup([Int: String], Selection)
         case change(Selection)
         case enterKeysAgain(S3Keys?)
+        case openExisting(NewDestination)
         case restore([String], String, URL)
     }
 
@@ -69,6 +70,10 @@ actor TestBackend: Backend {
     func change(_ selection: Selection) throws {
         try note(.change(selection))
         configuration?.selection = selection
+    }
+    func openExisting(_ place: NewDestination, key: RecoveryKey) throws -> any StoredBackups {
+        try note(.openExisting(place))
+        return self
     }
     func snapshots() -> [Snapshot] { DemoData.snapshots(now: Date()) }
     func files(in snapshotID: String, folder: String) -> [BackedUpItem] {

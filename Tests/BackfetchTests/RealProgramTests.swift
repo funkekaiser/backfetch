@@ -44,6 +44,29 @@ struct RealProgramTests {
         #expect(absent.code != 0 && absent.output.contains("Not in this snapshot"))
     }
 
+    @Test func aRestoreNamesGapsAndDamagedBackups() throws {
+        try program.write("text", to: "readable")
+        try program.write("text", to: "secret")
+        let secret = program.source.appending(path: "secret").path
+        #expect(chmod(secret, 0) == 0)
+        _ = try program.backUp()
+        let incomplete = try #require(try program.repository.snapshots().first)
+        #expect(!incomplete.isComplete)
+        #expect(chmod(secret, 0o600) == 0)
+        _ = try program.backUp()
+        let newest = try #require(
+            try program.repository.snapshots().first { $0.id != incomplete.id })
+        let file = URL(filePath: program.repository.restic.repository.replacing("local:", with: ""))
+            .appending(path: "snapshots/\(newest.id)")
+        try FileManager.default.removeItem(at: file)
+        try Data("damaged".utf8).write(to: file)
+
+        let restore = try program.run("cli", "restore", program.source.path, "--into", "restored")
+        #expect(restore.code == 0)
+        #expect(restore.output.contains("Some backups in this place are damaged"))
+        #expect(restore.output.contains("this backup may have gaps"))
+    }
+
     /// From nothing to restored files, with the settings that setup saves.
     @Test func setUpBackUpAndRestore() async throws {
         let program = try RealProgram(isSetUp: false)

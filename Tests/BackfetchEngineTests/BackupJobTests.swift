@@ -6,6 +6,7 @@ import Testing
 @testable import BackfetchEngine
 
 /// Whole backups with the real restic and a folder as destination.
+@Suite(.ownThreads)
 struct BackupJobTests {
     let scratch: Scratch
     let store: JSONStore

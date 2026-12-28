@@ -5,16 +5,20 @@ import Testing
 @testable import BackfetchEngine
 
 /// Restoring on a new Mac from the backups of another one, which may still be using them.
+@Suite(.ownThreads)
 struct ExistingBackupTests {
     /// Of the new Mac. The other Mac has its repository in the folder "repo".
     private let fixture: SetupFixture
     private var scratch: Scratch { fixture.scratch }
-    private let key = RecoveryKey.random()
+    private let key: RecoveryKey
     private var source: String { scratch.path(of: "source") }
     private var target: URL { scratch.url.appending(path: "restored") }
     private var place: NewDestination { .folder(scratch.url.appending(path: "repo")) }
 
-    init() throws { fixture = try SetupFixture() }
+    init() throws {
+        fixture = try SetupFixture()
+        key = try Scratch.quickRecoveryKey()
+    }
 
     // MARK: - The other Mac
 
@@ -28,7 +32,7 @@ struct ExistingBackupTests {
         restic.cacheDirectory = scratch.url.appending(path: "other-cache")
         let other = Repository(restic: restic)
         if !FileManager.default.fileExists(atPath: restic.repository + "/config") {
-            _ = try other.create()
+            try scratch.createQuickRepository(at: restic.repository)
         }
         try scratch.write("plain", to: "source/plain")
         try scratch.write("deep", to: "source/Fotos [ü]/deep")
@@ -262,14 +266,15 @@ struct ExistingBackupTests {
         try disk.attach(at: mountPoint)
         try FileManager.default.createDirectory(
             atPath: source, withIntermediateDirectories: true)
-        // Each backup adds one data file. restic reads two at a time, and can finish those that are open.
+        // Each backup adds one data file. restic reads two at a time, and can finish those that are open. All of
+        // them take 24 seconds, because on a busy Mac it takes a while until the disk is gone.
         var newest: Snapshot?
-        for number in 1...5 {
-            try scratch.writeRandomFile("source/\(number)", megabytes: 2)
+        for number in 1...12 {
+            try scratch.writeRandomFile("source/\(number)", megabytes: 1)
             newest = try backUpElsewhere(to: mountPoint.path + "/Backup")
         }
         let snapshot = try #require(newest)
-        let slow = try scratch.wrappedRestic(#"set -- --limit-download 1000 "$@""#)
+        let slow = try scratch.wrappedRestic(#"set -- --limit-download 500 "$@""#)
         let backups = try await fixture.setup(restic: slow).openExisting(
             .folder(mountPoint.appending(path: "Backup")), key: key)
         let (progress, report) = AsyncStream<RestoreProgress>.makeStream()

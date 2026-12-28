@@ -18,7 +18,8 @@ public struct LiveBackend: Backend {
     public let home: String
     /// The same one in all copies of this value, because it remembers the destination between two steps.
     private let setup: Setup
-    /// Only one change of the background job at a time, or a repair that has begun could undo ``turnOff()``.
+    /// Only one change of the background job or the settings at a time, or a repair that has begun could undo
+    /// ``turnOff()``.
     private static let changingJob = Mutex(())
 
     /// Creates a value. Nothing is started yet. `confirmOwner` returns if the user may see the recovery key, see
@@ -229,30 +230,44 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/change(_:)``.
     public func change(_ selection: Selection) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        settings.selection = selection
-        // From now on, they follow from the selection.
-        settings.sources = []
-        settings.exclusions = []
-        try store.write(settings, to: FileName.config)
+        try await changeSettings { settings in
+            settings.selection = selection
+            // From now on, they follow from the selection.
+            settings.sources = []
+            settings.exclusions = []
+        }
     }
 
     /// See ``Backend/setSizeLimit(_:)``.
     public func setSizeLimit(_ bytes: Int64) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        // The place can have changed while the window was open.
-        guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
-        settings.sizeLimit = bytes
-        try store.write(settings, to: FileName.config)
+        try await changeSettings { settings in
+            // The place can have changed while the window was open.
+            guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
+            settings.sizeLimit = bytes
+        }
     }
 
     /// See ``Backend/setOpensAtLogin(_:)``.
     public func setOpensAtLogin(_ isOn: Bool) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        // First what can be refused. If the settings are not saved, the next repair puts it back.
-        if settings.isTurnedOff != true { try launchJob.setOpensAtLogin(isOn) }
-        settings.opensAtLogin = isOn
-        try store.write(settings, to: FileName.config)
+        try await changeSettings { settings in
+            // First what can be refused. If the settings are not saved, the next repair puts it back.
+            if settings.isTurnedOff != true { try launchJob.setOpensAtLogin(isOn) }
+            settings.opensAtLogin = isOn
+        }
+    }
+
+    /// Changes only what `change` changes. One after the other, or two changes at once could undo each other, such
+    /// as ``turnOff()``.
+    private func changeSettings(
+        _ change: @escaping @Sendable (inout Configuration) throws -> Void
+    ) async throws {
+        try await onOwnThread { _ in
+            try Self.changingJob.withLock { _ in
+                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+                try change(&settings)
+                try store.write(settings, to: FileName.config)
+            }
+        }
     }
 
     // MARK: - Restoring

@@ -5,6 +5,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct VolumesTests {
     private let scratch: Scratch
 
@@ -119,6 +120,7 @@ struct VolumesTests {
     /// The folders around the home folder are on another volume of the same disk, and the disk image is a file
     /// on it.
     @Test func refusesTheDiskOfTheHomeFolder() throws {
+        let scratch = try Scratch(isOnStartupDisk: true)
         let home = scratch.url.appending(path: "home")
         let image = scratch.url.appending(path: "image")
         let disk = try TestDisk(in: scratch.url, fileSystem: "APFS")

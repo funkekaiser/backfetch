@@ -5,6 +5,7 @@ import Testing
 @testable import BackfetchEngine
 
 /// The rule for what is backed up, with the real restic and a made-up home folder.
+@Suite(.ownThreads)
 struct SelectionBackupTests {
     private let test: BackupJobTests
 

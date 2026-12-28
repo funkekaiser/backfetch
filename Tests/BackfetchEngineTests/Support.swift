@@ -9,8 +9,11 @@ import Testing
 final class Scratch: Sendable {
     let url: URL
 
-    init() throws {
-        url = FileManager.default.temporaryDirectory
+    init(isOnStartupDisk: Bool = false) throws {
+        // scripts/test.sh makes a disk in memory for them.
+        let disk = ProcessInfo.processInfo.environment["TEST_DISK"].map { URL(filePath: $0) }
+        let parent = isOnStartupDisk ? nil : disk
+        url = (parent ?? FileManager.default.temporaryDirectory)
             .appending(path: "backfetch-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
@@ -41,12 +44,13 @@ final class Scratch: Sendable {
     }
 
     /// Puts an empty repository in this folder. restic opens it in milliseconds, instead of spending half a
-    /// second of computing time on the password each time.
-    func createQuickRepository() throws {
+    /// second of computing time on the password each time. The password is "test-password" or
+    /// ``quickRecoveryKey``.
+    func createQuickRepository(at path: String? = nil) throws {
         let fixture = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "Fixtures/quick-repository")
         // A test may have mounted a disk there.
-        let repo = url.appending(path: "repo")
+        let repo = path.map { URL(filePath: $0) } ?? url.appending(path: "repo")
         for folder in ["data", "index", "locks", "snapshots"] {
             try FileManager.default.createDirectory(
                 at: repo.appending(path: folder), withIntermediateDirectories: true)
@@ -55,6 +59,10 @@ final class Scratch: Sendable {
             try FileManager.default.copyItem(
                 at: fixture.appending(path: item), to: repo.appending(path: item))
         }
+    }
+
+    static func quickRecoveryKey() throws -> RecoveryKey {
+        try RecoveryKey(typed: String(repeating: "test", count: 8))
     }
 
     /// A runner for a shell script that stands in for restic.

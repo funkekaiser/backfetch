@@ -5,6 +5,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct LiveBackendTests {
     private let test: BackupJobTests
     private let backend: LiveBackend
@@ -307,6 +308,19 @@ struct LiveBackendTests {
         try FileManager.default.removeItem(atPath: test.scratch.path(of: "refuse-bootout"))
         try await backend.repairBackgroundJob()
         #expect(!FileManager.default.fileExists(atPath: test.scratch.path(of: "loaded")))
+    }
+
+    @Test func changesAtTheSameTimeDoNotUndoEachOther() async throws {
+        try test.setUp()
+        for round in 0..<30 {
+            let isOn = round % 2 == 0
+            let selection = Selection(scope: isOn ? .everything : .myFiles)
+            async let first: Void = backend.change(selection)
+            async let second: Void = backend.setOpensAtLogin(isOn)
+            _ = try await (first, second)
+            let settings = try #require(try await backend.settings())
+            #expect(settings.selection == selection && settings.opensAtLogin == isOn)
+        }
     }
 
     @Test func aNewSelectionKeepsAllOtherSettings() async throws {

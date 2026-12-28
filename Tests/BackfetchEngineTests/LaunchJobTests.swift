@@ -9,7 +9,7 @@ struct LaunchJobTests {
     private let store: JSONStore
     private var job: LaunchJob
 
-    /// Answers with the number in the file `answer-<command>`, or 0. Knows the job after `bootstrap`.
+    /// Answers with the number in the file `answer-<command>`, or 0. Knows a job after `bootstrap`.
     init() throws {
         scratch = try Scratch()
         store = try JSONStore(folder: scratch.url.appending(path: "store"))
@@ -18,10 +18,12 @@ struct LaunchJobTests {
             cd "$(dirname "$0")"
             echo "$*" >>calls
             [ -f "answer-$1" ] && exit "$(cat "answer-$1")"
+            for last; do :; done
+            job=loaded-$(basename "$last" .plist)
             case $1 in
-              print) [ -f loaded ] || exit 113 ;;
-              bootout) [ -f loaded ] || exit 3; rm loaded ;;
-              bootstrap) touch loaded ;;
+              print) [ -f "$job" ] || exit 113 ;;
+              bootout) [ -f "$job" ] || exit 3; rm "$job" ;;
+              bootstrap) touch "$job" ;;
             esac
             exit 0
             """#
@@ -79,7 +81,8 @@ struct LaunchJobTests {
         #expect(try moved.repair(store: store))
         #expect(try !moved.repair(store: store))
         // launchd no longer knows the job.
-        try FileManager.default.removeItem(at: scratch.url.appending(path: "loaded"))
+        try FileManager.default.removeItem(
+            at: scratch.url.appending(path: "loaded-app.backfetch.job"))
         #expect(try moved.repair(store: store))
         try scratch.write("", to: "Library/LaunchAgents/app.backfetch.job.plist")
         #expect(try moved.repair(store: store))
@@ -92,12 +95,84 @@ struct LaunchJobTests {
         try job.install()
         try job.remove()
         #expect(!FileManager.default.fileExists(atPath: file))
-        #expect(!FileManager.default.fileExists(atPath: scratch.url.appending(path: "loaded").path))
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: scratch.url.appending(path: "loaded-app.backfetch.job").path))
         // If launchd refuses, at least the file is gone, so the job is not there after the next login.
         try job.install()
         try answer("bootout", 1)
         #expect(throws: LaunchProblem.notTurnedOff(1)) { try job.remove() }
         #expect(!FileManager.default.fileExists(atPath: file))
+    }
+
+    /// With another content, the job would be installed again on every Mac, and macOS tells the user each time.
+    @Test func theFileForTheFirstPlaceNeverChanges() throws {
+        #expect(
+            try String(decoding: job.jobPlist(), as: UTF8.self) == """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                <plist version="1.0">
+                <dict>
+                \t<key>AssociatedBundleIdentifiers</key>
+                \t<array>
+                \t\t<string>app.backfetch.Backfetch</string>
+                \t</array>
+                \t<key>ExitTimeOut</key>
+                \t<integer>60</integer>
+                \t<key>Label</key>
+                \t<string>app.backfetch.job</string>
+                \t<key>ProgramArguments</key>
+                \t<array>
+                \t\t<string>\(job.program.path)</string>
+                \t\t<string>run</string>
+                \t</array>
+                \t<key>RunAtLoad</key>
+                \t<true/>
+                \t<key>StartCalendarInterval</key>
+                \t<dict>
+                \t\t<key>Minute</key>
+                \t\t<integer>0</integer>
+                \t</dict>
+                \t<key>StartOnMount</key>
+                \t<true/>
+                </dict>
+                </plist>
+
+                """)
+    }
+
+    @Test func theSecondPlaceHasAJobOfItsOwn() throws {
+        let second = job.of(.second)
+        try job.install()
+        let first = try Data(contentsOf: job.folder.appending(path: "app.backfetch.job.plist"))
+        _ = calls()
+        try second.install()
+        #expect(
+            try plist("app.backfetch.job.second") == [
+                "Label": "app.backfetch.job.second",
+                "ProgramArguments": [job.program.path, "run", "second"],
+                "StartCalendarInterval": ["Minute": 30], "RunAtLoad": true, "StartOnMount": true,
+                "ExitTimeOut": 60, "AssociatedBundleIdentifiers": ["app.backfetch.Backfetch"],
+            ])
+        try second.start()
+        try second.stop()
+        // Lost, and repaired.
+        try second.remove()
+        let secondStore = try JSONStore(folder: scratch.url.appending(path: "second"))
+        #expect(try second.repair(store: secondStore))
+        try second.remove()
+        // Any of them on the first one would end its backup.
+        #expect(calls().allSatisfy { $0.contains("app.backfetch.job.second") })
+        #expect(
+            try Data(contentsOf: job.folder.appending(path: "app.backfetch.job.plist")) == first)
+        #expect(try !job.repair(store: store))
+        // And the other way round.
+        try second.install()
+        _ = calls()
+        try job.remove()
+        #expect(try job.repair(store: store))
+        #expect(!calls().contains { $0.contains("second") })
+        #expect(try !second.repair(store: secondStore))
     }
 
     @Test func openingAtLoginCanBeTurnedOnAndOff() throws {

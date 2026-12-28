@@ -1,6 +1,7 @@
+import BackfetchCore
 import Foundation
 
-/// The background job and the app at login, as launchd knows them. The only place that calls `launchctl`.
+/// The background job of one place and the app at login, as launchd knows them. The only place that calls `launchctl`.
 ///
 /// It goes by the exit codes alone, because Apple does not promise that the text stays the same.
 public struct LaunchJob: Sendable {
@@ -10,8 +11,16 @@ public struct LaunchJob: Sendable {
     public var folder: URL
     /// Apple's program.
     public var launchctl: URL
+    /// The place whose backups this job makes. The app at login is the same for both.
+    public var place: Place
 
-    static let jobLabel = "app.backfetch.job"
+    /// The name of the job for launchd. Each place has its own, so that nothing done to one reaches the other.
+    private var jobLabel: String {
+        switch place {
+        case .first: "app.backfetch.job"
+        case .second: "app.backfetch.job.second"
+        }
+    }
     static let loginLabel = "app.backfetch.login"
     private static let bundleID = "app.backfetch.Backfetch"
     /// How long launchd waits after a stop before it kills the job.
@@ -24,20 +33,29 @@ public struct LaunchJob: Sendable {
 
     /// Creates a value. Nothing is changed yet.
     public init(
-        program: URL, folder: URL, launchctl: URL = URL(filePath: "/bin/launchctl")
+        program: URL, folder: URL, launchctl: URL = URL(filePath: "/bin/launchctl"),
+        place: Place = .first
     ) {
         self.program = program
         self.folder = folder
         self.launchctl = launchctl
+        self.place = place
+    }
+
+    /// The same for one of the two places.
+    func of(_ place: Place) -> LaunchJob {
+        var job = self
+        job.place = place
+        return job
     }
 
     /// Turns on the hourly backups. The job starts at once, and backs up if that is due. Would end a backup that
     /// is running, so see ``repair(store:)``.
     public func install() throws {
         try checkProgram()
-        try unload(Self.jobLabel)
-        try save(jobPlist(), Self.jobLabel)
-        let code = try run("bootstrap", domain, file(Self.jobLabel).path)
+        try unload(jobLabel)
+        try save(jobPlist(), jobLabel)
+        let code = try run("bootstrap", domain, file(jobLabel).path)
         guard code == 0 else { throw LaunchProblem.notTurnedOn(code) }
     }
 
@@ -57,8 +75,8 @@ public struct LaunchJob: Sendable {
     /// Turns off the hourly backups. A backup that is running is stopped, and this waits for its end.
     public func remove() throws {
         // First the file, so that the job is gone after the next login at the latest.
-        let file = Result { try removeFile(Self.jobLabel) }
-        try unload(Self.jobLabel)
+        let file = Result { try removeFile(jobLabel) }
+        try unload(jobLabel)
         try file.get()
     }
 
@@ -76,13 +94,13 @@ public struct LaunchJob: Sendable {
 
     /// Starts the job now. If it is running already, nothing happens.
     public func start() throws {
-        let code = try run("kickstart", target(Self.jobLabel))
+        let code = try run("kickstart", target(jobLabel))
         guard code == 0 else { throw LaunchProblem.notStarted(code) }
     }
 
     /// Asks the running job to end. If it is not running, nothing happens.
     public func stop() throws {
-        let code = try run("kill", "SIGTERM", target(Self.jobLabel))
+        let code = try run("kill", "SIGTERM", target(jobLabel))
         guard [0, Self.noSuchProcess, Self.noSuchService].contains(code) else {
             throw LaunchProblem.notStopped(code)
         }
@@ -90,8 +108,8 @@ public struct LaunchJob: Sendable {
 
     private func isIntact() throws -> Bool {
         // A file that cannot be read is not what it should be either.
-        guard try (try? Data(contentsOf: file(Self.jobLabel))) == jobPlist() else { return false }
-        return try isLoaded(Self.jobLabel)
+        guard try (try? Data(contentsOf: file(jobLabel))) == jobPlist() else { return false }
+        return try isLoaded(jobLabel)
     }
 
     /// Without this, launchd would keep a path that is soon gone, and there would be no more backups.
@@ -124,10 +142,11 @@ public struct LaunchJob: Sendable {
 
     func jobPlist() throws -> Data {
         try Self.plist(
-            Self.jobLabel, [program.path, "run"],
+            jobLabel, [program.path, "run"] + (place == .first ? [] : ["second"]),
             [
-                // By the calendar, because launchd catches up on a time that the Mac has slept through.
-                "StartCalendarInterval": ["Minute": 0],
+                // By the calendar, because launchd catches up on a time that the Mac has slept through. The two
+                // places half an hour apart, so that they seldom work at the same time.
+                "StartCalendarInterval": ["Minute": place == .first ? 0 : 30],
                 "StartOnMount": true,
                 "ExitTimeOut": Self.exitTimeOut,
             ])

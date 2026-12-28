@@ -17,5 +17,9 @@ enum TerminalStart {
 struct BackfetchCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "backfetch",
-        abstract: "Complete backups of this Mac, including files that are only in iCloud.")
+        abstract: "Complete backups of this Mac, including files that are only in iCloud.",
+        subcommands: [
+            BackupCommand.self, StopCommand.self, StatusCommand.self, SnapshotsCommand.self,
+            RestoreCommand.self,
+        ])
 }

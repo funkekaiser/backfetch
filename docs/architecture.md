@@ -6,8 +6,8 @@ How the code is organised and why. What to build, in which order, and the rules 
 ## Modules
 
 ```
-                  Backfetch.app                         thin, mostly planned: windows, text,
-                         │                              arguments, launchd
+                  Backfetch.app                         thin: windows (planned), text,
+                         │                              arguments, start of the job
                   BackfetchEngine                       touches the Mac: processes, files,
                          │                              Keychain, volumes, iCloud
                   BackfetchCore                         pure: types, parsing, decisions
@@ -18,8 +18,8 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 | Target | Contains | Must not |
 |---|---|---|
 | `BackfetchCore` | config and status types, the `Backend` protocol, the `Situation` and its words, what is backed up, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
-| `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, one backup from start to end | print, or know about a user interface |
-| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. So far only the frame, in which each part says that it is not built | contain backup logic |
+| `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
+| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. `Window/` is not built yet and says so | contain backup logic |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -27,14 +27,19 @@ To evict a file means to remove its local copy. The file itself stays in iCloud.
 milliseconds without a disk, network or iCloud. Anything Core needs from outside (time, free
 space, restic's output) is passed in as a value.
 
-## One program (planned)
+## One program
 
 `Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` as the
 background job, and with `cli` from Terminal, through a small script named `backfetch`. Only `Program.swift` tells
 them apart.
 
 **Only the job makes backups, and only launchd starts it,** also for "Back up now". "Stop" is a signal that
-launchd passes on.
+launchd passes on. A test fails if a second place starts a backup.
+
+The job starts every hour, at login and when a disk is connected. It backs up if there is a request or if
+`Schedule` says that it is time, and otherwise ends at once. On mains power it keeps the Mac awake
+meanwhile. After a stop it ends within 60 seconds, whatever hangs. The next run then notes that this one was cut
+short.
 
 **The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the
 app and Terminal read them: the lasting status, the start of the current run, and the progress about once a
@@ -43,12 +48,17 @@ backup is running is decided by the lock alone, which readers ask about but neve
 
 | Part | Task |
 |---|---|
-| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. Planned: `Live` does it, `Demo` has made-up data and exists only in development builds |
+| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it, so far without setup. Planned: `Demo` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
-| `LaunchJob` (planned) | the only place that calls `launchctl` |
+| `LaunchJob` | installs, starts, stops, repairs and removes the job, and lets the app open at login. The only place that calls `launchctl`. While a backup runs, it repairs nothing |
 
-In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
+Planned: in the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
 seconds while a backup runs or the menu is open, otherwise every 10.
+
+**The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
+in `Contents/Resources`, signed with the hardened runtime. Tests run the real program in a temporary folder,
+with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
+for that, and `make app` fails if it finds it.
 
 ## One backup
 
@@ -97,12 +107,18 @@ A stop works during every step. The scan and restic end at once. The short steps
 | The label contains a hash of what was missed | with one label for all incomplete backups, evening backups without a disk would replace the morning ones that have it |
 | A file with a doubtful copy in the snapshot counts as another gap than a missing one | a copy that may be unusable is better than none |
 | The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
-| One program for app, job and Terminal (planned) | macOS ties Keychain items and folder permissions to a program |
+| One program for app, job and Terminal | macOS ties Keychain items and folder permissions to a program |
 | `main` is not `async` | the window app would run inside a task of the main actor and hold up everything else there |
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
 | "My files" excludes the other folders in `~/Library` one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
 | The home folder is the source, not each folder in it | restic reports a source that disappears as missing, and files directly in the home folder come and go |
-| State in files instead of messages between programs (planned) | a backup must not depend on the app, and a file can still be read after a crash |
+| State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
+| Readers ask for the lock with `F_GETLK` | trying to take it, even for a moment, could make a backup that starts just then give up |
+| The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |
+| At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
+| The job waits for SIGTERM on a thread of its own | a dispatch queue starts nothing while its shared threads are all blocked |
+| Only exit codes of `launchctl` count | Apple does not promise that its text stays the same |
+| The job is not installed while macOS runs the app from a temporary place | launchd would keep a path that is soon gone, and backups would end without a word |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
 | An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |

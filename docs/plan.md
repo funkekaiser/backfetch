@@ -10,8 +10,8 @@ background cannot read those by default and leave them out: about 16,000 files (
 | Phase | State |
 |---|---|
 | 1. Prove that restic can back up iCloud-only files | done, results in [icloud-findings.md](icloud-findings.md); a failing download is untested |
-| 2. The layer around restic | the libraries exist; no program uses them yet |
-| 3. Menu bar app, also usable from Terminal | designed, not started |
+| 2. The layer around restic | the libraries exist |
+| 3. Menu bar app, also usable from Terminal | the background job and the first Terminal commands exist; setup and windows do not |
 
 ## Phase 2: the layer around restic
 
@@ -19,8 +19,8 @@ background cannot read those by default and leave them out: about 16,000 files (
 reimplements none of that. This phase builds the rest, as a Swift package for macOS 15 and later
 ([architecture.md](architecture.md)).
 
-Sections and points marked *planned* are not built, and neither is anything in phase 3 or after it. The
-others are in the libraries, except for what setup or the app shows, offers or recommends.
+Sections and points marked *planned* are not built, and neither is anything in phase 3 or after it, unless it
+says so there. The others are in the libraries, except for what setup or the app shows, offers or recommends.
 
 **restic:** version 0.20.0. `scripts/fetch-restic.sh` makes one universal binary from the official ones and
 checks their SHA-256 values. A build with it must include restic's BSD licence notice.
@@ -220,18 +220,17 @@ The rule is built (`Selection`), but the background job does not apply it yet. T
 - macOS can refuse a folder deep inside an allowed one. So the scan before each backup, which visits every
   folder anyway, names each one that it cannot read.
 
-**Open:** which of these folders can be read without Full Disk Access, above all `~/Music/Music`, the photo
-library and the iCloud folders of other apps? If some cannot, either setup asks for Full Disk Access, or it
-says that they are not included. A default that is incomplete every time is ruled out.
+"My files" can be read without Full Disk Access, also Music, the photo library and the iCloud folders of other
+apps ([tested](restic-findings.md#macos-permissions-and-keychain)).
 
-### Terminal commands and help (planned)
+### Terminal commands and help
 
-- **Commands:** `backup`, `stop` and `status` first, then `snapshots`, `history`, `restore`, `check` and
-  `report`. Built with Apple's Swift Argument Parser. Setup exists only in the app, where macOS asks for
+- **Commands:** `backup`, `stop`, `status`, `snapshots` and `restore` are built. Planned: `history`, `check` and
+  `report`. They use Apple's Swift Argument Parser. Setup exists only in the app, where macOS asks for
   the folders and the key is confirmed.
-- **`history <file>`** lists the versions of one file with date and size, from `restic find`. Equal versions
+- **`history <file>`** (planned) lists the versions of one file with date and size, from `restic find`. Equal versions
   count once. It says if one comes from an incomplete backup. `restore` brings one back into a new folder.
-- **Help on the website:** guides, and a command reference that `make gate` checks against the program.
+- **Help on the website (planned):** guides, and a command reference that `make gate` checks against the program.
 
 ### Report for support (planned)
 
@@ -249,6 +248,8 @@ says that they are not included. A default that is incomplete every time is rule
 one needs the key and the folder permissions ([architecture.md](architecture.md#one-program-planned)).
 
 ### When a backup runs
+
+Built, except that the app installs the job.
 
 - **macOS (launchd) starts every backup:** hourly, at login, when a disk is connected, and for "Back up
   now". None depends on the app being open. The app itself opens at login.
@@ -334,10 +335,7 @@ Conclusions from [the tests](restic-findings.md#macos-permissions-and-keychain):
 - The released app needs a paid developer account, or every update would lock it out of the Keychain. Without
   one, the key has to be typed in again after each build.
 - During development, a plist in `~/Library/LaunchAgents` starts the job, not `SMAppService`.
-
-**Open:** when launchd starts the program, can it read its Keychain item, does a stop or kill end restic too,
-and is there no Dock icon? If it cannot read the key, the job becomes a program of its own in the app, the
-only one that opens the Keychain. The rest of the design stays.
+- One program is enough: the job can read the Keychain item that the app has saved.
 
 ### Order of work
 

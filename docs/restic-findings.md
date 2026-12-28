@@ -123,6 +123,9 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - Files for `--exclude-file` and `--include-file` expand `$` and trim spaces. We pass short lists of
   patterns as arguments, with `\` before each of `\ * ? [`, and before a leading `!`.
 - An `--include` that matches nothing exits with 0.
+- `ls` with a folder lists the folder itself and what is directly in it. If it is not there, `ls` lists nothing and
+  exits with 0. `find` takes patterns, so a path has to be escaped.
+- Without a terminal, `restore --json` reports progress several times a second unless `RESTIC_PROGRESS_FPS` is set.
 
 ## Destinations
 
@@ -138,8 +141,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 
 ## macOS permissions and Keychain
 
-Tested on macOS 27.3.1 with small apps signed with a self-signed certificate. The background job was a
-separate program in the app, here called helper. Untested: the same with one single program.
+Tested on macOS 27.3.1 with small apps signed with a self-signed certificate. In the first test, the background
+job was a separate program in the app, here called helper.
 
 - **Full Disk Access** for the app also covers the helper and restic. All three keep it after an update.
 - **The normal folder permissions** cover both too, for Desktop, Documents, Downloads and iCloud Drive: one
@@ -147,6 +150,13 @@ separate program in the app, here called helper. Untested: the same with one sin
   ("Operation not permitted", for restic exit code 3) and never looks empty.
 - **An unanswered question** holds the helper until somebody answers. It can also come later, after a
   folder was switched off in System Settings.
+- **One single program** for app and job works too. The job reads the Keychain item that the app has saved,
+  without a question, but not after an update (error -25293). Then removing the item and adding it again helps.
+  The job shows no Dock icon, and does not keep the app from opening.
+- **"My files" needs no Full Disk Access:** app and job could open all folders, also iCloud Drive, the iCloud folders
+  of other apps, Music and the photo library. Only `~/.Trash` was refused. The photo library needs the
+  entitlement for Photos and a text for the question.
+- **After a stop or kill** by launchd, a child process of the job ended too, and the lock was free at once.
 - **`SMAppService`,** which registers the helper, accepts only the first build of a self-signed app. After an
   update, macOS refused to start the helper (`OS_REASON_CODESIGNING`). A plist in `~/Library/LaunchAgents`
   works, also after an update.

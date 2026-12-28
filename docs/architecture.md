@@ -60,6 +60,17 @@ awake: if this Mac has no free space, the job cannot even save that it has faile
 **Turned off,** `isTurnedOff` in the settings comes first and the job is removed after it. So whatever fails in between,
 no new backup starts, and the same hourly repair removes what is left.
 
+**With a second place,** there is a second job, `app.backfetch.job.second`, which starts the program with `run second` at
+half past each hour. A `LiveBackend` is for one `Place`, so the second place is one more of them, with files of its own in
+the folder `second` inside ours and names of its own in the Keychain. The first place keeps its folder, names and job as
+if there were no second. `SavedSettings` is the only code that knows both: the file of the second place lacks what both
+share, and it is filled in from the first each time. If somebody forgot that, there would be nothing to back up, and the
+backup would be refused. In Terminal, `backup`, `stop` and `status` are about both places, and `snapshots` and `restore`
+about the second one only with `--second`.
+
+To remove the second place, its job goes first and its settings after it. If it is cut short in between, the place is still
+set up, and the hourly repair turns its job on again.
+
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
 contains the texts for the questions of macOS, the entitlement for the photo library and the licences of all libraries
@@ -140,6 +151,11 @@ closed. The key stays in memory, nothing is written to the backup, and setup can
 setup without the steps about files and folders. Until its last step, backups go to the old place. After it, only the
 place and its size limit have changed, and the old backups stay as they are.
 
+**The second place** goes through the same steps, without those about files and folders, and only once the first is set up
+and not turned off. It gets the recovery key of the first as an entry of its own, and its sheet needs Touch ID, because that
+key is in use already. The IDs of the repositories are compared once more in the last step, under a lock, because two setups
+could have prepared the same empty one.
+
 **Setup can also be done again** in two other cases. Settings from another Mac or account count as none. Damaged settings are
 shown as a problem until the new setup is finished, and are then kept under another name. In both cases the
 existing backup stays as it is, and the new one needs a folder of its own.
@@ -186,6 +202,9 @@ Those that still are get counted and named, and the others are searched without 
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
 | "My files" excludes the other folders in `~/Library` one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
 | The home folder is the source, not each folder in it | restic reports a source that disappears as missing, and files directly in the home folder come and go |
+| Each place has its own job, instead of one that goes to both | a first upload can take days, and the other place would get no backups meanwhile |
+| Two files with settings, instead of a list of places in one | nothing had to change for one place, and a damaged file of the second place does not stop the first |
+| `restore` never looks in the other place by itself | the user would not know from which backup the files are |
 | State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
 | Readers ask for the lock with `F_GETLK` | trying to take it, even for a moment, could make a backup that starts just then give up |
 | The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |

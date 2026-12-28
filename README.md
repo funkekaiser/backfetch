@@ -27,6 +27,17 @@ The app offers two choices:
 
 You can leave out files and folders. Other disks and folders outside your home folder are not included.
 
+## A second backup place
+
+A disk next to the Mac can be stolen or burn together with it. So you can have your backups in two places, for example
+on a disk and on a server. Each gets backups of its own, straight from the Mac, so damage in one cannot reach the other.
+Two is the most.
+
+**Connect a disk at least every three days,** also the one for the second place. If a place has had no complete backup
+for longer than that, Backfetch warns you every day.
+
+So far this works in the background and in Terminal. The windows for it are not built yet.
+
 ## What it does not cover
 
 - **It is a backup, not an archive.** Files that you delete on the Mac stay in the backups that are kept,

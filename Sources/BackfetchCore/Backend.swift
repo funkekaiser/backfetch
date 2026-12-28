@@ -27,7 +27,7 @@ public protocol Backend: StoredBackups {
     func repairBackgroundJob() async throws
 
     /// Stops a running backup, waits for its end, and turns off the hourly backups and opening at login, until
-    /// ``turnOn()``. Backups, settings and keys stay. Can take a minute.
+    /// ``turnOn()``. For both places. Backups, settings and keys stay. Can take a minute for each.
     ///
     /// If this throws, ``Configuration/isTurnedOff`` says whether it counts. If so, no new backup starts, and
     /// ``repairBackgroundJob()`` does the rest.

@@ -19,10 +19,12 @@ together, tested with stand-ins for launchd and the Keychain. This document desc
 be built, in this order:
 
 1. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
-2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+2. **The windows for a second backup place:** menu, notifications, settings and setup. The job, the setup steps
+   behind the windows and the Terminal commands for it are built.
+3. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
 
-**Later:** a second backup location, and versions of a file in Finder.
+**Later:** versions of a file in Finder.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.
@@ -150,9 +152,21 @@ settings controls.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
   backups to the old repository and never removes locks of another Mac.
 
-**A second backup location (later)** protects against losing the Mac and the disk next to it together. Each
-is a repository of its own, backed up from the Mac and not copied, so that damage in one cannot reach the
+**A second backup place** protects against losing the Mac and the disk next to it together. There are at most two.
+Each is a repository of its own, backed up from the Mac and not copied, so that damage in one cannot reach the
 other. The app never hides an outdated one behind a complete one.
+
+- **Each has its own** hourly job, status, clean-up, size limit and recovery sheet. So a first upload of several days,
+  a server that hangs or a full disk in one place never costs the other a backup.
+- **Both share** what is backed up, turning off, and the recovery key. If the settings of the first place cannot be
+  read, neither gets backups, and the app says so.
+- Setup refuses the repository of the other place and any folder on its disk. The same server or provider is allowed,
+  because nobody can tell what is behind it.
+- Files that are only in iCloud are downloaded once for each place. While there are two, each backup uses at most half
+  of the space for downloads.
+- It can be removed again. Its backups and its key stay.
+- The limit of three days without a complete backup is the same for both, so a disk kept elsewhere has to come home
+  that often.
 
 ## Known gaps
 
@@ -178,8 +192,11 @@ Besides those in the README:
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
 - If somebody quits the app and turns off opening at login, backups go on, but nobody is told about
   problems.
+- Two backups at the same time can get in each other's way with files that are only in iCloud: one can remove the
+  local copy that the other is about to read. It is then downloaded again, or the file is named as missed and the next
+  backup tries it again.
 
-**Not tested yet:** a download that fails or hangs, reading the files of "My files" without Full Disk Access
+**Not tested yet:** two backups at the same time with real iCloud files, and their memory on a Mac with 8 GB, a download that fails or hangs, reading the files of "My files" without Full Disk Access
 (opening the folders works), a power cut, real SFTP servers and S3 providers, and how long the estimate, the
 check and `prune` take with a large backup.
 

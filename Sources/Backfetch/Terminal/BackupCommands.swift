@@ -46,5 +46,6 @@ struct StatusCommand: AsyncParsableCommand {
         let situation = try await Live.backend().situation()
         print(situation.title(now: .now))
         print(shown(situation.details(now: .now), home: Live.home))
+        if situation.isDamaged { print("How to repair damaged backups: \(Status.repairGuide)") }
     }
 }

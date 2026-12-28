@@ -20,8 +20,7 @@ be built, in this order:
 
 1. **The size limit for servers in setup and in the settings.** The clean-up already follows one.
 2. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
-3. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
-4. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
+3. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
    and a short checklist to go through by hand before each release.
 
 **Later:** a second backup location, all versions of a file (perhaps in Finder), and a yearly reminder to
@@ -117,13 +116,14 @@ both cases the app says so every day until a check is clean.
 
 **Repairing:** `restic repair` keeps the labels, also of a backup in which it has emptied a file, and that
 one could then replace an intact one. So the labels go first, and nothing from before the repair is ever
-removed. With Backfetch turned off:
+removed. Between repairing the index and the snapshots comes one more backup, because restic then stores again what
+is still on the Mac. [repairing.md](repairing.md) is the guide for users. The app links to it, and a test runs its
+commands.
 
-```sh
-restic tag --tag backfetch --remove complete,incomplete
-restic repair index
-restic repair snapshots --forget
-```
+**Turning off:** the settings can turn Backfetch off, and on again with one click. That stops a running backup and
+removes the hourly job and the opening at login. Backups, settings and keys stay. It is by choice, so it is no alarm,
+but the menu and the dog show it. The choice is in the settings, so no repair or restart undoes it. A new place for
+the backups does.
 
 ## The app
 

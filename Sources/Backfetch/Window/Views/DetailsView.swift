@@ -11,6 +11,10 @@ struct DetailsView: View {
             Text(model.isDamaged ? "Your backups are damaged" : "What the last backup missed")
                 .font(.heading).accessibilityAddTraits(.isHeader)
             content
+            if model.isDamaged, let guide = URL(string: Status.repairGuide) {
+                Link("How to repair damaged backups…", destination: guide)
+                    .foregroundStyle(Palette.plumText)
+            }
             if let problem = settings.problem { ProblemText(problem) }
         }
         .padding(20)

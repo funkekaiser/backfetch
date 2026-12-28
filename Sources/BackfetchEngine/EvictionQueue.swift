@@ -20,9 +20,15 @@ final class EvictionQueue: Sendable {
     /// Set when macOS no longer answers. The backup goes on without evicting.
     private let isStuck = Mutex(false)
     private let patience: TimeInterval
+    private let shouldStop: @Sendable () -> String?
 
-    init(scan: ICloudScan, eviction: Eviction, patience: TimeInterval = 60) {
+    /// - Parameter shouldStop: asked about once a second while waiting. With a reason, waiting ends.
+    init(
+        scan: ICloudScan, eviction: Eviction, patience: TimeInterval = 60,
+        shouldStop: @escaping @Sendable () -> String? = { nil }
+    ) {
         self.patience = patience
+        self.shouldStop = shouldStop
         files = Dictionary(scan.files.map { ($0.path, $0) }) { first, _ in first }
         self.eviction = eviction
     }
@@ -30,7 +36,7 @@ final class EvictionQueue: Sendable {
     /// Takes a file that restic has finished. Waits while too many others are being evicted.
     func add(_ path: String) {
         guard let file = files[path], !isStuck.withLock({ $0 }) else { return }
-        guard slots.wait(timeout: .now() + patience) == .success else {
+        guard wait({ slots.wait(timeout: $0) }) else {
             isStuck.withLock { $0 = true }
             return
         }
@@ -44,5 +50,16 @@ final class EvictionQueue: Sendable {
     }
 
     /// Waits until everything is done, unless macOS no longer answers.
-    func finish() { _ = group.wait(timeout: .now() + patience) }
+    func finish() { _ = wait { group.wait(timeout: $0) } }
+
+    /// Returns whether it was worth waiting.
+    private func wait(_ attempt: (DispatchTime) -> DispatchTimeoutResult) -> Bool {
+        let start = SuspendingClock.now
+        while attempt(.now() + min(1, patience)) == .timedOut {
+            if shouldStop() != nil || start.duration(to: .now) >= .seconds(patience) {
+                return false
+            }
+        }
+        return true
+    }
 }

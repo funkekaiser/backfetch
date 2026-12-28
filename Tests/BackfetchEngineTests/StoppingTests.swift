@@ -1,0 +1,214 @@
+import BackfetchCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import BackfetchEngine
+
+/// A folder that never answers, like one about which macOS asks the user.
+private final class SilentFolder: Sendable {
+    private let end = DispatchSemaphore(value: 0)
+    let system: FileSystem
+
+    init(_ silent: String...) {
+        var system = FileSystem.standIn
+        system.openFolder = { [end] path in
+            if silent.contains(String(cString: path)) {
+                end.wait()
+                end.signal()
+            }
+            return FileSystem.real.openFolder(path)
+        }
+        self.system = system
+    }
+
+    /// Lets the threads go that it has held up.
+    func answer() { end.signal() }
+}
+
+/// Nothing may hold up a backup for ever, and a stop has to work at any time: macOS kills the job after a
+/// minute, and then nobody would know what came of the backup.
+extension BackupJobTests {
+    private func seconds(_ body: () throws -> Void) rethrows -> TimeInterval {
+        let start = Date.now
+        try body()
+        return Date.now.timeIntervalSince(start)
+    }
+
+    // MARK: - Folders that do not answer
+
+    /// All of them are named, so that all questions can be answered at once.
+    @Test func sourcesThatDoNotAnswerMakeTheBackupFail() throws {
+        let repository = try setUp()
+        var changed = try configuration()
+        for name in ["silent 1", "silent 2"] {
+            try scratch.write("text", to: name + "/file.txt")
+            changed.sources.append(scratch.path(of: name))
+        }
+        try save(changed)
+        let silent = Array(changed.sources.dropFirst())
+        let folder = SilentFolder(silent[0], silent[1])
+        defer { folder.answer() }
+        var job = job
+        job.iCloud = folder.system
+        job.folderLimit = 1
+        #expect(
+            try job.run().lastAttempt?.outcome
+                == .failed(reason: UnansweredFolders(paths: silent).description))
+        #expect(try repository.snapshots().isEmpty)
+    }
+
+    /// The question can also be about a folder deep inside an allowed one.
+    @Test func aFolderInsideThatDoesNotAnswerMakesTheBackupFail() throws {
+        let repository = try setUp()
+        try scratch.write("text", to: "source/a/silent/file.txt")
+        let path = scratch.path(of: "source/a/silent")
+        let folder = SilentFolder(path)
+        defer { folder.answer() }
+        var job = job
+        job.iCloud = folder.system
+        job.folderLimit = 1
+        #expect(
+            try job.run().lastAttempt?.outcome
+                == .failed(reason: UnansweredFolders(paths: [path]).description))
+        #expect(try repository.snapshots().isEmpty)
+    }
+
+    /// With the usual limit of a minute.
+    @Test(arguments: ["source", "source/a/silent"])
+    func aStopDoesNotWaitForAFolder(path: String) throws {
+        try setUp()
+        try scratch.write("text", to: "source/a/silent/file.txt")
+        let folder = SilentFolder(scratch.path(of: path))
+        defer { folder.answer() }
+        var job = job
+        job.iCloud = folder.system
+        let store = store
+        let duration = try seconds {
+            let status = try job.run(shouldStop: {
+                // Not before it looks at the folders.
+                let progress = try? store.read(BackupProgress.self, from: FileName.progress)
+                return progress == nil ? nil : "You stopped it."
+            })
+            #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+        }
+        #expect(duration < 30)
+    }
+
+    /// A large folder may take longer than the limit, as long as something moves.
+    @Test func aSlowFolderIsNotASilentOne() throws {
+        for number in 0..<6 { try scratch.write("text", to: "slow/\(number)") }
+        try scratch.createICloudOnlyFile("slow/cloud")
+        var system = FileSystem.standIn
+        system.nextEntry = {
+            usleep(300_000)
+            errno = 0
+            return FileSystem.real.nextEntry($0)
+        }
+        let scan = try ICloudScan(
+            sources: [scratch.path(of: "slow")], exclusions: [], system: system, limit: 1)
+        #expect(scan.files.count == 1 && scan.unreadable.isEmpty)
+    }
+
+    /// Otherwise it would go on for a long time next to the following backup.
+    @Test func aStoppedScanEnds() throws {
+        for number in 0..<100 { try scratch.write("text", to: "many/\(number)") }
+        let entries = Mutex(0)
+        var system = FileSystem.standIn
+        system.nextEntry = {
+            entries.withLock { $0 += 1 }
+            usleep(100_000)
+            return FileSystem.real.nextEntry($0)
+        }
+        #expect(throws: RepositoryError.restic(.stopped, reason: "stop")) {
+            try ICloudScan(
+                sources: [scratch.path(of: "many")], exclusions: [], system: system,
+                shouldStop: { "stop" })
+        }
+        usleep(300_000)
+        let count = entries.withLock { $0 }
+        usleep(500_000)
+        #expect(entries.withLock { $0 } == count && count < 100)
+    }
+
+    // MARK: - Commands that do not answer
+
+    /// The commands of a backup, in this order. Each hangs in turn, like one whose server is gone.
+    @Test(
+        arguments: [
+            ("cat", 1), ("unlock", 1), ("snapshots", 1), ("rewrite", 1), ("snapshots", 2),
+            ("backup", 1), ("ls", 1), ("forget", 1), ("snapshots", 3), ("tag", 1), ("snapshots", 4),
+        ])
+    func aStopEndsEveryCommand(command: String, call: Int) throws {
+        try setUp()
+        _ = try job.run()
+        // For `rewrite` and `forget`, and for `ls`.
+        #expect(chmod(scratch.path(of: "source/one.txt"), 0o600) == 0)
+        try scratch.writeRandomFile("source/disk.img", megabytes: 11)
+
+        let marker = scratch.path(of: "waiting")
+        var job = job
+        job.stopGrace = 1
+        job.restic = try scratch.wrappedRestic(
+            """
+            if [ $command = \(command) ] \\
+              && [ $(grep -cx \(command) '\(scratch.path(of: "calls"))') = \(call) ]; then
+              trap 'exit 130' INT
+              touch '\(marker)'
+              while :; do sleep 0.1; done
+            fi
+            """)
+        var outcome: Status.Outcome?
+        let duration = try seconds {
+            outcome = try job.run(shouldStop: {
+                FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+            }).lastAttempt?.outcome
+        }
+        #expect(FileManager.default.fileExists(atPath: marker))
+        #expect(duration < 40)
+        // Before the snapshot is confirmed, nobody knows whether it can be used. The label is not needed.
+        let isConfirmed = command == "tag" || (command, call) == ("snapshots", 4)
+        #expect(
+            outcome == (isConfirmed ? .complete(vanished: []) : .failed(reason: "You stopped it.")))
+    }
+
+    /// The last short steps get the time that they usually need.
+    @Test func aStopRightAfterResticHasFinishedDoesNotMakeAGoodBackupFail() throws {
+        let repository = try setUp()
+        let marker = scratch.path(of: "finished")
+        var job = job
+        job.restic = try scratch.wrappedRestic(
+            """
+            if [ $command = snapshots ] && grep -qx backup '\(scratch.path(of: "calls"))'; then
+              touch '\(marker)'
+              sleep 2
+            fi
+            """)
+        let status = try job.run(shouldStop: {
+            FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+        })
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(status.isTidyUpDue(now: .now) && status.cleanChecks == 0)
+        #expect(try repository.snapshots().map(\.isComplete) == [true])
+    }
+
+    @Test func aStopDoesNotWaitForEvictions() throws {
+        let paths = (0..<20).map { "file \($0)" }
+        for path in paths { try scratch.createICloudOnlyFile(path) }
+        var eviction = Eviction()
+        eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
+        let end = DispatchSemaphore(value: 0)
+        eviction.evict = { _ in
+            end.wait()
+            end.signal()
+        }
+        let queue = EvictionQueue(
+            scan: try scratch.scan(), eviction: eviction, shouldStop: { "stop" })
+        let duration = seconds {
+            for path in paths { queue.add(scratch.path(of: path)) }
+            queue.finish()
+        }
+        #expect(duration < 10)
+        end.signal()
+    }
+}

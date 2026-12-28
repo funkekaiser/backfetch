@@ -30,10 +30,13 @@ space, restic's output) is passed in as a value.
 ## One backup
 
 1. Take the lock, so that the helper and the command line never run at the same time. Refuse settings
-   from another Mac or account.
+   from another Mac or account. A status that cannot be read is renamed and kept, and the backup goes on
+   with an empty one. Settings that cannot be read are an error.
 2. Find the destination and open the repository. A disconnected disk ends here as "waiting".
-   Remove stale locks and choose the newest readable snapshot as the parent.
-3. Scan the sources for iCloud-only files, and for local files that may have changed without restic
+   Open each source on a thread of its own. If one does not answer within 60 seconds, for example because
+   macOS is asking the user about it, the backup has failed and names it. A refusal is an answer: the backup
+   goes on, is incomplete and names the folder. Remove stale locks and choose the newest readable snapshot as the parent.
+3. Scan the sources, with the same limit for every folder inside them, for iCloud-only files, and for local files that may have changed without restic
    noticing it. If there are any of the latter, make a copy of the parent without them. If some
    iCloud-only files are too large for the free space, look them up in the parent, and leave out those
    that restic would have to download.
@@ -47,8 +50,15 @@ space, restic's output) is passed in as a value.
 7. Save the status, because the next steps can take hours and may be cut short.
 8. Label the snapshot, unless the backup failed or something was missed that cannot be named.
 9. If it is due, tidy up (`Repository.tidyUp`). Damage changes the status to incomplete. After a failed
-   backup, this happens only if the backup disk is full, and if it is not due, only `prune` runs.
+   backup, this happens only if the backup disk is full, and if it is not due, only `prune` runs. If it is
+   stopped, or something else uses the repository, such as a restore, it stays due.
 10. Save the status again.
+
+Meanwhile `progress.json` says what the backup is doing: preparing, backing up, checking or making room, with
+restic's counters. It is only for showing, and removed at the end. Whether a backup runs is known from the lock.
+
+A stop works during every step. The scan and restic end at once. The short steps that finish a backup get up to
+20 more seconds, so that a good backup does not count as failed.
 
 ## Decisions
 
@@ -63,6 +73,11 @@ space, restic's output) is passed in as a value.
 | The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
+| An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |
+| Folders are opened on threads of their own | while macOS waits for an answer from the user, the thread that opened the folder is held up and cannot be ended |
+| The scan counts every entry as movement, and only a standstill has a limit | a very large folder can take longer than 60 seconds |
+| `progress.json` is not flushed to the disk, and problems with it are ignored | it is written about once a second and worth nothing after the run |
+| A restore first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
 | Time limits do not count sleep | a check that takes hours would never end in time on a laptop |
 | Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
 | In the list of files to be read in full, a folder stands for its files if all of them are meant | `rewrite` compares every file with every entry, so a long list is slow |

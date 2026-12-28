@@ -28,7 +28,7 @@ public enum BackupMessage: Equatable, Sendable {
     case unrecognized(String)
 
     /// Counters from a `status` line.
-    public struct Progress: Equatable, Sendable {
+    public struct Progress: Codable, Equatable, Sendable {
         /// Files finished so far.
         public var filesDone: Int
         /// Files found so far. Grows until restic has scanned everything.

@@ -5,6 +5,7 @@ import Synchronization
 
 /// Runs restic over all sources.
 struct BackupPass: Sendable {
+    /// Its ``Repository/shouldStop`` is for looking up files afterwards.
     let repository: Repository
     let configuration: Configuration
     let scan: ICloudScan

@@ -166,7 +166,7 @@ struct BackupJobTests {
         try scratch.createSparseFile("source/big", gigabytes: 40)
         let isRunning = Mutex(false)
         let status = try job.run(
-            onProgress: { _ in isRunning.withLock { $0 = true } },
+            onProgress: { if $0.counters != nil { isRunning.withLock { $0 = true } } },
             shouldStop: { isRunning.withLock { $0 } ? "You stopped it." : nil })
         #expect(isRunning.withLock { $0 })
         #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
@@ -295,7 +295,9 @@ struct BackupJobTests {
         // The disk fills up while restic is running.
         let isRunning = Mutex(false)
         job.freeSpace = { isRunning.withLock { $0 } ? 3_900_000_000 : 8_000_000_000 }
-        let stopped = try job.run(onProgress: { _ in isRunning.withLock { $0 = true } })
+        let stopped = try job.run(onProgress: {
+            if $0.counters != nil { isRunning.withLock { $0 = true } }
+        })
         #expect(stopped.lastAttempt?.outcome == .failed(reason: outOfSpace))
         #expect(stopped.spaceFloor == 4_000_000_000)
         #expect(try scratch.calls(of: "backup") == 1)
@@ -522,7 +524,7 @@ struct BackupJobTests {
         let isUnplugged = Mutex(false)
         let box = Mutex(disk)
         let status = try job.run(
-            onProgress: { _ in isRunning.withLock { $0 = true } },
+            onProgress: { if $0.counters != nil { isRunning.withLock { $0 = true } } },
             shouldStop: {
                 guard isRunning.withLock({ $0 }) else { return nil }
                 isUnplugged.withLock { done in

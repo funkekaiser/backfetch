@@ -1,5 +1,7 @@
 import BackfetchCore
 import Darwin
+import Foundation
+import Synchronization
 
 /// What in the source folders exists only in iCloud. Looking never downloads anything.
 public struct ICloudScan: Sendable {
@@ -29,14 +31,28 @@ public struct ICloudScan: Sendable {
         try self.init(sources: sources, exclusions: exclusions, change: change, system: .real)
     }
 
+    /// - Parameters:
+    ///   - limit: how many seconds nothing may move, not counting sleep. Then this throws
+    ///     ``UnansweredFolders``.
+    ///   - shouldStop: asked about once a second. With a reason, this throws ``ResticFailure/stopped``.
     init(
         sources: [String], exclusions: [Exclusion], change: UnnoticedChange? = nil,
-        system: FileSystem
+        system: FileSystem, limit: TimeInterval = 60, shouldStop: () -> String? = { nil }
     ) throws {
-        var walk = Walk(exclusions: exclusions, change: change, system: system)
-        try DownloadPolicy.withoutDownloads {
-            for source in sources { walk.visit(source: source) }
+        let watch = WalkWatch()
+        // On a thread of its own, because one that a folder holds up cannot be ended.
+        Thread.detachNewThread {
+            let result = Result {
+                var walk = Walk(
+                    exclusions: exclusions, change: change, system: system, watch: watch)
+                try DownloadPolicy.withoutDownloads {
+                    for source in sources { walk.visit(source: source) }
+                }
+                return walk
+            }
+            watch.end(with: result)
         }
+        let walk = try watch.wait(limit: limit, shouldStop: shouldStop)
         files = walk.files
         folders = walk.folders
         unreadable = walk.unreadable
@@ -76,11 +92,58 @@ extension FileState.Timestamp {
     init(_ time: timespec) { self.init(seconds: time.tv_sec, nanoseconds: time.tv_nsec) }
 }
 
+/// Connects the thread that looks through the folders with the one that waits for it.
+private final class WalkWatch: Sendable {
+    private let steps = Atomic(0)
+    private let folder = Mutex<[UInt8]>([])
+    private let abandoned = Atomic(false)
+    private let result = Mutex<Result<Walk, any Error>?>(nil)
+    private let ended = DispatchSemaphore(value: 0)
+
+    /// Nobody waits for the result any more.
+    var isAbandoned: Bool { abandoned.load(ordering: .relaxed) }
+
+    /// Called before anything that a folder could hold up.
+    func enter(_ path: [UInt8]) {
+        folder.withLock { $0 = path }
+        step()
+    }
+
+    /// Called for every entry, because a very large folder can take longer than the limit.
+    func step() { steps.wrappingAdd(1, ordering: .relaxed) }
+
+    func end(with walk: Result<Walk, any Error>) {
+        result.withLock { $0 = walk }
+        ended.signal()
+    }
+
+    func wait(limit: TimeInterval, shouldStop: () -> String?) throws -> Walk {
+        var (last, since) = (0, SuspendingClock.now)
+        while ended.wait(timeout: .now() + min(1, limit)) == .timedOut {
+            if let reason = shouldStop() {
+                abandoned.store(true, ordering: .relaxed)
+                throw RepositoryError.restic(.stopped, reason: reason)
+            }
+            let steps = steps.load(ordering: .relaxed)
+            if steps != last {
+                (last, since) = (steps, .now)
+            } else if since.duration(to: .now) >= .seconds(limit) {
+                abandoned.store(true, ordering: .relaxed)
+                let path = folder.withLock { String(decoding: $0, as: UTF8.self) }
+                throw UnansweredFolders(paths: [path])
+            }
+        }
+        guard let result = result.withLock({ $0 }) else { throw CancellationError() }
+        return try result.get()
+    }
+}
+
 /// One pass over all sources. Works on bytes, because a `String` per file would be slow.
 private struct Walk {
     let exclusions: [Exclusion]
     let change: UnnoticedChange?
     let system: FileSystem
+    let watch: WalkWatch
     var files: [ICloudFile] = []
     var folders: [String] = []
     var unreadable: [MissedItem] = []
@@ -94,10 +157,13 @@ private struct Walk {
 
     private static let slash = UInt8(ascii: "/")
 
-    init(exclusions: [Exclusion], change: UnnoticedChange?, system: FileSystem) {
+    init(
+        exclusions: [Exclusion], change: UnnoticedChange?, system: FileSystem, watch: WalkWatch
+    ) {
         self.exclusions = exclusions
         self.change = change
         self.system = system
+        self.watch = watch
     }
 
     mutating func visit(source: String) {
@@ -106,13 +172,15 @@ private struct Walk {
 
         // Exclusions apply to what is inside a source. restic always takes the source itself.
         mixedFolders.insert(path)
+        watch.enter(path)
         var info = stat()
         guard lstat(text(path), &info) == 0 else {
             note(errno, at: path)
             return
         }
         _ = add(path, info)
-        while let folder = pending.popLast() { list(folder) }
+        while !watch.isAbandoned, let folder = pending.popLast() { list(folder) }
+        watch.enter(path)
         // Folders that are gone count as deleted, unless the whole source went with them, like a
         // disk that was unplugged.
         if lstat(text(path), &info) != 0 { note(errno, at: path) }
@@ -145,6 +213,7 @@ private struct Walk {
     }
 
     private mutating func list(_ folder: [UInt8]) {
+        watch.enter(folder)
         let descriptor = (folder + [0]).withUnsafeBytes { bytes in
             bytes.withMemoryRebound(to: CChar.self) { $0.baseAddress.map(system.openFolder) ?? -1 }
         }
@@ -166,7 +235,8 @@ private struct Walk {
         var path = folder
         if path.last != Self.slash { path.append(Self.slash) }
         let prefixLength = path.count
-        while true {
+        while !watch.isAbandoned {
+            watch.step()
             // The only way to tell the end of the folder from an error.
             errno = 0
             guard let entry = system.nextEntry(stream) else {

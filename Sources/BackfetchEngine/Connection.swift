@@ -11,6 +11,8 @@ public struct Connection: Sendable {
     public var restic: URL
     /// restic's cache.
     public var cacheDirectory: URL
+    /// See ``Repository/shouldStop``. Only for opening the repository.
+    var shouldStop: @Sendable () -> String? = { nil }
 
     /// Creates a value. Nothing is started yet.
     public init(store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL) {
@@ -30,7 +32,9 @@ public struct Connection: Sendable {
             return nil
         }
         let repository = Repository(restic: runner)
-        guard try repository.open() == configuration.repositoryID else {
+        var stoppable = repository
+        stoppable.shouldStop = shouldStop
+        guard try stoppable.open() == configuration.repositoryID else {
             throw WrongRepository()
         }
         return repository

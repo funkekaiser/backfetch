@@ -19,6 +19,11 @@ public struct BackupJob: Sendable {
     var freeSpace: @Sendable () -> Int64 = { Self.measureFreeSpace() }
     /// Where restic puts temporary files.
     var temporaryFolder = FileManager.default.temporaryDirectory
+    /// How many seconds a folder may take to answer.
+    var folderLimit: TimeInterval = 60
+    /// How many seconds longer than all others the short steps that finish a backup may take after a stop.
+    /// Together with ending restic, it has to stay well below the 60 seconds after which macOS kills us.
+    var stopGrace: TimeInterval = 20
     /// The clock.
     var now: @Sendable () -> Date = { .now }
 
@@ -36,15 +41,20 @@ public struct BackupJob: Sendable {
     /// running, or when our own files cannot be read or written. Everything else is an outcome.
     ///
     /// - Parameters:
-    ///   - onProgress: gets restic's counters. Never called twice at the same time.
-    ///   - shouldStop: asked about once a second. A returned reason stops the backup, which has then
-    ///     failed. Once there is a snapshot, it only stops the tidy-up, which stays due.
+    ///   - onProgress: gets each new phase and restic's counters. Never called twice at the same time.
+    ///   - shouldStop: asked about once a second, from several threads. A returned reason stops the backup,
+    ///     which has then failed. Once there is a snapshot, it only stops the tidy-up, which stays due, unless
+    ///     the destination no longer answers.
     public func run(
-        onProgress: @escaping @Sendable (BackupMessage.Progress) -> Void = { _ in },
+        onProgress: @escaping @Sendable (BackupProgress) -> Void = { _ in },
         shouldStop: @escaping @Sendable () -> String? = { nil }
     ) throws -> Status {
         let start = now()
+        let stop = StopRequest(grace: stopGrace, shouldStop)
         return try BackupLock.run(in: store, now: start) { interrupted in
+            let progress = ProgressReport(store: store, onProgress: onProgress)
+            defer { progress.end() }
+            progress.enter(.preparing)
             var status = try readStatus(now: start)
             if let interrupted {
                 status.recordCutShort(start: interrupted.start ?? start)
@@ -58,8 +68,7 @@ public struct BackupJob: Sendable {
             var attempt = Status.Attempt(start: start, end: start, outcome: .waitingForDisk)
             do {
                 backup = try backUp(
-                    configuration, start: start, status: &status, onProgress: onProgress,
-                    shouldStop: shouldStop)
+                    configuration, start: start, status: &status, progress: progress, stop: stop)
                 if let backup {
                     attempt.outcome = .init(backup.result, isDamaged: status.damage != nil)
                 }
@@ -75,8 +84,8 @@ public struct BackupJob: Sendable {
             try save(status, with: attempt)
             if let backup {
                 finish(
-                    backup, configuration, status: &status, attempt: &attempt,
-                    shouldStop: shouldStop)
+                    backup, configuration, status: &status, attempt: &attempt, progress: progress,
+                    stop: stop)
             }
             return try save(status, with: attempt)
         }
@@ -123,35 +132,40 @@ public struct BackupJob: Sendable {
     /// Returns nil if the backup disk is not connected.
     private func backUp(
         _ configuration: Configuration, start: Date, status: inout Status,
-        onProgress: @escaping @Sendable (BackupMessage.Progress) -> Void,
-        shouldStop: @escaping @Sendable () -> String?
+        progress: ProgressReport, stop: StopRequest
     ) throws -> FinishedBackup? {
         // Before anything else: restic would remove the lock of a backup that runs on another Mac with the
         // same name, or in another account, and `prune` would then delete what it has just saved.
         guard try configuration.host == ThisMac.id() else { throw SettingsFromElsewhere() }
         try configuration.validate()
-        let connection = Connection(
+        var connection = Connection(
             store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
+        connection.shouldStop = stop.now
         guard var repository = try connection.repository(for: configuration) else { return nil }
+        // For the short steps that finish the backup. All others use `stoppable`.
+        repository.shouldStop = stop.afterGrace
         // Said explicitly, so that it is the folder whose free space we look at.
         repository.restic.environment["TMPDIR"] = temporaryFolder.path
         guard !repository.isReadOnly else { throw ReadOnlyDestination() }
+        // Before anything else looks at the sources.
+        try FolderCheck.run(
+            configuration.sources, system: iCloud, limit: folderLimit, shouldStop: stop.now)
         var folder: String?
         if case .folder = configuration.destination {
             let path = String(repository.restic.repository.trimmingPrefix("local:"))
             try Self.refuseToBackUpItself(path, configuration)
             folder = path
         }
-        try repository.unlockStale()
         var stoppable = repository
-        stoppable.shouldStop = shouldStop
+        stoppable.shouldStop = stop.now
+        try stoppable.unlockStale()
         let (snapshots, areSomeUnreadable) = try stoppable.readableSnapshots()
         if areSomeUnreadable { status.suspectDamage(now: start) }
         let parent = Snapshot.parent(from: snapshots, host: configuration.host, now: start)
 
         var backup = try runRestic(
-            repository, configuration, parent: parent, status: &status,
-            onProgress: onProgress, shouldStop: shouldStop)
+            repository, configuration, parent: parent, status: &status, progress: progress,
+            stop: stop)
         switch backup.resticResult {
         case .failed(let reason):
             guard
@@ -173,32 +187,36 @@ public struct BackupJob: Sendable {
     /// stopped stays due.
     private func finish(
         _ backup: FinishedBackup, _ configuration: Configuration, status: inout Status,
-        attempt: inout Status.Attempt, shouldStop: @escaping @Sendable () -> String?
+        attempt: inout Status.Attempt, progress: ProgressReport, stop: StopRequest
     ) {
         var stoppable = backup.repository
-        stoppable.shouldStop = shouldStop
+        stoppable.shouldStop = stop.now
         switch backup.result {
         case .failed:
             guard backup.isBackupDiskFull else { return }
         case .complete(let id, _), .incomplete(let id, _):
             // Before the tidy-up, which can be cut short. It is quick, and stopping it could leave the
-            // snapshot there twice, so it is not stoppable. If it fails, the snapshot is kept for good.
+            // snapshot there twice, so it is not stopped at once. If it fails, the snapshot is kept for good.
             let label = Retention.label(for: backup.result, namesEveryGap: backup.namesEveryGap)
             if let label { _ = try? backup.repository.label(snapshotID: id, with: label) }
         }
         if status.isTidyUpDue(now: attempt.start) {
-            tidyUp(stoppable, after: backup, configuration, status: &status, attempt: &attempt)
+            tidyUp(
+                stoppable, after: backup, configuration, status: &status, attempt: &attempt,
+                progress: progress)
         } else if backup.isBackupDiskFull, status.damage == nil {
             // What the failed backup left behind would keep the disk full. This removes only data that no
             // snapshot uses, never a snapshot. If it fails as well, the reason we have is still the right one.
+            progress.enter(.makingRoom)
             try? stoppable.prune()
         }
     }
 
     private func tidyUp(
         _ repository: Repository, after backup: FinishedBackup, _ configuration: Configuration,
-        status: inout Status, attempt: inout Status.Attempt
+        status: inout Status, attempt: inout Status.Attempt, progress: ProgressReport
     ) {
+        progress.enter(.checking)
         let now = attempt.start
         var wasCheckClean = false
         do {
@@ -210,6 +228,7 @@ public struct BackupJob: Sendable {
                 status.recordCleanCheck()
                 attempt.outcome = .init(backup.result, isDamaged: false)
                 try save(status, with: attempt)
+                progress.enter(.makingRoom)
             }
             status.tidyUpProblem = nil
         } catch RepositoryError.restic(.stopped, _), RepositoryError.restic(.locked, _) {
@@ -262,8 +281,7 @@ public struct BackupJob: Sendable {
 
     private func runRestic(
         _ repository: Repository, _ configuration: Configuration, parent: Snapshot?,
-        status: inout Status, onProgress: @escaping @Sendable (BackupMessage.Progress) -> Void,
-        shouldStop: @escaping @Sendable () -> String?
+        status: inout Status, progress: ProgressReport, stop: StopRequest
     ) throws -> FinishedBackup {
         let start = now()
         // What this scan cannot read, restic usually cannot read either, and reports it. In case it can
@@ -272,12 +290,12 @@ public struct BackupJob: Sendable {
             sources: configuration.sources, exclusions: configuration.exclusions,
             change: parent.map {
                 UnnoticedChange(parentStart: $0.time, parentEnd: $0.end, now: start)
-            }, system: iCloud)
+            }, system: iCloud, limit: folderLimit, shouldStop: stop.now)
         // Must come after the scan and before restic starts, which inherits it.
         try DownloadPolicy.allowDownloads()
 
         var stoppable = repository
-        stoppable.shouldStop = shouldStop
+        stoppable.shouldStop = stop.now
         var usedParent = parent?.id
         var reducedParent: Snapshot?
         // If this fails, a later tidy-up removes it. Until then it does no harm.
@@ -305,9 +323,11 @@ public struct BackupJob: Sendable {
 
         let pass = BackupPass(
             repository: repository, configuration: configuration, scan: scan, start: start,
-            tooLarge: tooLarge, evictions: EvictionQueue(scan: scan, eviction: eviction),
+            tooLarge: tooLarge,
+            evictions: EvictionQueue(scan: scan, eviction: eviction, shouldStop: stop.afterGrace),
             system: iCloud, floor: floor, freeSpace: freeSpace, temporaryFolder: temporaryFolder,
-            onProgress: onProgress, shouldStop: shouldStop)
+            onProgress: progress.count, shouldStop: stop.now)
+        progress.enter(.backingUp)
         let outcome = try pass.run(parent: usedParent.map { .snapshot($0) } ?? .nothing)
         status.unexpectedOutput = outcome.unexpectedOutput
         if outcome.suggestsDamage { status.suspectDamage(now: start) }
@@ -355,6 +375,8 @@ public enum FileName {
     public static let config = "config.json"
     /// The ``Status``.
     public static let status = "status.json"
+    /// The ``BackupProgress`` of a running backup.
+    public static let progress = "progress.json"
 }
 
 /// The destination can be read but not changed.

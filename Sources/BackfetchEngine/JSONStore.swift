@@ -37,6 +37,12 @@ public struct JSONStore: Sendable {
     /// Writes a file. After a crash or power cut there is either the old or the new content,
     /// never a mixture.
     public func write(_ value: some Encodable, to name: String) throws {
+        try write(value, to: name, isFlushed: true)
+    }
+
+    /// - Parameter isFlushed: whether to wait until it is on the disk. Without that, the file can be lost or
+    ///   damaged after a power cut.
+    func write(_ value: some Encodable, to name: String, isFlushed: Bool) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(value)
@@ -44,7 +50,7 @@ public struct JSONStore: Sendable {
         // Its own name each time, in case two programs write the same file at once.
         let temporary = folder.appending(path: ".\(name).\(UUID().uuidString)").path
         do {
-            try Self.writeToDisk(data, path: temporary)
+            try Self.write(data, path: temporary, isFlushed: isFlushed)
             guard rename(temporary, folder.appending(path: name).path) == 0 else {
                 throw POSIXFailure("rename")
             }
@@ -52,6 +58,7 @@ public struct JSONStore: Sendable {
             unlink(temporary)
             throw error
         }
+        if !isFlushed { return }
         // The new name is only safe once the folder is on the disk too.
         let descriptor = try Self.open(folder)
         defer { close(descriptor) }
@@ -78,12 +85,12 @@ public struct JSONStore: Sendable {
         return descriptor
     }
 
-    private static func writeToDisk(_ data: Data, path: String) throws {
+    private static func write(_ data: Data, path: String, isFlushed: Bool) throws {
         let descriptor = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw POSIXFailure("open") }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         try handle.write(contentsOf: data)
-        try flush(descriptor)
+        if isFlushed { try flush(descriptor) }
         try handle.close()
     }
 

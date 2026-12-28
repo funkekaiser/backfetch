@@ -202,15 +202,17 @@ restic repair snapshots --forget
 - *S3:* endpoint, bucket, region and keys. HTTPS only, except for localhost in tests.
 - Before each backup, open the repository (limit: 30 seconds), to notice wrong keys or a missing network.
 
-### What is backed up (planned)
+### What is backed up
 
-The libraries take any list of folders and exclusions. The app offers two choices:
+The rule is built (`Selection`), but the background job does not apply it yet. There are two choices:
 
 - *My files (default):* the home folder with hidden files, without `~/Library`, but with all of
   `~/Library/Mobile Documents`. That holds iCloud Drive and, next to it, the iCloud folders of apps.
 - *Everything (optional):* also the rest of `~/Library`, with Mail, Messages, Safari and app data. Needs Full
   Disk Access, which shows alarming warnings since macOS 27.3, so it is not the default.
 - The choice is stored and turned into folders at every backup. So a new folder is included by itself.
+- Hidden files are small and often cannot be replaced, such as `.ssh`. Caches among them are left out, but only
+  known ones: when in doubt, a folder is backed up.
 - **One list of folders to leave out,** empty at the start, and none for adding. Setup only says that it
   exists. Leaving out a folder does not remove it from older backups, and the app says so.
 - "What is never backed up?" shows the built-in exclusions, such as caches, and the gaps: other disks,

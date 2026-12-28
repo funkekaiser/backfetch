@@ -22,7 +22,8 @@ public struct DefaultExclusion: Sendable {
     private static let trash = "Files you have already thrown away."
 
     /// Relative to the home folder. Left out of this list on purpose, although large: iPhone
-    /// backups (`Library/Application Support/MobileSync`) and Xcode archives cannot be made again.
+    /// backups (`Library/Application Support/MobileSync`) and Xcode archives cannot be made again. Neither
+    /// can what somebody has put into `.m2/repository` by hand.
     private static let entries: [(path: String, reason: String)] = [
         (".Trash", trash),
         ("Library/Mobile Documents/com~apple~CloudDocs/.Trash", trash),
@@ -48,5 +49,12 @@ public struct DefaultExclusion: Sendable {
         ),
         (".npm/_cacache", "Downloads that npm fetches again when it needs them."),
         (".gradle/caches", "Downloads and build results that Gradle makes again."),
+        (".yarn/berry/cache", "Downloads that Yarn fetches again when it needs them."),
+        (".bun/install/cache", "Downloads that Bun fetches again when it needs them."),
+        (".cargo/registry", "Downloads that Cargo fetches again when it needs them."),
+        (".nuget/packages", "Downloads that NuGet fetches again when it needs them."),
+        (".pub-cache/hosted", "Downloads that Dart and Flutter fetch again when they need them."),
+        (".swiftpm/cache", "Downloads that Swift fetches again when it needs them."),
+        (".android/cache", "Downloads that the Android tools fetch again when they need them."),
     ]
 }

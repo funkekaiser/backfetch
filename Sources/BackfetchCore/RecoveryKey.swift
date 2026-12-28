@@ -31,10 +31,7 @@ public struct RecoveryKey: Equatable, Sendable, CustomStringConvertible {
     /// Reads a key that was typed or pasted. Upper case, spaces, line breaks and the position and
     /// kind of dashes do not matter. Wrong characters are reported, never guessed.
     public init(typed input: String) throws(TypingError) {
-        let characters = input.unicodeScalars
-            .filter { !Self.isSeparator($0) }
-            .reduce(into: "") { $0.unicodeScalars.append($1) }
-            .lowercased()
+        let characters = Self.characters(of: input)
         if let wrong = characters.first(where: { !Self.alphabet.contains($0) }) {
             throw .unusedCharacter(wrong)
         }
@@ -48,12 +45,60 @@ public struct RecoveryKey: Equatable, Sendable, CustomStringConvertible {
             .joined(separator: "-")
     }
 
+    private static func characters(of input: String) -> String {
+        input.unicodeScalars
+            .filter { !isSeparator($0) }
+            .reduce(into: "") { $0.unicodeScalars.append($1) }
+            .lowercased()
+    }
+
     private static func isSeparator(_ scalar: Unicode.Scalar) -> Bool {
         if scalar.properties.isWhitespace { return true }
         switch scalar.properties.generalCategory {
         // `format` covers invisible characters that come along when copying.
         case .dashPunctuation, .format: return true
         default: return scalar == "\u{2212}"  // minus sign
+        }
+    }
+
+    /// How many groups a key has. They are counted from 1.
+    public static let groupCount = length / groupLength
+    /// How many groups the user types in to show that the sheet is there.
+    private static let groupsToConfirm = 3
+
+    /// Chooses the groups to ask for, in the order on the sheet.
+    public static func randomGroups() -> [Int] {
+        (1...groupCount).shuffled().prefix(groupsToConfirm).sorted()
+    }
+
+    /// Throws ``WrongGroups`` unless these are three groups of this key.
+    ///
+    /// - Parameter typed: what was typed, by the number of the group. Read as leniently as a whole key.
+    public func confirm(_ typed: [Int: String]) throws(WrongGroups) {
+        let groups = text.split(separator: "-").map(String.init)
+        let wrong = typed.keys.sorted().filter { number in
+            !groups.indices.contains(number - 1)
+                || Self.characters(of: typed[number] ?? "") != groups[number - 1]
+        }
+        guard wrong.isEmpty, typed.count == Self.groupsToConfirm else {
+            throw WrongGroups(numbers: wrong)
+        }
+    }
+
+    /// What was typed is not on the sheet with this key.
+    public struct WrongGroups: Error, Equatable, CustomStringConvertible {
+        /// The wrong groups, or empty if it was not the right number of groups.
+        public var numbers: [Int]
+
+        /// For the user.
+        public var description: String {
+            switch numbers.count {
+            case 0: "Type in all three groups."
+            case 1: "Group \(numbers[0]) is not the same as on the sheet. Please compare it."
+            default:
+                "Groups \(numbers.map(String.init).joined(separator: " and ")) are not the same as on the "
+                    + "sheet. Please compare them."
+            }
         }
     }
 

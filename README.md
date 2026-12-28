@@ -66,7 +66,7 @@ These places in the home folder are left out with either choice:
 | `Library/CloudStorage` | Other cloud services, see above |
 | `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
 | `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
-| `.npm/_cacache`<br>`.gradle/caches` | Downloads that npm and Gradle fetch again |
+| `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |
 
 ## Contributing
 

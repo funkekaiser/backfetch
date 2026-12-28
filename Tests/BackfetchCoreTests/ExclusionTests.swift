@@ -112,7 +112,7 @@ struct DefaultExclusionTests {
     }
 
     @Test func everyEntryIsValidInsideTheHomeFolderAndExplained() {
-        #expect(list.count == 14)
+        #expect(list.count == 21)
         for entry in list {
             #expect(entry.exclusion.rawValue.hasPrefix("/Users/example/"))
             #expect(entry.reason.hasSuffix("."))

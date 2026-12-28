@@ -192,7 +192,7 @@ extension Status {
         case .failed(let reason):
             return "The last backup failed (\(age)): \(Self.sentence(reason)) \(completeBackup)"
         case .waitingForDisk:
-            return "Waiting for the backup disk to be connected. \(completeBackup)"
+            return "Connect the backup disk to go on. \(completeBackup)"
         }
     }
 

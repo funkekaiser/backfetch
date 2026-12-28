@@ -240,12 +240,12 @@ struct StatusTests {
         #expect(
             status((50, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
                 == """
-                Waiting for the backup disk to be connected. Last complete backup: 2 days ago.
+                Connect the backup disk to go on. Last complete backup: 2 days ago.
                 """)
         #expect(
             status((100, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
                 == """
-                Waiting for the backup disk to be connected. Last complete backup: 4 days ago. \
+                Connect the backup disk to go on. Last complete backup: 4 days ago. \
                 A new one is overdue.
                 """)
     }

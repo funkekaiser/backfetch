@@ -63,7 +63,7 @@
         func pickItems(message: String, button: String) -> [URL] {
             [URL(filePath: "\(home)/Projects", directoryHint: .isDirectory)]
         }
-        func showInFinder(_ url: URL) {}
+        func showInFinder(_ urls: [URL]) {}
         func openFullDiskAccess() {}
         func openNotificationSettings() {}
         func print(_ sheet: RecoverySheet) -> Bool { true }

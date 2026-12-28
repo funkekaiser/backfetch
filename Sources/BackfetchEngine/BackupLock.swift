@@ -6,7 +6,9 @@ public enum BackupLock {
     /// Another backup is running.
     public struct Busy: Error, CustomStringConvertible {
         /// For the user.
-        public var description: String { "Another backup is already running." }
+        public var description: String {
+            "Another backup is already running. Stop it, or try again when it has ended."
+        }
     }
 
     /// Kept in a file while a backup runs.

@@ -57,7 +57,7 @@ public enum FullDisk: Equatable, Sendable {
         switch self {
         case .backupDisk:
             "The backup disk is full, so nothing new can be backed up. Delete other files on "
-                + "the disk, but nothing in the backup folder, or use a larger disk."
+                + "the disk, but nothing in the backup folder, or choose a larger disk in Settings."
         case .mac:
             "This Mac is running out of space, and a backup needs some for temporary files. Free up "
                 + "some space on this Mac and try again."

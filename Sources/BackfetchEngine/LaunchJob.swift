@@ -41,12 +41,13 @@ public struct LaunchJob: Sendable {
         guard code == 0 else { throw LaunchProblem.notTurnedOn(code) }
     }
 
-    /// Installs the job again if something is wrong with it, for example because the app was moved. The app
-    /// calls this when it opens. Changes nothing while a backup is running.
+    /// Installs the job again if something is wrong with it, for example because the app was moved. Changes
+    /// nothing while a backup is running, so it has to be called again and again.
     ///
     /// - Returns: whether it was installed again.
     @discardableResult
     public func repair(store: JSONStore) throws -> Bool {
+        try checkProgram()
         if try isIntact() { return false }
         if try BackupLock.isHeld(in: store) { return false }
         try install()
@@ -58,7 +59,6 @@ public struct LaunchJob: Sendable {
     /// Only changes the file, because the app is open already. launchd reads it at the next login.
     public func setOpensAtLogin(_ isOn: Bool) throws {
         guard isOn else { return try removeFile(Self.loginLabel) }
-        try checkProgram()
         let plist = try loginPlist()
         // macOS can tell the user about each new file.
         if (try? Data(contentsOf: file(Self.loginLabel))) != plist {
@@ -92,6 +92,7 @@ public struct LaunchJob: Sendable {
         guard parts.suffix(4).first?.hasSuffix(".app") == true else { throw LaunchProblem.noApp }
         // macOS runs an app from such a place until it is moved out of the folder with the downloads.
         guard !parts.contains("AppTranslocation") else { throw LaunchProblem.notMoved }
+        guard access(program.path, X_OK) == 0 else { throw LaunchProblem.moved }
     }
 
     // MARK: - Files
@@ -124,11 +125,10 @@ public struct LaunchJob: Sendable {
             ])
     }
 
-    /// `open` leaves an app alone that runs already, for example because macOS has opened it again itself.
+    /// `open` leaves an app alone that runs already, for example because macOS has opened it again itself. It
+    /// gets the ID and not the path, so that it finds the app also after a move. The app then repairs the job.
     func loginPlist() throws -> Data {
-        let app = program.deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-        return try Self.plist(Self.loginLabel, ["/usr/bin/open", "-g", app.path], [:])
+        try Self.plist(Self.loginLabel, ["/usr/bin/open", "-g", "-b", Self.bundleID], [:])
     }
 
     private static func plist(
@@ -193,20 +193,22 @@ public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
     case noApp
     /// The app runs from a temporary place.
     case notMoved
+    /// The app is no longer where it was when it was opened.
+    case moved
 
     /// For the user.
     public var description: String {
         switch self {
         case .notTurnedOn(let code):
-            "macOS did not let Backfetch turn on the hourly backups (launchctl \(code)). Open System Settings "
+            "macOS did not let Backfetch turn on the hourly backups (error \(code)). Open System Settings "
                 + "> General > Login Items & Extensions, allow Backfetch to run in the background, and open "
                 + "Backfetch again."
         case .notTurnedOff(let code):
-            "macOS did not turn off the hourly backups (launchctl \(code)). Restart the Mac and try again."
+            "macOS did not turn off the hourly backups (error \(code)). Restart the Mac and try again."
         case .notStarted(let code):
-            "macOS did not start the backup (launchctl \(code)). Open Backfetch and try again."
+            "macOS did not start the backup (error \(code)). Open Backfetch and try again."
         case .notStopped(let code):
-            "macOS did not stop the backup (launchctl \(code)). Try again."
+            "macOS did not stop the backup (error \(code)). Try again."
         case .notSaved(let reason):
             "Backfetch could not change the folder LaunchAgents in your Library folder, which macOS needs to "
                 + "start the backups and to open Backfetch at login: \(reason)"
@@ -215,6 +217,8 @@ public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
         case .notMoved:
             "Move Backfetch into the Applications folder and open it from there. Otherwise macOS could not "
                 + "find it for the hourly backups."
+        case .moved:
+            "Backfetch was moved, so macOS cannot start the backups. Quit Backfetch and open it again."
         }
     }
 }

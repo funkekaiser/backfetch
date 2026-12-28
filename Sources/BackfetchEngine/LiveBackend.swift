@@ -18,10 +18,12 @@ public struct LiveBackend: Backend {
     /// The same one in all copies of this value, because it remembers the destination between two steps.
     private let setup: Setup
 
-    /// Creates a value. Nothing is started yet.
+    /// Creates a value. Nothing is started yet. `confirmOwner` returns if the user may see the recovery key, see
+    /// ``OwnerCheck``.
     public init(
         store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
-        launchJob: LaunchJob, home: String
+        launchJob: LaunchJob, home: String,
+        confirmOwner: @escaping @Sendable () async throws -> Void
     ) {
         self.store = store
         self.secrets = secrets
@@ -31,7 +33,7 @@ public struct LiveBackend: Backend {
         self.home = home
         setup = Setup(
             store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
-            home: home)
+            home: home, confirmOwner: confirmOwner)
     }
 
     // MARK: - Backups
@@ -42,7 +44,12 @@ public struct LiveBackend: Backend {
         // Before the status, which the job saves before it lets go of the lock. The other way round, the end of
         // a backup in between would go unnoticed.
         let isRunning = try BackupLock.isHeld(in: store)
-        let status = try store.read(Status.self, from: FileName.status) ?? Status()
+        let status: Status
+        do {
+            status = try store.read(Status.self, from: FileName.status) ?? Status()
+        } catch let error as UnreadableFile {
+            throw UnreadableStatus(reason: "\(error)")
+        }
         guard isRunning else { return .idle(status) }
         // It is only for showing, and gone at the end of a backup.
         let progress = try? store.read(BackupProgress.self, from: FileName.progress)
@@ -99,15 +106,18 @@ public struct LiveBackend: Backend {
         try await setup.askForFolders(scope)
     }
 
-    /// See ``Backend/recoverySheet()``.
-    public func recoverySheet() async throws -> RecoverySheet { try await setup.recoverySheet() }
+    /// See ``Backend/recoverySheet(forSetup:)``.
+    public func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
+        try await setup.recoverySheet(forSetup: forSetup)
+    }
 
     /// See ``Backend/finishSetup(keyGroups:selection:)``.
     public func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {
         try await setup.finishSetup(keyGroups: keyGroups, selection: selection)
         try await onOwnThread { _ in
             do {
-                try launchJob.setOpensAtLogin(true)
+                try launchJob.setOpensAtLogin(
+                    setup.finishedSettings()?.opensAtLogin ?? true)
                 // Also starts the first backup, because one is due.
                 try launchJob.install()
             } catch {

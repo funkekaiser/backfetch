@@ -22,13 +22,11 @@
     enum DemoData {
         static let home = "/Users/anna"
         static let volume = UUID()
-        static let repository = "local:/Volumes/Backup Disk/Backfetch"
+        static let folder = "/Volumes/Backup Disk/Backfetch"
         static let publicKey =
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo0 backfetch"
 
-        struct Unreadable: Error, CustomStringConvertible {
-            var description: String { "The file “status.json” cannot be read." }
-        }
+        private struct NoKey: Error {}
 
         static func hostKey() throws -> SSHHostKey {
             let type = "ssh-ed25519"
@@ -37,7 +35,7 @@
             data.append(Data(type.utf8))
             data.append(Data(repeating: 7, count: 36))
             guard let key = SSHHostKey(rawValue: "\(type) \(data.base64EncodedString())") else {
-                throw Unreadable()
+                throw NoKey()
             }
             return key
         }
@@ -75,18 +73,22 @@
         static let missed = [
             MissedItem(
                 path: "\(home)/Library/Mobile Documents/com~apple~CloudDocs/Holiday film.mov",
-                reason: "Too large to download: 48 GB are needed, 31 GB are free."),
+                reason:
+                    "It is only in iCloud and has to be downloaded for the backup, which needs 48 GB of space. This Mac has 31 GB free, and the backup may use 25 GB of that. Free up some space."
+            ),
             MissedItem(
-                path: "\(home)/Music/Music", reason: "macOS did not allow Backfetch to open it."),
-            MissedItem(
-                path: "\(home)/Virtual Machines/Linux.img",
-                reason: "It changed while it was read.", hasDoubtfulCopy: true),
+                path: "\(home)/Music/Music",
+                reason:
+                    "openfile for readdirnames failed: open \(home)/Music/Music: operation not permitted"
+            ),
+            FragileFile.inUse("\(home)/Virtual Machines/Linux.img"),
         ]
 
         static func situation(_ scene: DemoScene, now: Date) throws -> Situation {
             switch scene {
             case .notSetUp: return .notSetUp
-            case .unreadable: throw Unreadable()
+            case .unreadable:
+                throw UnreadableStatus(reason: "cannot read status.json: the data is corrupted")
             case .damagedSettings: throw DamagedSettings()
             case .firstBackup, .running:
                 return .running(progress(0.42), before(scene, now: now))
@@ -116,7 +118,7 @@
                     ))
             case .diskMissing: record(0.4, .waitingForDisk)
             case .damaged:
-                status.damage = "Some of the stored data can no longer be read."
+                status.damage = "pack df8db4c5: does not exist"
                 record(0.4, .incomplete(missed: Array(missed.prefix(1))))
             case .notSetUp, .firstBackup, .complete, .running, .checking, .unreadable,
                 .damagedSettings, .backupsOff:

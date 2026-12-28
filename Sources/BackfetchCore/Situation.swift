@@ -8,6 +8,8 @@ public enum Situation: Equatable, Sendable {
     case running(BackupProgress?, Status)
     /// No backup is running.
     case idle(Status)
+    /// The same, but the only problem is that the user has stopped the last backup. Only the app knows that.
+    case stopped(Status)
 
     /// The states of the dog in the menu bar.
     public enum Dog: Equatable, Sendable, CaseIterable {
@@ -24,7 +26,7 @@ public enum Situation: Equatable, Sendable {
     /// The state of the dog. While a backup runs, it shows that. Problems are still in ``words(now:)`` then.
     public func dog(now: Date) -> Dog {
         switch self {
-        case .notSetUp: .asleep
+        case .notSetUp, .stopped: .asleep
         case .running(let progress, _):
             switch progress?.phase {
             case .checking, .makingRoom: .checking
@@ -36,7 +38,11 @@ public enum Situation: Equatable, Sendable {
 
     /// The situation in very few words, to stand above ``words(now:)``.
     public func title(now: Date) -> String {
-        if self == .notSetUp { return "Not set up yet" }
+        switch self {
+        case .notSetUp: return "Not set up yet"
+        case .stopped: return "Stopped"
+        case .running, .idle: break
+        }
         switch dog(now: now) {
         case .backingUp: return "Backing up"
         case .checking: return "Checking and tidying up"
@@ -52,16 +58,31 @@ public enum Situation: Equatable, Sendable {
     /// The situation in a few sentences. With damage, only the most important ones: see ``details(now:)``.
     public func words(now: Date) -> String {
         words(now: now) { status in
-            status.damage == nil
-                ? Self.words(for: status, now: now)
-                : "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+            if status.damage == nil { return Self.words(for: status, now: now) }
+            switch status.lastAttempt?.outcome {
+            case .failed: return "\(Self.damage) New backups are failing too."
+            case .waitingForDisk: return "\(Self.damage) Connect the backup disk to go on."
+            case .complete, .incomplete, nil: return Self.damage
+            }
         }
     }
 
-    /// Everything that is known about the backups. The same as ``words(now:)`` if there is no damage.
+    /// Everything that is known about the backups. The same as ``words(now:)`` if there is no damage. What
+    /// exactly the check has found means nothing to the user, and is only in ``Status/damage``.
     public func details(now: Date) -> String {
-        words(now: now) { Self.words(for: $0, now: now) }
+        words(now: now) { status in
+            if status.damage == nil { return Self.words(for: status, now: now) }
+            var others = status
+            others.damage = nil
+            return """
+                \(Self.damage) You can choose another place for new backups in Settings. \
+                \(Self.words(for: others, now: now))
+                """
+        }
     }
+
+    private static let damage =
+        "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
 
     private func words(now: Date, for status: (Status) -> String) -> String {
         switch self {
@@ -71,6 +92,7 @@ public enum Situation: Equatable, Sendable {
             before.needsAttention(now: now)
                 ? "\(Self.words(for: progress)) \(status(before))" : Self.words(for: progress)
         case .idle(let current): status(current)
+        case .stopped: "You stopped the last backup. The next one starts within an hour."
         }
     }
 
@@ -101,22 +123,19 @@ public enum Situation: Equatable, Sendable {
     /// Until there is a complete backup, what is in the way matters more than when the last try was.
     private static func firstBackup(_ status: Status) -> String {
         var sentences = ["Your first backup is not complete yet."]
-        if let damage = status.damage {
-            sentences.append("The stored backups are damaged: \(sentence(damage))")
-        }
         switch status.lastAttempt?.outcome {
         case .incomplete(let missed) where !missed.isEmpty:
             let names = missed.prefix(3).map { "“\($0.path)”" }.joined(separator: ", ")
             let others = missed.count > 3 ? " and \(missed.count - 3) more" : ""
             sentences.append("Not backed up properly: \(names)\(others).")
-        case .incomplete where status.damage == nil:
+        case .incomplete:
             sentences.append("Something may be missing from it.")
         case .failed(let reason):
             sentences.append("The last try failed: \(sentence(reason))")
         case .waitingForDisk:
             sentences.append("Connect the backup disk to go on.")
         // A complete one is only possible here if the clock or the file is wrong.
-        case .incomplete, .complete, nil:
+        case .complete, nil:
             break
         }
         if status.cutShort != nil { sentences.append("An earlier try was cut short.") }
@@ -137,10 +156,15 @@ extension Status {
     /// Whether something is wrong that the user should know about at once. A disk that is not connected is
     /// not, until the last complete backup is too old.
     public func needsAttention(now: Date) -> Bool {
-        if damage != nil || tidyUpProblem != nil || isCompleteBackupTooOld(now: now) { return true }
+        if hasLastingProblem(now: now) { return true }
         switch lastAttempt?.outcome {
         case .incomplete, .failed: return true
         case .complete, .waitingForDisk, nil: return false
         }
+    }
+
+    /// The same, whatever came of the last attempt.
+    public func hasLastingProblem(now: Date) -> Bool {
+        damage != nil || tidyUpProblem != nil || isCompleteBackupTooOld(now: now)
     }
 }

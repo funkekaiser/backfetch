@@ -10,7 +10,7 @@ final class AppModel {
         /// Not read yet.
         case loading
         case known(Situation)
-        /// The settings or the status cannot be read, and why.
+        /// The status cannot be read, and the technical reason.
         case unreadable(String)
         /// The way out is to set up Backfetch again.
         case damagedSettings
@@ -21,8 +21,15 @@ final class AppModel {
     private(set) var now: Date
     /// Why the last thing that the user asked for did not work.
     private(set) var problem: String?
-    /// Why macOS may not start the backups. Stays until it is solved.
-    private(set) var jobProblem: String?
+    /// Why the hourly backups may not run. Stays until it is solved.
+    var jobProblem: String? { repairProblem ?? (isJobSilent ? Self.silence : nil) }
+    private var repairProblem: String?
+    /// The job cannot always say itself that it fails, for example if there is no space for its small files.
+    private var isJobSilent = false
+    private static let silence = """
+        No backup has started for hours. Make sure that this Mac has free space, and restart it if that does \
+        not help.
+        """
     private var isRepairing = false
     /// Whether the message was copied since the menu was opened.
     private(set) var hasCopied = false
@@ -36,41 +43,56 @@ final class AppModel {
     @ObservationIgnored let backend: any Backend
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let clock: () -> Date
+    /// In seconds. Stands still while the Mac sleeps, like the job.
+    @ObservationIgnored private let uptime: () -> TimeInterval
+    @ObservationIgnored private var nextRepair: TimeInterval = 0
+    /// The last sign that the job runs: when it was seen, and the attempt that was the last one then.
+    @ObservationIgnored private var sign: (time: TimeInterval, attempt: Date?)
     @ObservationIgnored private var notices = NoticeSchedule()
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var isMenuOpen = false
     private var request: Request?
+    /// The start of the backup that the user has stopped. That it failed is no news.
+    private var stopped: Date?
 
     /// Something that the background job has to do. It only shows in the state after a moment.
     private enum Request {
         case start(Date, lastAttempt: Date?)
-        case stop(Date)
+        case stop(Date, lastAttempt: Date?)
     }
 
     /// - Parameter restore: only for pictures of the menu.
     init(
         backend: any Backend, mac: any Mac, restore: RestoreModel? = nil,
-        clock: @escaping () -> Date = Date.init
+        clock: @escaping () -> Date = Date.init,
+        uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.backend = backend
         self.restore = restore ?? RestoreModel(backups: backend, mac: mac)
         self.mac = mac
         self.clock = clock
+        self.uptime = uptime
         now = clock()
+        sign = (uptime(), nil)
     }
 
     // MARK: Reading the state
 
-    /// Reads the state now and from then on.
+    /// Reads the state now and from then on. Once an hour, it also makes sure that macOS starts the backups.
     func watch() {
         watching?.cancel()
         watching = Task {
             while !Task.isCancelled {
+                // Not in this task, which ends when the menu opens.
+                if uptime() >= nextRepair { Task { await repairJob() } }
                 await refresh()
                 try? await Task.sleep(for: interval)
             }
         }
     }
+
+    /// For tests.
+    func stopWatching() { watching?.cancel() }
 
     /// How long to wait until the state is read again.
     var interval: Duration {
@@ -99,6 +121,8 @@ final class AppModel {
             new = .known(try await backend.situation())
         } catch is DamagedSettings {
             new = .damagedSettings
+        } catch let error as UnreadableStatus {
+            new = .unreadable(mac.short(error.reason))
         } catch {
             new = .unreadable(mac.words(for: error))
         }
@@ -109,30 +133,32 @@ final class AppModel {
         state = new
         self.mayNotify = mayNotify
         checkRequest()
+        checkJob()
         guard mayNotify else {
             // Nothing is shown now, so everything is new once notifications are on.
             notices = NoticeSchedule()
             return
         }
-        if var notice = notices.notice(for: new, jobProblem: jobProblem, now: now) {
+        if !wasStopped, var notice = notices.notice(for: shown, jobProblem: jobProblem, now: now) {
             notice.text = mac.short(notice.text)
             await mac.notify(notice)
         }
     }
 
-    /// Makes sure that macOS starts the backups. Call it each time the app is opened.
+    /// Makes sure that macOS starts the backups.
     func repairJob() async {
         guard !isRepairing else { return }
         isRepairing = true
+        nextRepair = uptime() + 60 * 60
         defer { isRepairing = false }
         do {
             try await backend.repairBackgroundJob()
-            jobProblem = nil
+            repairProblem = nil
         } catch is DamagedSettings {
             // The state says so already.
-            jobProblem = nil
+            repairProblem = nil
         } catch {
-            jobProblem = mac.words(for: error)
+            repairProblem = mac.words(for: error)
         }
         await refresh()
     }
@@ -141,7 +167,10 @@ final class AppModel {
     ///
     /// - Parameter jobProblem: why macOS may not start it.
     func setupFinished(jobProblem: String?) async {
-        self.jobProblem = jobProblem
+        repairProblem = jobProblem
+        nextRepair = uptime() + 60 * 60
+        // Finishing setup starts it, and launchd may need a moment.
+        if jobProblem == nil { request = .start(clock(), lastAttempt: nil) }
         await refresh()
         watch()
     }
@@ -186,12 +215,18 @@ final class AppModel {
 
     func stop() async {
         guard canStop else { return }
-        await ask(.stop(clock())) { try await self.backend.stop() }
+        await ask(.stop(clock(), lastAttempt: state.status?.lastAttempt?.start)) {
+            try await self.backend.stop()
+        }
     }
 
-    /// Copies what the menu says, for example for a question to somebody else.
+    /// Copies what the menu says, for example for a question to somebody else. Only here are the technical
+    /// reasons.
     func copyMessage() {
-        mac.copy([details, problem].compactMap { $0 }.joined(separator: " "), isSecret: false)
+        let reason =
+            if case .unreadable(let reason) = state { reason } else { state.status?.damage }
+        mac.copy(
+            [details, problem, reason].compactMap { $0 }.joined(separator: " "), isSecret: false)
         hasCopied = true
     }
 
@@ -218,9 +253,15 @@ final class AppModel {
                 request = nil
                 problem = "The backup has not started. Please try again."
             }
-        case .stop(let date):
+        case .stop(let date, let lastAttempt):
             if !isRunning {
                 request = nil
+                // Unless it was finished just before.
+                if let last = state.status?.lastAttempt, last.start != lastAttempt,
+                    case .failed = last.outcome
+                {
+                    stopped = last.start
+                }
             } else if now.timeIntervalSince(date) > 90 {
                 request = nil
                 problem = "The backup is still running. Please try again."
@@ -229,7 +270,29 @@ final class AppModel {
         }
     }
 
+    /// Every hour there is a new attempt, whatever comes of it.
+    private func checkJob() {
+        if case .known(.idle(let status)) = state, status.lastAttempt?.start == sign.attempt {
+            isJobSilent = uptime() - sign.time > 3 * 60 * 60
+        } else {
+            sign = (uptime(), state.status?.lastAttempt?.start)
+            isJobSilent = false
+        }
+    }
+
+    private var wasStopped: Bool {
+        stopped != nil && state.status?.lastAttempt?.start == stopped
+    }
+
     // MARK: Words
+
+    /// The state as the user should see it, who knows what they have just asked for.
+    private var shown: State {
+        guard case .known(.idle(let status)) = state else { return state }
+        if case .start = request { return .known(.running(nil, status)) }
+        let isCalm = wasStopped && !status.hasLastingProblem(now: now)
+        return isCalm ? .known(.stopped(status)) : state
+    }
 
     /// The state in very few words.
     var title: String {
@@ -238,7 +301,7 @@ final class AppModel {
         case .stop: return "Stopping"
         case nil: break
         }
-        switch state {
+        switch shown {
         case .loading: return "One moment"
         case .unreadable, .damagedSettings: return "Needs your attention"
         case .known(let situation):
@@ -248,11 +311,11 @@ final class AppModel {
     }
 
     /// The state in a few sentences.
-    var text: String { withJobProblem(state.words(now: now)) }
+    var text: String { withJobProblem(shown.words(now: now)) }
 
     /// Everything that is known. More than ``text`` only if the backups are damaged.
     var details: String {
-        guard case .known(let situation) = state else { return text }
+        guard case .known(let situation) = shown else { return text }
         return withJobProblem(situation.details(now: now))
     }
 
@@ -263,7 +326,7 @@ final class AppModel {
     var isDamaged: Bool { state.status?.damage != nil }
 
     /// Whether something is wrong, also while a backup runs.
-    var needsAttention: Bool { jobProblem != nil || state.needsAttention(now: now) }
+    var needsAttention: Bool { jobProblem != nil || shown.needsAttention(now: now) }
 
     /// Whether the way on is to set up Backfetch.
     var needsSetup: Bool { state == .known(.notSetUp) || state == .damagedSettings }
@@ -288,13 +351,13 @@ final class AppModel {
             again.
             """
         return restore.isRunning
-            ? "A restore is still running. If you quit now, files may be missing from it. \(backups)"
+            ? "A restore is still running. If you quit now, it stays unfinished. \(backups)"
             : backups
     }
 
     /// What the dog in the menu bar does.
     var dog: Situation.Dog {
-        switch state {
+        switch shown {
         case .loading: .checking
         case .unreadable, .damagedSettings: .needsAttention
         case .known(let situation):
@@ -327,14 +390,16 @@ extension AppModel.State {
     /// The lasting status, if it is known.
     var status: Status? {
         switch self {
-        case .known(.idle(let status)), .known(.running(_, let status)): status
+        case .known(.idle(let status)), .known(.running(_, let status)),
+            .known(.stopped(let status)):
+            status
         case .loading, .unreadable, .damagedSettings, .known(.notSetUp): nil
         }
     }
 
     func needsAttention(now: Date) -> Bool {
         switch self {
-        case .loading, .known(.notSetUp): false
+        case .loading, .known(.notSetUp), .known(.stopped): false
         case .unreadable, .damagedSettings: true
         case .known(.idle(let status)): status.needsAttention(now: now)
         case .known(.running(_, let status)):
@@ -346,7 +411,7 @@ extension AppModel.State {
     func words(now: Date) -> String {
         switch self {
         case .loading: "Looking at your backups."
-        case .unreadable(let reason): "Backfetch cannot tell how your backups are. \(reason)"
+        case .unreadable(let reason): UnreadableStatus(reason: reason).description
         case .damagedSettings: DamagedSettings().description
         case .known(let situation): situation.words(now: now)
         }

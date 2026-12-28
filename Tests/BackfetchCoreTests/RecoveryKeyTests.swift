@@ -85,7 +85,7 @@ struct RecoveryKeyTests {
 
     @Test func doesNotPrintItself() throws {
         let key = try RecoveryKey(typed: example)
-        let sheet = RecoverySheet(repository: "/a", region: nil, key: key)
+        let sheet = RecoverySheet(folder: "/a", key: key)
         for text in ["\(key)", String(reflecting: key), "\(sheet)", "\([key])"] {
             #expect(!text.contains("abcd"))
         }

@@ -276,7 +276,8 @@ struct RealProgramTests {
         // The other one either came to the lock too late, or was so late that a backup was no longer due.
         let outputs = try jobs.map { try String(contentsOf: $0.output, encoding: .utf8) }
         #expect(outputs.contains(""))
-        #expect(outputs.allSatisfy { ["", "Another backup is already running.\n"].contains($0) })
+        #expect(
+            outputs.allSatisfy { $0.isEmpty || $0.hasPrefix("Another backup is already running.") })
     }
 
     @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {

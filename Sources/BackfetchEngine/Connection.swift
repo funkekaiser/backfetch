@@ -85,7 +85,10 @@ public struct MissingSecret: Error, Equatable, CustomStringConvertible {
     /// What is missing, in plain words.
     public var name: String
     /// For the user.
-    public var description: String { "The \(name) is missing from the keychain." }
+    public var description: String {
+        "Backfetch cannot read the \(name), because the keychain does not have it. Enter the recovery key "
+            + "again in Settings."
+    }
 }
 
 /// The destination holds a different backup than the one that was set up.

@@ -4,6 +4,7 @@ import SwiftUI
 /// The settings window.
 struct SettingsView: View {
     @Bindable var model: SettingsModel
+    var changePlace: () -> Void
     @State private var selected: Set<String> = []
     @State private var isShowingNeverBackedUp = false
 
@@ -81,7 +82,11 @@ struct SettingsView: View {
             }
             Section("Backups") {
                 LabeledContent("Backups go to") {
-                    Text(destination).multilineTextAlignment(.trailing).textSelection(.enabled)
+                    HStack {
+                        Text(destination).multilineTextAlignment(.trailing).textSelection(.enabled)
+                        Button("Change…", action: changePlace)
+                            .accessibilityLabel("Change where the backups go")
+                    }
                 }
                 LabeledContent("Recovery sheet") {
                     Button("Show or Print…") { Task { await model.showSheet() } }

@@ -59,7 +59,7 @@ struct NoticeSchedule {
     private static func problems(in state: AppModel.State) -> Set<Problem>? {
         let status: Status
         switch state {
-        case .loading: return nil
+        case .loading, .known(.stopped): return nil
         case .unreadable, .damagedSettings: return [.unreadable]
         case .known(.notSetUp): return []
         case .known(.running(_, let before)):

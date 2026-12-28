@@ -44,7 +44,7 @@ struct DetailsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(settings.mac.short(item.path)).fontWeight(.medium).lineLimit(2)
                     .truncationMode(.middle)
-                Text(settings.mac.short(item.reason)).foregroundStyle(.secondary)
+                Text(settings.mac.short(item.explanation)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if item.hasDoubtfulCopy {
                     Text("There is a copy in the backup, but it may not be usable.")

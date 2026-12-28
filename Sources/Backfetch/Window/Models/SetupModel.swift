@@ -24,6 +24,10 @@ final class SetupModel {
     }
 
     private(set) var step = Step.destination
+    /// Those of this setup. If only the place changes, what is backed up stays as it is.
+    let steps: [Step]
+    /// Whether there are backups in another place already.
+    var isChange: Bool { !steps.contains(.files) }
     /// Whether something is going on that takes a moment.
     private(set) var isBusy = false
     private(set) var problem: String?
@@ -56,7 +60,7 @@ final class SetupModel {
     /// Whether the first step opens backups that exist, to restore from them, instead of beginning new ones.
     private(set) var opensExisting = false
     /// The recovery key of those backups.
-    var typedKey = "" { didSet { problem = nil } }
+    var typedKey = "" { didSet { if typedKey != oldValue { problem = nil } } }
 
     @ObservationIgnored private let backend: any Backend
     @ObservationIgnored private let mac: any Mac
@@ -65,13 +69,15 @@ final class SetupModel {
     @ObservationIgnored private var work: Task<Void, Never>?
 
     /// - Parameters:
+    ///   - isChange: whether setup was finished before, and only the place for the backups changes.
     ///   - onOpen: called with existing backups that the user has opened.
     ///   - onFinish: called when setup is finished, with the reason if macOS has not started the first backup.
     init(
-        backend: any Backend, mac: any Mac,
+        backend: any Backend, mac: any Mac, isChange: Bool = false,
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
         onFinish: @escaping (String?) async -> Void = { _ in }
     ) {
+        steps = Step.allCases.filter { !isChange || ![.files, .folders].contains($0) }
         self.onOpen = onOpen
         self.backend = backend
         self.mac = mac
@@ -120,8 +126,9 @@ final class SetupModel {
                 try await self.backend.prepare(self.destination())
                 self.groups = RecoveryKey.randomGroups()
                 self.typed = [:]
-                self.step = .files
+                if !self.isChange { self.step = .files }
             }
+            if isChange, problem == nil, !Task.isCancelled { await showSheet() }
         case .files:
             step = .folders
         case .folders:
@@ -156,7 +163,8 @@ final class SetupModel {
         problem = nil
         sheet = nil
         if opensExisting { return chooseExisting(false) }
-        guard let before = Step(rawValue: step.rawValue - 1) else { return }
+        guard let index = steps.firstIndex(of: step), index > 0 else { return }
+        let before = steps[index - 1]
         if before == .sheet { await showSheet() } else { step = before }
     }
 
@@ -294,7 +302,7 @@ final class SetupModel {
 
     private func showSheet() async {
         await perform {
-            let sheet = try await self.backend.recoverySheet()
+            let sheet = try await self.backend.recoverySheet(forSetup: true)
             try Task.checkCancellation()
             self.sheet = sheet
             self.step = .sheet

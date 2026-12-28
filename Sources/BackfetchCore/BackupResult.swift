@@ -42,6 +42,24 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
         self.reason = reason
         self.hasDoubtfulCopy = hasDoubtfulCopy
     }
+
+    /// The ``reason`` for the user, with what to do about the most common ones.
+    public var explanation: String {
+        let reason = reason.lowercased()
+        // macOS answers with the first if the user has not allowed it, and with the second if the file belongs
+        // to somebody else.
+        if reason.hasSuffix("operation not permitted") {
+            return
+                "macOS does not let Backfetch open this. Allow it in System Settings under Privacy & "
+                + "Security."
+        }
+        if reason.hasSuffix("permission denied") {
+            return
+                "Your user account may not open this. You can change that in Finder, with Get Info under "
+                + "Sharing & Permissions."
+        }
+        return self.reason
+    }
 }
 
 /// Collects restic's messages during a backup and decides the result.

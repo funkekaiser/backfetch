@@ -27,7 +27,7 @@ struct LaunchJobTests {
             """#
         ).executable
         job = LaunchJob(
-            program: URL(filePath: "/Applications/Backfetch.app/Contents/MacOS/Backfetch"),
+            program: try scratch.fakeApp(),
             folder: scratch.url.appending(path: "Library/LaunchAgents"), launchctl: script)
     }
 
@@ -59,7 +59,7 @@ struct LaunchJobTests {
         #expect(
             try plist("app.backfetch.login") == [
                 "Label": "app.backfetch.login",
-                "ProgramArguments": ["/usr/bin/open", "-g", "/Applications/Backfetch.app"],
+                "ProgramArguments": ["/usr/bin/open", "-g", "-b", "app.backfetch.Backfetch"],
                 "RunAtLoad": true, "AssociatedBundleIdentifiers": ["app.backfetch.Backfetch"],
             ])
         let file = job.folder.appending(path: "app.backfetch.job.plist").path
@@ -75,7 +75,7 @@ struct LaunchJobTests {
         #expect(try !job.repair(store: store))
         // The app was moved.
         var moved = job
-        moved.program = URL(filePath: "/Users/Shared/Backfetch.app/Contents/MacOS/Backfetch")
+        moved.program = try scratch.fakeApp(in: "Shared")
         #expect(try moved.repair(store: store))
         #expect(try !moved.repair(store: store))
         // launchd no longer knows the job.
@@ -98,9 +98,10 @@ struct LaunchJobTests {
         // Not written again without a reason.
         try job.setOpensAtLogin(true)
         #expect(try number() == first)
-        job.program = URL(filePath: "/Users/Shared/Backfetch.app/Contents/MacOS/Backfetch")
+        // Also not after a move, because it does not contain the path.
+        job.program = try scratch.fakeApp(in: "Shared")
         try job.setOpensAtLogin(true)
-        #expect(try number() != first)
+        #expect(try number() == first)
         #expect(try Data(contentsOf: URL(filePath: file)) == job.loginPlist())
         try job.setOpensAtLogin(false)
         #expect(!FileManager.default.fileExists(atPath: file))
@@ -113,6 +114,10 @@ struct LaunchJobTests {
             try job.repair(store: store)
         }
         #expect(!isRepaired)
+        // But it is said if the program is no longer there.
+        var moved = job
+        moved.program = scratch.url.appending(path: "Backfetch.app/Contents/MacOS/Backfetch")
+        #expect(throws: LaunchProblem.moved) { try moved.repair(store: store) }
         #expect(!calls().contains { $0.hasPrefix("boot") })
         #expect(try job.repair(store: store))
     }
@@ -151,9 +156,11 @@ struct LaunchJobTests {
                 "/private/var/folders/x/AppTranslocation/1/d/Backfetch.app/Contents/MacOS/Backfetch"
         )
         #expect(throws: LaunchProblem.notMoved) { try other.install() }
-        #expect(throws: LaunchProblem.notMoved) { try other.setOpensAtLogin(true) }
         other.program = URL(filePath: "/work/.build/debug/Backfetch")
         #expect(throws: LaunchProblem.noApp) { try other.install() }
+        // Moved away while it was open.
+        try FileManager.default.removeItem(at: scratch.url.appending(path: "Applications"))
+        #expect(throws: LaunchProblem.moved) { try job.install() }
         #expect(calls().isEmpty && !FileManager.default.fileExists(atPath: job.folder.path))
     }
 }

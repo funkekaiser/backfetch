@@ -24,6 +24,15 @@ final class Scratch: Sendable {
         try Data(text.utf8).write(to: file)
     }
 
+    /// An empty program in an app of its own. Returns the program.
+    func fakeApp(in folder: String = "Applications") throws -> URL {
+        let program = "\(folder)/Backfetch.app/Contents/MacOS/Backfetch"
+        try write("", to: program)
+        let file = url.appending(path: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
+    }
+
     /// A runner for the pinned restic and a repository in this folder.
     func restic(password: String = "test-password") -> ResticRunner {
         let root = URL(filePath: #filePath)

@@ -379,7 +379,7 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .restic(.noRepository, _):
-            "There is no backup at this destination."
+            "The backup folder is no longer in its place. If it was moved or renamed, put it back."
         case .restic(.locked, _):
             "Another program is using the backup right now. Try again later."
         case .restic(.wrongPassword, _):
@@ -392,7 +392,8 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
             "The backup destination did not answer in time."
                 + (reason.map { " Last problem: \($0)" } ?? "")
         case .alreadyExists:
-            "There is already a backup at this destination. It was not changed."
+            "There is already a backup in this folder. It was not changed. Enter another folder for the new "
+                + "backups. To get files back from this one, click “Restore from an Existing Backup”."
         case .damaged(let detail):
             "The check found problems in the backup: \(detail)"
         case .foundOnlyOnce(let detail):

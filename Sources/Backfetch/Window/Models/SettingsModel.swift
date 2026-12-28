@@ -152,7 +152,7 @@ final class SettingsModel {
 
     /// macOS asks for Touch ID or the password first.
     func showSheet() async {
-        await perform { self.sheet = try await self.backend.recoverySheet() }
+        await perform { self.sheet = try await self.backend.recoverySheet(forSetup: false) }
     }
 
     func hideSheet() { sheet = nil }

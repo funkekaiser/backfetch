@@ -23,6 +23,8 @@ public final class Setup: Sendable {
     private struct Prepared {
         var destination: Destination
         var repositoryID: String
+        /// The keys for its storage. Not saved yet, because the backups may still need those of the old place.
+        var secrets: [String: String]
     }
     private let prepared = Mutex<Prepared?>(nil)
 
@@ -34,15 +36,9 @@ public final class Setup: Sendable {
     ///   - restic: the restic program.
     ///   - cacheDirectory: restic's cache.
     ///   - home: the full path of the home folder.
-    public convenience init(
-        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String
-    ) {
-        self.init(
-            store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
-            home: home, confirmOwner: OwnerCheck.ask)
-    }
-
-    /// For tests.
+    ///   - questions: only tests have their own.
+    ///   - confirmOwner: returns if the user may see the key, see ``OwnerCheck``. Never left out, or a test could
+    ///     ask a real question.
     init(
         store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String,
         questions: FolderQuestions? = nil, limit: TimeInterval = 120,
@@ -79,17 +75,14 @@ public final class Setup: Sendable {
         try await onOwnThread { [questions] in try questions.ask(scope, shouldStop: $0) }
     }
 
-    /// See ``Backend/recoverySheet()``.
-    public func recoverySheet() async throws -> RecoverySheet {
-        let destination: Destination
-        if let settings = try usableSettings() {
-            try await confirmOwner()
-            destination = settings.destination
-        } else if let prepared = prepared.withLock({ $0 }) {
-            destination = prepared.destination
-        } else {
+    /// See ``Backend/recoverySheet(forSetup:)``.
+    public func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
+        let settings = try usableSettings()
+        let prepared = prepared.withLock { $0?.destination }
+        guard let destination = forSetup ? prepared : settings?.destination else {
             throw SetupProblem.noDestination
         }
+        if settings != nil { try await confirmOwner() }
         return try await onOwnThread { _ in
             let key = try self.savedKey()
             switch destination {
@@ -97,13 +90,9 @@ public final class Setup: Sendable {
                 guard case .here(let path) = try Volumes.locate(folder) else {
                     throw DestinationNotConnected()
                 }
-                return RecoverySheet(
-                    repository: Destination.Folder.repository(at: path), region: nil, key: key)
-            case .sftp(let server):
-                return RecoverySheet(repository: server.repository, region: nil, key: key)
-            case .s3(let bucket):
-                return RecoverySheet(
-                    repository: bucket.repository, region: bucket.region, key: key)
+                return RecoverySheet(folder: path, key: key)
+            case .sftp(let server): return RecoverySheet(server: server, key: key)
+            case .s3(let storage): return RecoverySheet(storage: storage, key: key)
             }
         }
     }
@@ -117,7 +106,7 @@ public final class Setup: Sendable {
             }
             // Read again, because the backups will need this one, and not the one in our memory.
             try self.savedKey().confirm(keyGroups)
-            let settings = Configuration(
+            var settings = Configuration(
                 destination: prepared.destination, repositoryID: prepared.repositoryID,
                 host: try ThisMac.id(), selection: selection)
             // Something that every backup would refuse has to come out now.
@@ -125,12 +114,16 @@ public final class Setup: Sendable {
 
             try BackupLock.run(in: self.store, now: .now) { _ in
                 do {
-                    guard try self.finishedSettings() == nil else {
-                        throw SetupProblem.alreadySetUp
+                    if var old = try self.finishedSettings() {
+                        // Only the place changes.
+                        old.destination = settings.destination
+                        old.repositoryID = settings.repositoryID
+                        settings = old
                     }
                 } catch is DamagedSettings {
                     try self.store.putAside(FileName.config, now: .now)
                 }
+                try self.replaceSecrets(with: prepared.secrets)
                 // One from another Mac or an earlier setup would say that there are backups. Removed first, so
                 // that the new settings never go with it.
                 try self.store.remove(FileName.status)
@@ -203,7 +196,6 @@ public final class Setup: Sendable {
     private func prepare(
         _ new: NewDestination, shouldStop: @escaping @Sendable () -> String?
     ) throws {
-        guard try usableSettings() == nil else { throw SetupProblem.alreadySetUp }
         // If this fails, the setup must not go on with an earlier destination.
         prepared.withLock { $0 = nil }
 
@@ -213,14 +205,16 @@ public final class Setup: Sendable {
         // The key is saved before the repository exists. The other way round, a setup that was broken off could
         // leave a repository that nobody can open.
         let key = try savedOrNewKey()
-        let connection = connection(TypedSecrets(values: s3Secrets))
+        var connection = connection(TypedSecrets(values: s3Secrets))
+        if case .sftp = destination { connection.store = try storeForOtherServer() }
         guard let runner = try connection.runner(for: destination, password: key.text) else {
             throw DestinationNotConnected()
         }
         let repositoryID = try create(Repository(restic: runner), shouldStop: shouldStop)
-        // Only now, because they are known to work.
-        try replaceSecrets(with: s3Secrets)
-        prepared.withLock { $0 = Prepared(destination: destination, repositoryID: repositoryID) }
+        prepared.withLock {
+            $0 = Prepared(
+                destination: destination, repositoryID: repositoryID, secrets: s3Secrets)
+        }
     }
 
     /// The destination and the keys for its storage, if it needs some.
@@ -422,7 +416,6 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
 
     init(_ description: String) { self.description = description }
 
-    static let alreadySetUp = SetupProblem("Backfetch is already set up on this Mac.")
     static let noDestination = SetupProblem("First choose where the backups go.")
     static let diskIsGone = SetupProblem(
         "This disk is no longer connected. Connect it and choose the folder again.")
@@ -433,8 +426,8 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
             + "empty folder.")
 
     static let noBackup = SetupProblem(
-        "There is no backup in this place. It is the line “Repository” on your recovery sheet. On a disk, choose "
-            + "the backup folder itself, which contains a file named “config”.")
+        "There is no backup in this place. Compare it with your recovery sheet. On a disk, choose the "
+            + "backup folder itself, which contains a file named “config”.")
 
     static func noAccess(_ failure: POSIXFailure) -> SetupProblem {
         SetupProblem(
@@ -444,9 +437,10 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
 
     static func unreadableKey(_ failure: KeychainFailure) -> SetupProblem {
         SetupProblem(
-            "There is a recovery key from an earlier setup, but Backfetch cannot read it. \(failure) If "
-                + "that does not help, open the app Keychain Access, delete the entry “Backfetch” with the "
-                + "account “\(SecretName.recoveryKey)”, and set up Backfetch again. Backups made with "
-                + "the old key can then only be opened with its recovery sheet.")
+            "There is a recovery key from an earlier setup, but Backfetch cannot read it "
+                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, open "
+                + "the app Keychain Access, delete the entry “Backfetch” with the account "
+                + "“\(SecretName.recoveryKey)”, and set up Backfetch again. Backups made with the old key can "
+                + "then only be opened with its recovery sheet.")
     }
 }

@@ -57,8 +57,43 @@ final class RealProgram: Sendable {
 
     deinit {
         killJob()
+        // The folder cannot be removed while the disk is mounted in it.
+        if FileManager.default.fileExists(atPath: disk.path + ".dmg") {
+            _ = try? Self.hdiutil(["detach", "-force", disk.path])
+        }
         try? FileManager.default.removeItem(at: folder)
     }
+
+    // MARK: A backup disk
+
+    /// Where the disk image is mounted.
+    var disk: URL { folder.appending(path: "disk", directoryHint: .isDirectory) }
+
+    func createDisk() throws {
+        try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
+        try hdiutil(
+            "create", "-size", "40m", "-fs", "HFS+", "-volname", "Test", disk.path + ".dmg")
+        try attachDisk()
+    }
+
+    func attachDisk() throws {
+        try hdiutil(
+            "attach", "-nobrowse", "-noautoopen", "-mountpoint", disk.path, disk.path + ".dmg")
+    }
+
+    func detachDisk() throws { try hdiutil("detach", "-force", disk.path) }
+
+    private func hdiutil(_ arguments: String...) throws {
+        let (code, errors) = try Self.hdiutil(arguments)
+        try #require(code == 0, "\(errors)")
+    }
+
+    private static func hdiutil(_ arguments: [String]) throws -> (code: Int32, errors: String) {
+        let result = try Tool.run(URL(filePath: "/usr/bin/hdiutil"), arguments, timeout: 60)
+        return (result.code, result.errors)
+    }
+
+    // MARK: Running it
 
     /// What the app works with, put together as in the program itself.
     func backend() throws -> LiveBackend { try TestSurroundings(folder: folder).backend() }

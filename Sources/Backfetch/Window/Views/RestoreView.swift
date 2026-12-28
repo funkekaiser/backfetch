@@ -226,8 +226,10 @@ struct RestoreView: View {
             switch result {
             case .complete:
                 Text("Your files are back").font(.heading).accessibilityAddTraits(.isHeader)
-                Text("Everything you chose is in the folder “\(folder.lastPathComponent)”.")
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    "Everything you chose is in the folder “\(folder.lastPathComponent)”, inside the same folders as before."
+                )
+                .fixedSize(horizontal: false, vertical: true)
                 if model.isFromIncompleteBackup {
                     ProblemText(
                         "But this backup is incomplete. If something is missing, look in another one."
@@ -257,15 +259,17 @@ struct RestoreView: View {
     private func stopped(_ folder: URL) -> some View {
         page {
             Text("The restore was stopped").font(.heading).accessibilityAddTraits(.isHeader)
-            Text("What was restored until then is in the folder “\(folder.lastPathComponent)”.")
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "What was restored until then is in the folder “\(folder.lastPathComponent)”. The last files in it may be cut off."
+            )
+            .fixedSize(horizontal: false, vertical: true)
             resultButtons(folder)
         }
     }
 
     private func failed(_ reason: String) -> some View {
         page {
-            Text("Nothing was restored").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("The restore did not work").font(.heading).accessibilityAddTraits(.isHeader)
             ProblemText(reason)
             Button("Back to the Backups", action: model.closeResult).controlSize(.large)
         }
@@ -273,7 +277,7 @@ struct RestoreView: View {
 
     private func resultButtons(_ folder: URL) -> some View {
         HStack {
-            Button("Show in Finder") { model.mac.showInFinder(folder) }
+            Button("Show in Finder") { model.showInFinder(folder) }
                 .buttonStyle(.borderedProminent)
             Button("Back to the Backups", action: model.closeResult)
         }

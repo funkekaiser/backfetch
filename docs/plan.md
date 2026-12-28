@@ -251,7 +251,7 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
 
 ### When a backup runs
 
-Built. The end of setup turns it on, and the app repairs it each time it opens.
+Built. The end of setup turns it on, and the app repairs it when it opens and then every hour.
 
 - **macOS (launchd) starts every backup:** hourly, at login, when a disk is connected, and for "Back up
   now". None depends on the app being open. The app itself opens at login, unless that is turned off in the

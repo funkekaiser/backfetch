@@ -106,7 +106,8 @@ status names the problem and the time of the next try.
 - **How much a removal frees:** the data of all backups minus the data of those that would stay. Their own
   sizes say nothing, because backups share data ([tested](restic-findings.md#space)).
 - **Servers and cloud storage** seldom get full, so they have a size limit: what must be freed is the size
-  of the backups minus the limit, and 2% more, so that this is not needed every hour. Setup suggests twice the size of the files. It can be changed.
+  of the backups minus the limit, and 2% more, so that this is not needed every hour. Setup suggests twice
+  the size of the files. It can be changed.
 
 **The check** also reads a part of the stored data, in turn: a twelfth on a disk, 1/256 on a server. It may
 take 12 hours, and no backup runs meanwhile. Damage counts only if a second check finds some too, because a

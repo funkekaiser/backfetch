@@ -6,7 +6,7 @@ How the code is organised and why. What to build, in which order, and the rules 
 ## Modules
 
 ```
-                  Backfetch.app                         planned; thin: windows, text,
+                  Backfetch.app                         thin, mostly planned: windows, text,
                          │                              arguments, launchd
                   BackfetchEngine                       touches the Mac: processes, files,
                          │                              Keychain, volumes, iCloud
@@ -19,7 +19,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 |---|---|---|
 | `BackfetchCore` | config and status types, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, one backup from start to end | print, or know about a user interface |
-| `Backfetch` (planned) | windows, menu, Terminal commands, the launchd job | contain backup logic |
+| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. So far only the frame, in which each part says that it is not built | contain backup logic |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -30,7 +30,8 @@ space, restic's output) is passed in as a value.
 ## One program (planned)
 
 `Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` as the
-background job, and with `cli` from Terminal, through a small script named `backfetch`.
+background job, and with `cli` from Terminal, through a small script named `backfetch`. Only `Program.swift` tells
+them apart.
 
 **Only the job makes backups, and only launchd starts it,** also for "Back up now". "Stop" is a signal that
 launchd passes on.
@@ -97,6 +98,8 @@ A stop works during every step. The scan and restic end at once. The short steps
 | A file with a doubtful copy in the snapshot counts as another gap than a missing one | a copy that may be unusable is better than none |
 | The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
 | One program for app, job and Terminal (planned) | macOS ties Keychain items and folder permissions to a program |
+| `main` is not `async` | the window app would run inside a task of the main actor and hold up everything else there |
+| [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
 | State in files instead of messages between programs (planned) | a backup must not depend on the app, and a file can still be read after a crash |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |

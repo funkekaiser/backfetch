@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import BackfetchEngine
@@ -51,6 +52,28 @@ struct VolumesTests {
         try copy.detach()
         #expect(try path(of: Volumes.locate(folder)).hasSuffix("/a"))
         withExtendedLifetime((disk, copy)) {}
+    }
+
+    /// Once a disk is gone, the folder below its mount point answers with the ID of the startup disk.
+    @Test func aDiskThatIsBeingEjectedIsNotTakenForTheStartupDisk() throws {
+        let disk = try MemoryDisk(at: scratch.url.appending(path: "disk"))
+        let startup = try Volumes.destination(for: scratch.url)
+        let isDone = Mutex(false)
+        let looking = DispatchGroup()
+        looking.enter()
+        Thread.detachNewThread {
+            while !isDone.withLock({ $0 }) {
+                #expect(throws: Never.self) { try Volumes.locate(startup) }
+            }
+            looking.leave()
+        }
+        for _ in 0..<40 {
+            try? disk.unmount()
+            try? disk.mount()
+        }
+        isDone.withLock { $0 = true }
+        looking.wait()
+        withExtendedLifetime(disk) {}
     }
 
     @Test func refusesALinkThatLeavesTheDisk() throws {

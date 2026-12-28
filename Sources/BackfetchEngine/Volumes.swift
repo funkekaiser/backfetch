@@ -90,6 +90,8 @@ public enum Volumes {
         // drives are left out because one that does not answer could block us.
         let found = try mounted().filter {
             $0.isLocal && !$0.isSnapshot && uuid(ofVolumeAt: $0.mountPoint) == folder.volume
+                // If a disk was ejected just now, the folder below it has answered, on the startup disk.
+                && (try? isOnVolume($0.mountPoint, $0)) == true
         }
         guard let volume = found.first else { return .notConnected }
         guard found.count == 1 else {

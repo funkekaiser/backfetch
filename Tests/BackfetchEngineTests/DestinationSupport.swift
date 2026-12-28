@@ -201,7 +201,7 @@ final class TestDisk {
 }
 
 /// A disk in memory. Unlike an image in a file, macOS takes it for another disk.
-final class MemoryDisk {
+final class MemoryDisk: Sendable {
     private let device: String
     private let mountPoint: URL
 
@@ -213,14 +213,20 @@ final class MemoryDisk {
         let output = try Self.run("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
         device = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
         try Self.run("/sbin/newfs_hfs", "-v", "Test", device)
-        try Self.run("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, mountPoint.path)
+        try mount()
     }
 
     deinit {
         // Together, even with force, macOS often says that the disk is busy.
-        _ = try? Self.run("/sbin/umount", "-f", mountPoint.path)
+        try? unmount()
         _ = try? Self.run("/usr/bin/hdiutil", "detach", "-force", device)
     }
+
+    func mount() throws {
+        try Self.run("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, mountPoint.path)
+    }
+
+    func unmount() throws { try Self.run("/sbin/umount", "-f", mountPoint.path) }
 
     @discardableResult
     private static func run(_ program: String, _ arguments: String...) throws -> String {

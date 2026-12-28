@@ -118,21 +118,18 @@ struct StatusTests {
         #expect(Status().isCompleteBackupTooOld(now: now))
     }
 
-    @Test func aProblemWithTheTidyUpIsMentioned() {
-        var status = status((1, .complete(vanished: [])))
+    @Test func theMostImportantProblemComesFirstAndNoneIsLeftOut() {
+        let many = (1...5).map { MissedItem(path: "/\($0)", reason: "no") }
+        var status = status((1, .incomplete(missed: many)))
+        status.damage = "pack x does not exist"
         status.tidyUpProblem = "no\nspace"
         #expect(
-            status.summary(now: now)
-                == "The last backup was complete (1 hour ago). "
-                + "Old backups are not being removed: no space.")
-    }
-
-    @Test func damageComesFirst() {
-        var status = status((1, .incomplete(missed: [])))
-        status.damage = "pack x does not exist"
-        #expect(
-            status.summary(now: now).hasPrefix(
-                "The stored backups are damaged, and some files may not be restorable: pack x"))
+            status.summary(now: now) == """
+                The stored backups are damaged, and some files may not be restorable: pack x does not \
+                exist. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
+                “/3” and 2 more. There is no complete backup yet. Old backups are not being removed: no \
+                space.
+                """)
     }
 
     private func due(daysAgo: Double, wasCheckClean: Bool = true) -> Status {
@@ -198,14 +195,14 @@ struct StatusTests {
             status((13 * 24, .complete(vanished: [])), (1, .incomplete(missed: [missed, missed])))
                 .summary(now: now)
                     == """
-                    The last backup is incomplete (1 hour ago): 2 files or folders were not backed \
-                    up properly. \
+                    The last backup is incomplete (1 hour ago). Not backed up properly: \
+                    “/Users/example/a”, “/Users/example/a”. \
                     Last complete backup: 13 days ago. A new one is overdue.
                     """)
         #expect(
             status((0, .incomplete(missed: []))).summary(now: now)
                 == """
-                The last backup is incomplete (just now): something may be missing. \
+                The last backup is incomplete (just now). Something may be missing. \
                 There is no complete backup yet.
                 """)
         #expect(

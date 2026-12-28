@@ -98,8 +98,7 @@ public struct Status: Codable, Equatable, Sendable {
 
 extension Status {
     /// How old the last complete backup may get before the user is warned: 3 days.
-    public static let defaultLimit: TimeInterval = 3 * 24 * 60 * 60
-
+    private static let limit: TimeInterval = 3 * day
     private static let day: TimeInterval = 24 * 60 * 60
 
     /// Whether to tidy up after this backup.
@@ -126,55 +125,54 @@ extension Status {
     }
 
     /// Whether to warn that there is no recent complete backup. Also true if there is none at all.
-    public func isCompleteBackupTooOld(now: Date, limit: TimeInterval = defaultLimit) -> Bool {
+    public func isCompleteBackupTooOld(now: Date) -> Bool {
         guard let lastComplete else { return true }
         let age = now.timeIntervalSince(lastComplete)
         // A date in the future means that the clock was wrong, so the real age is unknown.
-        return age < 0 || age > limit
+        return age < 0 || age > Self.limit
     }
 
-    /// The state in a few sentences. Unless the last attempt was complete, it also says how old the last
-    /// complete backup is. Whatever the state, it says when that is too long ago.
-    public func summary(now: Date, limit: TimeInterval = defaultLimit) -> String {
-        var text = mainSummary(now: now, limit: limit)
+    /// The state in a few sentences, the same for all places that show it: the most important problem first, and
+    /// none left out.
+    public func summary(now: Date) -> String {
+        var sentences: [String] = []
         if let damage {
-            text =
+            sentences.append(
                 "The stored backups are damaged, and some files may not be restorable: "
-                + "\(Self.sentence(damage)) \(text)"
+                    + Self.sentence(damage))
+        }
+        sentences.append(lastAttempt.map { Self.text(for: $0, now: now) } ?? "No backup yet.")
+        if let lastComplete {
+            if lastComplete != lastAttempt?.start {
+                sentences.append("Last complete backup: \(Self.age(of: lastComplete, now: now)).")
+            }
+            if isCompleteBackupTooOld(now: now) { sentences.append("A new one is overdue.") }
+        } else if lastAttempt != nil {
+            sentences.append("There is no complete backup yet.")
         }
         if let tidyUpProblem {
-            text += " Old backups are not being removed: \(Self.sentence(tidyUpProblem))"
+            sentences.append("Old backups are not being removed: \(Self.sentence(tidyUpProblem))")
         }
-        return text
+        return sentences.joined(separator: " ")
     }
 
-    private func mainSummary(now: Date, limit: TimeInterval) -> String {
-        guard let lastAttempt else { return "No backup yet." }
-        let age = Self.age(of: lastAttempt.start, now: now)
-        let overdue =
-            isCompleteBackupTooOld(now: now, limit: limit) ? " A new one is overdue." : ""
-        let completeBackup =
-            lastComplete.map { "Last complete backup: \(Self.age(of: $0, now: now)).\(overdue)" }
-            ?? "There is no complete backup yet."
-        switch lastAttempt.outcome {
+    private static func text(for attempt: Attempt, now: Date) -> String {
+        let age = age(of: attempt.start, now: now)
+        switch attempt.outcome {
         case .complete(let vanished):
-            var text = "The last backup was complete (\(age))."
-            if !vanished.isEmpty {
-                let files = Self.count(vanished.count, "file was", "files were")
-                text += " \(files) deleted or moved while it ran."
-            }
-            return text + overdue
+            let files = count(vanished.count, "file was", "files were")
+            return "The last backup was complete (\(age))."
+                + (vanished.isEmpty ? "" : " \(files) deleted or moved while it ran.")
         case .incomplete(let missed):
-            let gap =
-                missed.isEmpty
-                ? "something may be missing"
-                : Self.count(missed.count, "file or folder was", "files or folders were")
-                    + " not backed up properly"
-            return "The last backup is incomplete (\(age)): \(gap). \(completeBackup)"
+            let names = missed.prefix(3).map { "“\($0.path)”" }.joined(separator: ", ")
+            let others = missed.count > 3 ? " and \(missed.count - 3) more" : ""
+            return "The last backup is incomplete (\(age)). "
+                + (missed.isEmpty
+                    ? "Something may be missing." : "Not backed up properly: \(names)\(others).")
         case .failed(let reason):
-            return "The last backup failed (\(age)): \(Self.sentence(reason)) \(completeBackup)"
+            return "The last backup failed (\(age)): \(sentence(reason))"
         case .waitingForDisk:
-            return "Waiting for the backup disk to be connected. \(completeBackup)"
+            return "Waiting for the backup disk to be connected."
         }
     }
 

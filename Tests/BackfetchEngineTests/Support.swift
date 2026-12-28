@@ -108,8 +108,10 @@ final class Scratch: Sendable {
 
     /// Starts a restic command that takes many minutes, and returns once it has locked the repository. The
     /// repository has to contain some data. End it with a signal.
-    func startSlowRestic(_ arguments: [String]) throws -> ChildProcess {
-        let restic = restic()
+    func startSlowRestic(
+        _ arguments: [String], password: String = "test-password"
+    ) throws -> ChildProcess {
+        let restic = restic(password: password)
         let process = try ChildProcess(
             executable: restic.executable.path,
             arguments: ["--repo", restic.repository, "--no-cache", "--limit-download", "1"]
@@ -117,7 +119,10 @@ final class Scratch: Sendable {
             environment: ["RESTIC_PASSWORD": restic.password, "HOME": url.path],
             workingDirectory: nil)
         let locks = url.appending(path: "repo/locks").path
-        while try FileManager.default.contentsOfDirectory(atPath: locks).isEmpty {
+        // While restic writes the file, it has a longer, temporary name.
+        while try !FileManager.default.contentsOfDirectory(atPath: locks)
+            .contains(where: { $0.count == 64 })
+        {
             try #require(!process.waitForExit(seconds: 0.05), "restic ended too early")
         }
         return process

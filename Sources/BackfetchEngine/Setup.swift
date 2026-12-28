@@ -157,6 +157,47 @@ public final class Setup: Sendable {
         }
     }
 
+    // MARK: - Backups that exist already
+
+    /// See ``Backend/openExisting(_:key:)``.
+    public func openExisting(
+        _ place: NewDestination, key: RecoveryKey
+    ) async throws -> any StoredBackups {
+        try await onOwnThread { shouldStop in
+            var (destination, secrets) = try self.checked(
+                place, isForNewBackups: false, shouldStop: shouldStop)
+            secrets[SecretName.recoveryKey] = key.text
+            var connection = self.connection(TypedSecrets(values: secrets))
+            if case .sftp = destination { connection.store = try self.storeForOtherServer() }
+            guard let runner = try connection.runner(for: destination, password: key.text) else {
+                throw DestinationNotConnected()
+            }
+            var repository = Repository(restic: runner)
+            repository.shouldStop = shouldStop
+            let id: String
+            do {
+                id = try repository.open()
+            } catch RepositoryError.restic(.noRepository, _) {
+                throw SetupProblem.noBackup
+            }
+            // Only in memory, and only to find the same repository again.
+            let settings = Configuration(
+                destination: destination, repositoryID: id, host: "", selection: Selection())
+            return OpenedBackups(connection: connection, mayLock: false) { settings }
+        }
+    }
+
+    /// A folder with our SSH key where ssh finds the host key of the other server. The backups of this Mac read
+    /// theirs from our own folder, maybe at the same time.
+    private func storeForOtherServer() throws -> JSONStore {
+        let other = try JSONStore(folder: store.folder.appending(path: "other-server"))
+        let link = other.folder.appending(path: Destination.SFTP.keyFile).path
+        guard symlink("../\(Destination.SFTP.keyFile)", link) == 0 || errno == EEXIST else {
+            throw POSIXFailure("symlink")
+        }
+        return other
+    }
+
     // MARK: - Creating the repository
 
     private func prepare(
@@ -166,15 +207,8 @@ public final class Setup: Sendable {
         // If this fails, the setup must not go on with an earlier destination.
         prepared.withLock { $0 = nil }
 
-        let destination: Destination
-        var s3Secrets: [String: String] = [:]
-        switch new {
-        case .folder(let folder): destination = .folder(try checked(folder, shouldStop: shouldStop))
-        case .sftp(let server): destination = .sftp(server)
-        case .s3(let bucket, let keys):
-            destination = .s3(bucket)
-            s3Secrets = try Self.secrets(keys)
-        }
+        let (destination, s3Secrets) = try checked(
+            new, isForNewBackups: true, shouldStop: shouldStop)
 
         // The key is saved before the repository exists. The other way round, a setup that was broken off could
         // leave a repository that nobody can open.
@@ -189,9 +223,25 @@ public final class Setup: Sendable {
         prepared.withLock { $0 = Prepared(destination: destination, repositoryID: repositoryID) }
     }
 
+    /// The destination and the keys for its storage, if it needs some.
+    private func checked(
+        _ new: NewDestination, isForNewBackups: Bool, shouldStop: () -> String?
+    ) throws -> (Destination, secrets: [String: String]) {
+        switch new {
+        case .folder(let folder):
+            (
+                .folder(
+                    try checked(folder, isForNewBackups: isForNewBackups, shouldStop: shouldStop)),
+                [:]
+            )
+        case .sftp(let server): (.sftp(server), [:])
+        case .s3(let bucket, let keys): (.s3(bucket), try Self.secrets(keys))
+        }
+    }
+
     /// Refuses a folder that could not be used, or that no backup would find again.
     private func checked(
-        _ folder: URL, shouldStop: () -> String?
+        _ folder: URL, isForNewBackups: Bool, shouldStop: () -> String?
     ) throws -> Destination.Folder {
         // First, because opening it can make macOS ask, and a disk can hang.
         try FolderCheck.run(
@@ -200,7 +250,9 @@ public final class Setup: Sendable {
             guard try !Self.isLeftOverMountPoint(folder) else {
                 throw SetupProblem.diskIsGone
             }
-            let destination = try Volumes.destination(for: folder)
+            let destination = try Volumes.destination(
+                for: folder, isForNewBackups: isForNewBackups)
+            guard isForNewBackups else { return destination }
             guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
             // The same check as before each backup, but without exclusions: a cache or the Trash is no place for
             // a backup either.
@@ -359,6 +411,10 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     static let unfinishedRepository = SetupProblem(
         "This place contains a part of a backup that cannot be used. It was not changed. Choose another, "
             + "empty folder.")
+
+    static let noBackup = SetupProblem(
+        "There is no backup in this place. It is the line “Repository” on your recovery sheet. On a disk, choose "
+            + "the backup folder itself, which contains a file named “config”.")
 
     static func unreadableKey(_ failure: KeychainFailure) -> SetupProblem {
         SetupProblem(

@@ -131,52 +131,43 @@ public struct LiveBackend: Backend {
 
     // MARK: - Restoring
 
-    /// See ``Backend/snapshots()``.
-    public func snapshots() async throws -> [Snapshot] {
-        try await withRepository { repository in
-            try repository.snapshots().filter(\.isOurs).sorted { $0.time > $1.time }
-        }
-    }
-
-    /// See ``Backend/files(in:folder:)``.
-    public func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem] {
-        try await withRepository { try $0.files(in: snapshotID, folder: folder) }
+    /// See ``Backend/openExisting(_:key:)``.
+    public func openExisting(
+        _ place: NewDestination, key: RecoveryKey
+    ) async throws -> any StoredBackups {
+        try await setup.openExisting(place, key: key)
     }
 
     /// See ``Backend/versions(of:)``.
     public func versions(of path: String) async throws -> [FileVersion] {
-        try await withRepository { try $0.versions(of: path) }
+        try await ownBackups.withRepository { try $0.versions(of: path) }
     }
 
-    /// See ``Backend/restore(_:from:into:onProgress:)``.
+    /// See ``StoredBackups/snapshots()``.
+    public func snapshots() async throws -> [Snapshot] { try await ownBackups.snapshots() }
+
+    /// See ``StoredBackups/files(in:folder:)``.
+    public func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem] {
+        try await ownBackups.files(in: snapshotID, folder: folder)
+    }
+
+    /// See ``StoredBackups/restore(_:from:into:onProgress:)``.
     public func restore(
         _ paths: [String], from snapshotID: String, into folder: URL,
         onProgress: @escaping @Sendable (RestoreProgress) -> Void
     ) async throws -> RestoreResult {
-        try await withRepository { repository in
-            var repository = repository
-            // Once a second is enough. By default it is more often.
-            repository.restic.environment["RESTIC_PROGRESS_FPS"] = "1"
-            repository.restic.onOutput = { line in
-                if let progress = RestoreProgress(line: line) { onProgress(progress) }
-            }
-            return try repository.restore(paths, from: snapshotID, into: folder)
-        }
+        try await ownBackups.restore(
+            paths, from: snapshotID, into: folder, onProgress: onProgress)
     }
 
-    private func withRepository<Result: Sendable>(
-        _ body: @escaping @Sendable (Repository) throws -> Result
-    ) async throws -> Result {
-        try await onOwnThread { shouldStop in
-            guard let configuration = try setup.finishedSettings() else { throw NotSetUp() }
-            var connection = Connection(
-                store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
-            connection.shouldStop = shouldStop
-            guard var repository = try connection.repository(for: configuration) else {
-                throw DestinationNotConnected()
-            }
-            repository.shouldStop = shouldStop
-            return try body(repository)
+    private var ownBackups: OpenedBackups {
+        OpenedBackups(
+            connection: Connection(
+                store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory),
+            mayLock: true
+        ) { [setup] in
+            guard let settings = try setup.finishedSettings() else { throw NotSetUp() }
+            return settings
         }
     }
 }

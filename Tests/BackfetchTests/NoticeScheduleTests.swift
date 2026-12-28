@@ -40,6 +40,35 @@ struct NoticeScheduleTests {
         #expect(hours { .known(.idle(status(outcome, at: $0))) } == [0, 24, 48])
     }
 
+    /// Backups go on well meanwhile. The checks at hours 24 and 48 do not help either, the one at hour 72 does.
+    @Test(arguments: [true, false])
+    func untilACheckIsClean(isDamage: Bool) {
+        let found = hours(
+            { hour in
+                var status = status(
+                    isDamage && hour < 72 ? .incomplete(missed: []) : .complete(vanished: []),
+                    at: hour)
+                if hour < 72 {
+                    let problem = isDamage ? nil : "It could not finish."
+                    status.damage = isDamage ? "pack x" : nil
+                    status.planTidyUp(
+                        now: start + Double(hour / 24 * 24) * self.hour, problem: problem, inDays: 1
+                    )
+                }
+                return .known(.idle(status))
+            }, count: 100)
+        #expect(found == [0, 24, 48])
+    }
+
+    @Test func neverAboutACleanUpThatWasStopped() {
+        let found = hours { hour in
+            var status = status(.complete(vanished: []), at: hour)
+            status.planTidyUp(now: start, problem: Status.stoppedTidyUp, inDays: 1)
+            return .known(.idle(status))
+        }
+        #expect(found.isEmpty)
+    }
+
     @Test func atOnceAboutAnotherKindOfProblem() {
         let files = [MissedItem(path: "/a", reason: ""), .init(path: "/b", reason: "")]
         // Another file from hour 5 on is the same kind of problem, a failure from hour 9 on is not.

@@ -81,7 +81,9 @@ public enum Situation: Equatable, Sendable {
             before.needsAttention(now: now)
                 ? "\(Self.words(for: progress)) \(status(before))" : Self.words(for: progress)
         case .idle(let current): status(current)
-        case .stopped: "You stopped the last backup. The next one starts within an hour."
+        case .stopped(let status):
+            "You stopped the last backup. The next one starts within an hour."
+                + (status.tidyUpSummary(now: now).map { " " + $0 } ?? "")
         }
     }
 
@@ -119,6 +121,6 @@ extension Status {
 
     /// The same, whatever came of the last attempt.
     public func hasLastingProblem(now: Date) -> Bool {
-        damage != nil || tidyUpProblem != nil || isCompleteBackupTooOld(now: now)
+        damage != nil || isTidyUpFailing || isCompleteBackupTooOld(now: now)
     }
 }

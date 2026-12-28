@@ -119,6 +119,14 @@ extension Status {
         nextTidyUp = now + days * Self.day
     }
 
+    /// The ``tidyUpProblem`` if the user or a shutdown has stopped it.
+    public static let stoppedTidyUp = "The last clean-up was stopped before it finished."
+
+    /// Whether the tidy-up needs the user's attention. Not if it was only stopped, because nothing is wrong then.
+    public var isTidyUpFailing: Bool {
+        tidyUpProblem != nil && tidyUpProblem != Self.stoppedTidyUp
+    }
+
     /// Makes the tidy-up due because of a sign of damage. While a problem is known, it stays at once a day.
     public mutating func suspectDamage(now: Date) {
         if let nextTidyUp, nextTidyUp > now + Self.day { self.nextTidyUp = nil }
@@ -149,14 +157,16 @@ extension Status {
         } else if lastAttempt != nil {
             sentences.append("There is no complete backup yet.")
         }
-        if let tidyUpProblem {
-            sentences.append("Old backups are not being removed: \(Self.sentence(tidyUpProblem))")
-            let wait = nextTidyUp?.timeIntervalSince(now) ?? 0
-            sentences.append(
-                "The next try is \(wait > 0 ? "in " + Self.duration(wait) : "with the next backup")."
-            )
-        }
+        if let tidyUp = tidyUpSummary(now: now) { sentences.append(tidyUp) }
         return sentences.joined(separator: " ")
+    }
+
+    /// The part of the ``summary(now:)`` about the ``tidyUpProblem``, if there is one.
+    func tidyUpSummary(now: Date) -> String? {
+        guard let tidyUpProblem else { return nil }
+        let wait = nextTidyUp?.timeIntervalSince(now) ?? 0
+        return "Old backups are not being removed: \(Self.sentence(tidyUpProblem)) "
+            + "The next try is \(wait > 0 ? "in " + Self.duration(wait) : "with the next backup")."
     }
 
     /// What matters most while there is ``damage``.

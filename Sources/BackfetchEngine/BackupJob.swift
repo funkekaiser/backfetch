@@ -53,7 +53,7 @@ public struct BackupJob: Sendable {
     /// - Parameters:
     ///   - onProgress: gets each new phase and restic's counters. Never called twice at the same time.
     ///   - shouldStop: asked about once a second, from several threads. A returned reason stops the backup,
-    ///     which has then failed. Once there is a snapshot, it only stops the tidy-up, which stays due, unless
+    ///     which has then failed. Once there is a snapshot, it only stops the tidy-up, unless
     ///     the destination no longer answers.
     public func run(
         onProgress: @escaping @Sendable (BackupProgress) -> Void = { _ in },
@@ -224,8 +224,7 @@ public struct BackupJob: Sendable {
     }
 
     /// Labels the snapshot and tidies up if that is due, also if the backup disk was too full for a snapshot.
-    /// The result is saved by now, so only damage changes the outcome. Other problems are noted, and what was
-    /// stopped is tried again.
+    /// The result is saved by now, so only damage changes the outcome. Other problems are noted.
     private func finish(
         _ backup: FinishedBackup, _ configuration: Configuration, status: inout Status,
         attempt: inout Status.Attempt, progress: ProgressReport, stop: StopRequest
@@ -242,6 +241,8 @@ public struct BackupJob: Sendable {
         case .incomplete(let id, _):
             _ = try? backup.repository.label(snapshotID: id, with: Retention.incomplete)
         }
+        // Nothing is begun after a stop, so it is still due with the next backup.
+        if stop.now() != nil { return }
         // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
         let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
         if status.isTidyUpDue(now: attempt.start, isSpaceShort: ((try? missing()) ?? 0) > 0) {
@@ -270,25 +271,21 @@ public struct BackupJob: Sendable {
     ) {
         progress.enter(.checking)
         let now = attempt.start
-        var isCheckClean = false
         do {
             try repository.tidyUp(
                 newest: backup.time,
                 freeSpace: { backup.folder.flatMap(diskSpace)?.free }, missing: missing,
                 onCleanCheck: {
-                    isCheckClean = true
                     status.recordCleanCheck()
                     attempt.outcome = .init(backup.result, isDamaged: false)
                     try save(status, with: attempt)
                     progress.enter(.makingRoom)
                 })
             status.planTidyUp(now: now, inDays: 7)
-        } catch RepositoryError.restic(.stopped, _), RepositoryError.restic(.locked, _) {
-            // Locked means that something else uses the repository, such as a restore. The check is still due
-            // then. After it, some backups may be gone already, and nobody has measured whether that helped.
-            if isCheckClean {
-                status.planTidyUp(now: now, problem: "\(RepositoryError.unfinished)", inDays: 1)
-            }
+        } catch RepositoryError.restic(.stopped, _) {
+            // That solves nothing, so a problem that was there before stays.
+            status.planTidyUp(
+                now: now, problem: status.tidyUpProblem ?? Status.stoppedTidyUp, inDays: 1)
         } catch RepositoryError.damaged(let detail) {
             status.damage = detail
             status.planTidyUp(now: now, inDays: 1)

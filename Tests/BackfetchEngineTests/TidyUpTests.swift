@@ -203,13 +203,30 @@ extension BackupJobTests {
         #expect(FileManager.default.fileExists(atPath: marker))
         #expect(status.lastAttempt?.outcome == .complete(vanished: []))
         #expect(status.damage == nil)
-        // From the check on, it is a problem like any other.
-        #expect((status.tidyUpProblem == nil) == (command == "check"))
-        #expect(status.isTidyUpDue(now: .now, isSpaceShort: true) == (command == "check"))
+        // It waits like after any other problem, but needs nobody's attention.
+        #expect(status.tidyUpProblem == Status.stoppedTidyUp)
+        #expect(!status.needsAttention(now: .now))
+        #expect(!status.isTidyUpDue(now: .now, isSpaceShort: true))
         #expect(status.isTidyUpDue(now: .now + 24 * 3600))
         // Nothing else is started either.
         #expect(try scratch.calls(of: "prune") == (command == "prune" ? 1 : 0))
         #expect(try repository.snapshots().map(\.isComplete) == [true])
+    }
+
+    /// Otherwise nobody would hear of a check that never works.
+    @Test func stoppingTheTidyUpHidesNoEarlierProblem() throws {
+        try setUp()
+        try changeStatus { $0.planTidyUp(now: .now - 25 * 3600, problem: "no answer", inDays: 1) }
+        let marker = scratch.path(of: "waiting")
+        let status = try job(
+            """
+            if [ $command = check ]; then
+              trap 'exit 130' INT; touch '\(marker)'; while :; do sleep 0.1; done
+            fi
+            """
+        ).run(shouldStop: { FileManager.default.fileExists(atPath: marker) ? "stop" : nil })
+        #expect(status.tidyUpProblem == "no answer" && status.needsAttention(now: .now))
+        #expect(!status.isTidyUpDue(now: .now) && status.isTidyUpDue(now: .now + 25 * 3600))
     }
 
     /// With a real restore, which is slowed down.
@@ -218,7 +235,6 @@ extension BackupJobTests {
         try scratch.writeRandomFile("source/big", megabytes: 2)
         _ = try job.run()
         try makeTidyUpDue()
-        let before = try store.read(Status.self, from: FileName.status)
         let id = try #require(try repository.snapshots().first).id
         let restore = try scratch.startSlowRestic([
             "restore", id, "--target", scratch.path(of: "restored"),
@@ -230,8 +246,11 @@ extension BackupJobTests {
         let status = try job.run()
         #expect(!restore.waitForExit(seconds: 0))
         #expect(status.lastAttempt?.outcome == complete)
-        #expect(status.tidyUpProblem == nil && status.damage == nil)
-        #expect(status.nextTidyUp == before?.nextTidyUp && status.isTidyUpDue(now: .now))
+        // A check that could not finish is no damage, but the user is told.
+        #expect(status.damage == nil && status.needsAttention(now: .now))
+        #expect(
+            status.tidyUpProblem == RepositoryError.restic(.locked, reason: nil).description)
+        #expect(!status.isTidyUpDue(now: .now) && status.isTidyUpDue(now: .now + 25 * 3600))
     }
 
     /// Keeps a copy of our files as they are during the check, and goes on from there.

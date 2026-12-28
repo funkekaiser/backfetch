@@ -98,8 +98,7 @@ This is built.
 8. Label the snapshot, `complete` or `incomplete`.
 9. Tidy up (`Repository.tidyUp`) if it is due, or if the backup disk is full or the size limit exceeded.
    Damage changes the status to incomplete. After a backup that failed for another reason, this does not
-   happen. If it is stopped, or something else uses the repository, such as a restore, it stays due.
-   After the check, it is tried again a day later instead.
+   happen. If something goes wrong, or if it is stopped, the status says so, and it is tried again a day later.
 10. Save the status again.
 
 Meanwhile `progress.json` says what the backup is doing: preparing, backing up, checking or making room, with

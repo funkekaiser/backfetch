@@ -143,6 +143,21 @@ struct StatusTests {
         )
     }
 
+    /// It is still named, but nothing is wrong.
+    @Test func aStoppedCleanUpIsNoAlarm() {
+        var status = status((1, .complete(vanished: [])))
+        status.planTidyUp(now: now, problem: Status.stoppedTidyUp, inDays: 1)
+        #expect(!status.isTidyUpDue(now: now, isSpaceShort: true))
+        let words =
+            "Old backups are not being removed: The last clean-up was stopped before it finished. "
+            + "The next try is in 24 hours."
+        #expect(!status.needsAttention(now: now) && status.summary(now: now).hasSuffix(words))
+        #expect(Situation.idle(status).dog(now: now) == .asleep)
+        #expect(Situation.stopped(status).words(now: now).hasSuffix("an hour. " + words))
+        status.planTidyUp(now: now, problem: "no answer", inDays: 1)
+        #expect(status.needsAttention(now: now))
+    }
+
     private func due(daysAgo: Double, problem: String? = nil) -> Status {
         var status = Status()
         status.planTidyUp(

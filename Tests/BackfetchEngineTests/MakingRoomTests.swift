@@ -180,7 +180,7 @@ extension BackupJobTests {
             fi
             """
         let first = try backUp(0, script) { $0.diskSpace = { _ in full } }
-        #expect(first.tidyUpProblem == RepositoryError.unfinished.description)
+        #expect(first.tidyUpProblem == RepositoryError.restic(.locked, reason: nil).description)
         let left = try times()
         #expect(left.count < 38)
         for hour in [1.0, 2, 23] {

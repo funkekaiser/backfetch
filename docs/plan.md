@@ -96,8 +96,9 @@ measured. Above that margin, only restic's own words count, and any other reason
 6. **Measure.** If the space did not appear, say so, and remove nothing more for space until the next weekly
    turn.
 
-After any other problem, the clean-up is tried again a day later, also if it was stopped after the check. The
-status names the problem and the time of the next try.
+After any other problem, the clean-up is tried again a day later, also if it was stopped or if something else
+used the backup, such as a restore. The status names the problem and the time of the next try. If the user or a
+shutdown has stopped it, nothing is wrong, so that alone is no notification.
 
 - **How much is enough:** nobody knows what the stopped backup still needed. The target is twice what it had
   written, at least the margin once more. So it grows with each try.
@@ -111,7 +112,8 @@ status names the problem and the time of the next try.
 but does not read contents again. Reading everything takes hours on a disk, and time and often money on a
 server. The check is needed: with one stored file missing, a backup still
 [reported success](restic-findings.md#damage). Until a later check is clean, no backup counts as complete. A
-check that could not finish, for example without a connection, is no damage, but nothing is removed either.
+check that could not finish, for example without a connection, is no damage, but nothing is removed either. In
+both cases the app says so every day until a check is clean.
 
 **Repairing:** `restic repair` keeps the labels, also of a backup in which it has emptied a file, and that
 one could then replace an intact one. So the labels go first, and nothing from before the repair is ever
@@ -138,8 +140,7 @@ settings controls.
   data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the
   sheet.
 - **One status text** names every problem, the most important one first. A notification comes when a problem
-  starts or changes its kind, then once a day. Also a problem: the last complete backup is too old, or 30
-  days without a clean check.
+  starts or changes its kind, then once a day. Also a problem: the last complete backup is too old.
 - **The menu bar icon is a dog:** asleep, running, or asking for attention.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
   backups to the old repository and never removes locks of another Mac.

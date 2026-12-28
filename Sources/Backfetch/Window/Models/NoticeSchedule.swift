@@ -75,7 +75,7 @@ struct NoticeSchedule {
         case .complete, .waitingForDisk: break
         }
         if status.damage != nil { problems.insert(.damaged) }
-        if status.tidyUpProblem != nil { problems.insert(.cannotTidyUp) }
+        if status.isTidyUpFailing { problems.insert(.cannotTidyUp) }
         return problems
     }
 

@@ -428,8 +428,6 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
     case damaged(String)
     /// A backup has a later date than the one that has just run.
     case laterBackup(Date)
-    /// The clean-up was stopped after the check.
-    case unfinished
     /// Space is short, but nothing may be removed for it yet.
     case noCompleteBackup
     /// Even without all the backups that may go, the others would not fit. None was removed for space.
@@ -464,8 +462,6 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
             "One backup has the date \(Self.text(date)), which is later than the current one. The clock of "
                 + "this Mac is or was wrong. If it is right now, old backups will be removed again after "
                 + "that date."
-        case .unfinished:
-            "The last clean-up was stopped before it finished."
         case .noCompleteBackup:
             "None is removed for space before there is a complete one. Make some space or raise the size limit, "
                 + "then fix or leave out the files that the next backup names."

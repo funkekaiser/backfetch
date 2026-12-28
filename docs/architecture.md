@@ -31,13 +31,16 @@ space, restic's output) is passed in as a value.
 
 1. Take the lock, so that the helper and the command line never run at the same time. Refuse settings
    from another Mac or account. A status that cannot be read is renamed and kept, and the backup goes on
-   with an empty one. Settings that cannot be read are an error.
+   with an empty one, which takes over known damage if that part can be read. Settings that cannot be read
+   are an error.
 2. Find the destination and open the repository. A disconnected disk ends here as "waiting".
    Open each source on a thread of its own. If one does not answer within 60 seconds, for example because
    macOS is asking the user about it, the backup has failed and names it. A refusal is an answer: the backup
-   goes on, is incomplete and names the folder. Remove stale locks and choose the newest readable snapshot as the parent.
-3. Scan the sources, with the same limit for every folder inside them, for iCloud-only files, and for local files that may have changed without restic
-   noticing it. If there are any of the latter, make a copy of the parent without them. If some
+   goes on, is incomplete and names the folder. Remove stale locks and choose the newest readable
+   snapshot as the parent.
+3. Scan the sources, with the same limit for every folder inside them, for iCloud-only files, and for
+   local files that may have changed without restic noticing it. If there are any of the latter, make a
+   copy of the parent without them. If some
    iCloud-only files are too large for the free space, look them up in the parent, and leave out those
    that restic would have to download.
 4. Allow downloads for this process, then spawn restic, which inherits that.

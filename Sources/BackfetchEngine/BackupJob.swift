@@ -92,13 +92,18 @@ public struct BackupJob: Sendable {
     }
 
     /// If the file cannot be used, it is kept under another name, and we begin with an empty status, or there
-    /// would never be a backup again. The tidy-up is then due, so the repository is checked at once.
+    /// would never be a backup again. The tidy-up is then due, so the repository is checked at once. Known
+    /// damage is taken over if at least that can be read, as in a status from another version.
     private func readStatus(now: Date) throws -> Status {
         do {
             return try store.read(Status.self, from: FileName.status) ?? Status()
         } catch is UnreadableFile {
+            let record = try? store.read(Status.CheckRecord.self, from: FileName.status)
+            let status = record.map(Status.init) ?? Status()
             try store.putAside(FileName.status, now: now)
-            return Status()
+            // Now, because this run could be cut short.
+            try store.write(status, to: FileName.status)
+            return status
         }
     }
 

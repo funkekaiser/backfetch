@@ -32,6 +32,7 @@ struct BackfetchCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "backfetch",
         abstract: "Complete backups of this Mac, including files that are only in iCloud.",
+        version: AppVersion.text,
         subcommands: [
             BackupCommand.self, StopCommand.self, StatusCommand.self, SnapshotsCommand.self,
             RestoreCommand.self,

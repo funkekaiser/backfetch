@@ -1,0 +1,46 @@
+# Long random histories with new seeds every week, see "Tests" in CONTRIBUTING.md.
+name: stress
+
+on:
+  schedule:
+    - cron: "23 2 * * 6" # Saturday, 02:23 UTC
+  workflow_dispatch:
+    inputs:
+      first:
+        description: First seed, to repeat a failure. Empty for new ones
+      seeds:
+        description: How many seeds in each round
+        default: "40"
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Rounds of 40, and no new one after an hour. So the time limit is only reached if something hangs, and
+      # the log of a round that never ended still has its seeds.
+      - name: Random histories
+        run: |
+          for number in GIVEN SEEDS; do
+            [[ ${!number} =~ ^[0-9]*$ ]] || { echo "::error::Not a number: ${!number}"; exit 1; }
+          done
+          # Other numbers in every run, and the same ones if a run is repeated.
+          first=${GIVEN:-$((GITHUB_RUN_NUMBER * 10000))}
+          while true; do
+            echo "::notice title=Seeds::$SEEDS from $first on, commit $GITHUB_SHA"
+            if ! make stress FIRST="$first" SEEDS="$SEEDS" THREADS=6; then
+              echo "::error::Failed. The log names the seed. Repeat: make stress FIRST=<seed> SEEDS=1"
+              exit 1
+            fi
+            if [[ -n $GIVEN ]] || (( SECONDS > 3600 )); then break; fi
+            first=$((first + SEEDS))
+          done
+        env:
+          GIVEN: ${{ inputs.first }}
+          SEEDS: ${{ inputs.seeds || '40' }}

@@ -21,8 +21,8 @@ be built, in this order:
 1. **The size limit for servers in setup and in the settings.** The clean-up already follows one.
 2. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
 3. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
-4. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
-   and a short checklist to go through by hand before each release.
+4. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+   signing and notarising have not been tried yet.
 
 **Later:** a second backup location, all versions of a file (perhaps in Finder), and a yearly reminder to
 check that the recovery sheet is still there, which can be dismissed.
@@ -182,9 +182,12 @@ check and `prune` take with a large backup.
 with crashes, wrong clocks and damage, and checks that only allowed backups were removed. The Keychain,
 permissions and real iCloud files are tried by hand.
 
-**A release** starts with a version tag. GitHub Actions runs the gate, builds and signs the app, has Apple
-check it and makes a draft. The maintainer makes a backup with it, restores from it and only then publishes.
-The signing key is available only to the release step. This needs a paid developer account: without one,
-every update would lock the app out of the Keychain.
+Once a week, GitHub runs `make stress` with new seeds.
+
+**A release** starts with a version tag, the only place for the version. GitHub Actions runs the gate, builds the
+app for Apple and Intel processors, signs it, has Apple check it and makes a draft. The maintainer goes through the
+[checklist](release-checklist.md), with a backup and a restore, and only then publishes. The signing key is
+available only to the job that signs, which compiles nothing. This needs a paid developer account: without one,
+every update would lock the app out of the Keychain, so the workflow then stops without a draft.
 
 **Before relying on Backfetch,** run it next to an existing backup until several real restores have worked.

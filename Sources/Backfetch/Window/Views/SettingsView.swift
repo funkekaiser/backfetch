@@ -107,6 +107,8 @@ struct SettingsView: View {
                     Text("Open at login")
                     Text("So that Backfetch can warn you. Backups also run without it.")
                 }
+            } footer: {
+                Text(AppVersion.text).textSelection(.enabled)
             }
         }
         .formStyle(.grouped)

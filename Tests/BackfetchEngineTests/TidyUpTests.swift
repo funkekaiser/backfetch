@@ -429,11 +429,11 @@ extension BackupJobTests {
         let repository = try setUp()
         let start = Date(timeIntervalSince1970: 4_102_444_800)
         let host = try ThisMac.id()
-        func makeBackups(_ label: String, at times: [Date]) {
+        func makeBackups(_ tags: String, at times: [Date]) {
             DispatchQueue.concurrentPerform(iterations: times.count) { index in
                 let arguments = ResticArguments.backup(
                     sources: [source], host: host, time: times[index], parent: .nothing,
-                    exclusions: ["--tag", "finished", "--tag", label], ignoreCtime: false)
+                    exclusions: ["--tag", tags], ignoreCtime: false)
                 var restic = repository.restic
                 restic.environment["TZ"] = "UTC"
                 let exit = try? restic.run(arguments, onLine: { _ in })
@@ -450,10 +450,14 @@ extension BackupJobTests {
         makeBackups("complete", at: hours + days)
         // One that missed something, long before the others of its kind.
         let gap = start - 50 * 24 * 3600 - 7200
-        makeBackups("missed-1", at: [gap, start - 600])
+        makeBackups("incomplete", at: [gap, start - 600])
+        let unlabelled = start - 50 * 24 * 3600 - 3600
+        makeBackups("backfetch", at: [unlabelled])
 
         try repository.tidyUp(newest: start, part: "1/1") {}
-        let left = try repository.snapshots()
+        let all = try repository.snapshots()
+        let left = all.filter { Set($0.tags) != ["backfetch"] }
+        #expect(all.filter { Set($0.tags) == ["backfetch"] }.map(\.time) == [unlabelled])
         #expect(Set(left.filter { !$0.isComplete }.map(\.time)) == [gap, start - 600])
         let expected = Self.kept(of: hours + days)
         #expect(Set(left.filter(\.isComplete).map(\.time)) == expected)
@@ -490,7 +494,7 @@ extension BackupJobTests {
         try backUp(hour: 0.4)
         #expect(try backUp(hour: 0.5, tidyUp: true).status.tidyUpProblem == nil)
         let tags = try repository.snapshots().map(\.tags.count).sorted()
-        #expect(tags == [1, 1, 1, 3, 3])
+        #expect(tags == [1, 1, 1, 2, 2])
     }
 
     /// restic leaves one behind if it is killed while it removes the copy of a parent, and then refuses to
@@ -505,37 +509,13 @@ extension BackupJobTests {
         #expect(try backUp(hour: 0, lock).status.lastAttempt?.outcome == complete)
     }
 
-    /// Then nobody knows whether another backup has missed the same.
-    @Test func aBackupWithAGapThatCannotBeNamedIsNotLabelled() throws {
+    @Test func anIncompleteBackupNeverReplacesACompleteOne() throws {
         let repository = try setUp()
-        let (status, _) = try backUp(
-            hour: 0, "if [ $command = backup ]; then echo 'error: something odd' >&2; fi")
-        // restic said nothing else, so this is not a gap.
-        #expect(status.lastAttempt?.outcome == complete)
+        let good = try [0, 0.1, 0.2].map { try backUp(hour: $0).time }
         #expect(chmod(scratch.path(of: "source/one.txt"), 0) == 0)
-        let unnamed = try backUp(
-            hour: 0.1, "if [ $command = backup ]; then echo 'error: something odd' >&2; fi")
-        try backUp(hour: 0.2)
-        let tags = try repository.snapshots().sorted { $0.time < $1.time }.map(\.tags)
-        #expect(tags.map(\.count) == [3, 1, 3])
-        #expect(unnamed.status.tidyUpProblem == nil)
-    }
-
-    /// The backups without the disk are newer, but cannot replace those with it.
-    @Test func aDiskThatIsConnectedOnlySometimesKeepsItsBackups() throws {
-        let repository = try setUp()
-        var changed = try configuration()
-        let disk = scratch.path(of: "disk")
-        try scratch.write("on the disk", to: "disk/file.txt")
-        try scratch.write("never readable", to: "source/locked.txt")
-        #expect(chmod(scratch.path(of: "source/locked.txt"), 0) == 0)
-        changed.sources.append(disk)
-        try save(changed)
-        let with = try [0, 0.1, 0.2].map { try backUp(hour: $0).time }
-        try FileManager.default.moveItem(atPath: disk, toPath: disk + "-unplugged")
-        let without = try [0.3, 0.4].map { try backUp(hour: $0).time }
+        let bad = try [0.3, 0.4].map { try backUp(hour: $0).time }
         let last = try backUp(hour: 0.5, tidyUp: true).time
-        #expect(try times(in: repository) == [with[0], with[2], without[0], last])
+        #expect(try times(in: repository) == [good[0], good[2], bad[0], last])
     }
 
     /// While the clock is wrong, dates do not say what is old.
@@ -582,7 +562,7 @@ extension BackupJobTests {
         try FileManager.default.removeItem(atPath: scratch.path(of: "repo/data/" + contents))
         #expect(try backUp(hour: 0.3, tidyUp: true).status.damage != nil)
 
-        try run("tag", "--tag", "backfetch", "--remove", "finished,complete")
+        try run("tag", "--tag", "backfetch", "--remove", "complete,incomplete")
         try run("repair", "index")
         try run("repair", "snapshots", "--forget")
         #expect(try repository.snapshots().allSatisfy { !$0.isComplete })
@@ -647,7 +627,7 @@ extension BackupJobTests {
                 // In `Repository.tidyUp`.
                 "try run(Retention.forgetArguments, longCommandLimit)",
                 "public static let forgetArguments = [",
-                #""forget", "--tag", "\(tag),\(finished)", "--group-by", "host,tags","#,
+                #""forget", "--tag", "\(tag),\(complete)", "--tag", "\(tag),\(incomplete)","#,
             ])
     }
 }

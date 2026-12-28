@@ -33,14 +33,11 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
     public var path: String
     /// What was wrong, in restic's words or ours.
     public var reason: String
-    /// Whether there is a copy in the snapshot, but it may be unusable or lack something.
-    public var hasDoubtfulCopy: Bool
 
     /// Creates a missed item.
-    public init(path: String, reason: String, hasDoubtfulCopy: Bool = false) {
+    public init(path: String, reason: String) {
         self.path = path
         self.reason = reason
-        self.hasDoubtfulCopy = hasDoubtfulCopy
     }
 }
 
@@ -53,7 +50,6 @@ public struct BackupReport: Sendable {
     private var hasUnnamedError = false
     /// restic wrote something that could be about a file.
     private var hasUnclearOutput = false
-    private var isSourceAbsent = false
     private var unseenSources: [String]
     private let sources: Set<String>
 
@@ -85,9 +81,7 @@ public struct BackupReport: Sendable {
                 return
             }
             if missedPaths.insert(path).inserted {
-                // Said about an unchanged file that is in the snapshot, but for example without its tags.
-                let hasCopy = reason.hasPrefix("incomplete metadata")
-                missed.append(MissedItem(path: path, reason: reason, hasDoubtfulCopy: hasCopy))
+                missed.append(MissedItem(path: path, reason: reason))
             }
         case .finished(let path, _):
             let path = Self.withoutTrailingSlash(path)
@@ -97,11 +91,8 @@ public struct BackupReport: Sendable {
         case .exitError(_, let message):
             exitMessage = message
         case .unrecognized(let line):
-            if sources.contains(where: { line == "\($0) does not exist, skipping" }) {
-                // Known already, because the source is never reported as finished.
-                isSourceAbsent = true
-                return
-            }
+            // Known already, because the source is never reported as finished.
+            if sources.contains(where: { line == "\($0) does not exist, skipping" }) { return }
             if !ResticFailure.isAboutDestination(line) { hasUnclearOutput = true }
             if unrecognized.count < Self.unrecognizedLimit { unrecognized.append(line) }
         case .progress, .scanFinished, .scanError, .excluded:
@@ -133,13 +124,6 @@ public struct BackupReport: Sendable {
             return .incomplete(snapshotID: snapshotID, missed: missing)
         }
         return .complete(snapshotID: snapshotID, vanished: excused.sorted())
-    }
-
-    /// Whether the result names everything that may be missing.
-    public func namesEveryGap(exitCode: Int32) -> Bool {
-        // With 3, restic says that it could not read something.
-        !hasUnnamedError && !hasUnclearOutput
-            && (exitCode == 0 || !missed.isEmpty || isSourceAbsent)
     }
 
     /// Check after the backup which of these still exist, and pass the others to

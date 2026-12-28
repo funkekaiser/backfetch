@@ -45,8 +45,7 @@ public enum FragileFile {
             path: path,
             reason:
                 "It was in use and changed while it was being read, so its copy may be unusable. "
-                + "Close it before the next backup.",
-            hasDoubtfulCopy: true)
+                + "Close it before the next backup.")
     }
 
     /// For a file that could not be compared.
@@ -55,7 +54,6 @@ public enum FragileFile {
             path: path,
             reason:
                 "Backfetch could not check whether it changed while it was being read. If it did, "
-                + "its copy may be unusable, and the next backup reads it again.",
-            hasDoubtfulCopy: true)
+                + "its copy may be unusable, and the next backup reads it again.")
     }
 }

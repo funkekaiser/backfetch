@@ -71,7 +71,7 @@ struct BackupJobTests {
         #expect(status.lastComplete != nil)
         #expect(status.nextTidyUp != nil && status.tidyUpProblem == nil)
         #expect(try store.read(Status.self, from: FileName.status) == status)
-        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "finished", "complete"]])
+        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "complete"]])
     }
 
     @Test func anUnreadableFileMakesItIncompleteAndTheNextRunRecovers() throws {
@@ -86,7 +86,7 @@ struct BackupJobTests {
         }
         #expect(missed.map(\.path) == [locked])
         #expect(first.lastComplete == nil && first.lastSnapshot != nil)
-        #expect(try repository.snapshots().map(\.isComplete) == [false])
+        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "incomplete"]])
 
         #expect(chmod(locked, 0o600) == 0)
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))

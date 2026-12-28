@@ -102,7 +102,7 @@ extension BackupJobTests {
         try repository.snapshots().map(\.tags)
     }
 
-    private var completeTags: [String] { ["backfetch", "finished", "complete"] }
+    private var completeTags: [String] { ["backfetch", "complete"] }
     private var complete: Status.Outcome { .complete(vanished: []) }
 
     // MARK: - Changes that keep size and time

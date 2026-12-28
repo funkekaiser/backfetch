@@ -115,7 +115,7 @@ struct RepositoryTests {
     /// Only that proves that nothing is lost when the copy is removed.
     @Test func reducingKeepsTheSnapshotAndLeavesOutTheFiles() throws {
         try scratch.createQuickRepository()
-        let id = try repository.label(snapshotID: backUp().id, with: ["finished", "complete"])
+        let id = try repository.label(snapshotID: backUp().id, with: "complete")
         let file = source + "/file.txt"
         #expect(try repository.files([file], in: id).map(\.path) == [file])
         let copy = try repository.reduce(parent: id, without: [file], temporaryFolder: scratch.url)
@@ -157,17 +157,17 @@ struct RepositoryTests {
         #expect(error?.description.hasPrefix("Backfetch could not write a temporary file") == true)
     }
 
-    @Test func labellingAddsAllTagsAtOnceAndReturnsTheNewID() throws {
+    @Test func labellingReturnsTheNewID() throws {
         try scratch.createQuickRepository()
         let old = try backUp().id
-        let new = try repository.label(snapshotID: old, with: ["finished", "complete"])
+        let new = try repository.label(snapshotID: old, with: "complete")
         #expect(new != old)
         #expect(throws: RepositoryError.self) { try repository.confirm(snapshotID: old) }
         let snapshots = try repository.snapshots()
         #expect(snapshots.map(\.id) == [new])
-        #expect(snapshots.map(\.tags) == [["backfetch", "finished", "complete"]])
+        #expect(snapshots.map(\.tags) == [["backfetch", "complete"]])
         #expect(throws: RepositoryError.self) {
-            try repository.label(snapshotID: old, with: ["finished"])
+            try repository.label(snapshotID: old, with: "complete")
         }
     }
 

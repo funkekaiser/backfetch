@@ -177,18 +177,17 @@ public struct Repository: Sendable {
         return try body(file)
     }
 
-    /// Adds tags to a snapshot, all of them in one step.
+    /// Adds a tag to a snapshot.
     ///
     /// - Returns: the new ID of the snapshot. The old one is gone.
     @discardableResult
-    func label(snapshotID id: String, with tags: [String]) throws -> String {
-        let lines = try run(
-            ["tag", "--json", "--add", tags.joined(separator: ","), "--", id], shortCommandLimit)
+    func label(snapshotID id: String, with tag: String) throws -> String {
+        let lines = try run(["tag", "--json", "--add", tag, "--", id], shortCommandLimit)
         let changes = lines.compactMap {
             try? Self.decoder.decode(TagChange.self, from: Data($0.utf8))
         }
         guard let change = changes.first(where: { $0.oldSnapshotId == id }),
-            Set(tags).isSubset(of: try confirm(snapshotID: change.newSnapshotId).tags)
+            try confirm(snapshotID: change.newSnapshotId).tags.contains(tag)
         else { throw RepositoryError.unexpectedOutput(lines.last ?? "") }
         return change.newSnapshotId
     }

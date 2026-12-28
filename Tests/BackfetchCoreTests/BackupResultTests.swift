@@ -159,47 +159,19 @@ struct BackupResultTests {
         let exit = BackupMessage.exitError(code: exitCode, message: "why")
         #expect(result([summary, exit], exitCode: exitCode) == .failed(reason: "why"))
     }
-    // MARK: - Whether every gap is named
-
-    private func namesEveryGap(_ messages: [BackupMessage], exitCode: Int32 = 3) -> Bool {
-        var report = BackupReport(sources: ["/s", "/disk"])
-        for message in messages { report.record(message) }
-        return report.namesEveryGap(exitCode: exitCode)
-    }
-
-    @Test func aGapWithoutANameIsNoticed() {
-        #expect(namesEveryGap(errors("/s/a")))
-        #expect(namesEveryGap([], exitCode: 0))
-        #expect(!namesEveryGap([]))
-        #expect(!namesEveryGap(errors("/s/a") + [.itemError(path: nil, reason: "?")]))
-        #expect(!namesEveryGap(errors("/s/a") + [.unrecognized("error: could not read /s/b")]))
-        // Also if there was no room for the line in the list.
-        let greeting = BackupMessage.unrecognized("subprocess ssh: Authorized users only")
-        #expect(
-            !namesEveryGap(
-                errors("/s/a") + Array(repeating: greeting, count: 60) + [.unrecognized("?")]))
-    }
-
-    /// Such a backup must not be replaced by one without the file.
-    @Test func anUnchangedFileThatCannotBeOpenedHasACopy() {
-        let reason = "incomplete metadata for /s/a: xattr.list /s/a: permission denied"
-        let result = result([.itemError(path: "/s/a", reason: reason), summary], exitCode: 3)
-        #expect(
-            result
-                == .incomplete(
-                    snapshotID: "abc",
-                    missed: [.init(path: "/s/a", reason: reason, hasDoubtfulCopy: true)]))
-    }
 
     /// Real output for a source that is not there at the start, for a server with a greeting, and for one
     /// that is slow to answer.
-    @Test func outputThatIsNotAboutAnotherFileHidesNoGap() {
-        #expect(namesEveryGap([.unrecognized("/disk does not exist, skipping")]))
-        #expect(!namesEveryGap([.unrecognized("/other does not exist, skipping")]))
+    @Test func outputThatIsNotAboutAFileDoesNotSpoilABackup() {
         let harmless = [
-            "subprocess ssh: Authorized users only",
+            "/s does not exist, skipping", "subprocess ssh: Authorized users only",
             "Save(<data/09121f3828>) returned error, retrying after 1.2s: timeout",
         ]
-        #expect(namesEveryGap(errors("/s/a") + harmless.map { .unrecognized($0) }))
+        let seen = BackupMessage.finished(path: "/s", change: .new)
+        #expect(
+            result(
+                errors("/s/a") + harmless.map { .unrecognized($0) } + [seen, summary], exitCode: 3,
+                sources: ["/s"], vanished: ["/s/a"])
+                == .complete(snapshotID: "abc", vanished: ["/s/a"]))
     }
 }

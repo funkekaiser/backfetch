@@ -122,8 +122,6 @@ public struct BackupJob: Sendable {
         /// Files that restic was not told to read, because there is no space to download them, and
         /// files that were in use, or may have been.
         var gaps: [MissedItem] = []
-        /// Whether ``result`` names everything that may be missing.
-        var namesEveryGap = false
         var isBackupDiskFull = false
 
         var result: BackupResult { resticResult.withGaps(gaps) }
@@ -186,14 +184,15 @@ public struct BackupJob: Sendable {
     ) {
         var stoppable = backup.repository
         stoppable.shouldStop = stop.now
+        // The label comes before the tidy-up, which can be cut short. It is quick, and stopping it could leave
+        // the snapshot there twice, so it is not stopped at once. If it fails, the snapshot is kept for good.
         switch backup.result {
         case .failed:
             guard backup.isBackupDiskFull else { return }
-        case .complete(let id, _), .incomplete(let id, _):
-            // Before the tidy-up, which can be cut short. It is quick, and stopping it could leave the
-            // snapshot there twice, so it is not stopped at once. If it fails, the snapshot is kept for good.
-            let label = Retention.label(for: backup.result, namesEveryGap: backup.namesEveryGap)
-            if let label { _ = try? backup.repository.label(snapshotID: id, with: label) }
+        case .complete(let id, _):
+            _ = try? backup.repository.label(snapshotID: id, with: Retention.complete)
+        case .incomplete(let id, _):
+            _ = try? backup.repository.label(snapshotID: id, with: Retention.incomplete)
         }
         if status.isTidyUpDue(now: attempt.start) {
             tidyUp(
@@ -296,7 +295,7 @@ public struct BackupJob: Sendable {
         return FinishedBackup(
             repository: repository, time: start, resticResult: outcome.result,
             gaps: tooLarge + outcome.changed.map(FragileFile.inUse)
-                + outcome.unknown.map(FragileFile.unknown), namesEveryGap: outcome.namesEveryGap)
+                + outcome.unknown.map(FragileFile.unknown))
     }
 
     /// Finds the iCloud-only files for which there is no space, and says how much space must stay free

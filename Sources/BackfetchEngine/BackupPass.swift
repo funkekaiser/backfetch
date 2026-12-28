@@ -27,8 +27,6 @@ struct BackupPass: Sendable {
         var unexpectedOutput: [String]
         /// See ``BackupReport/suggestsDamage``.
         var suggestsDamage: Bool
-        /// See ``BackupReport/namesEveryGap(exitCode:)``.
-        var namesEveryGap: Bool
         /// The ``FragileFile``s that changed while restic read them.
         var changed: [String] = []
         /// Those for which we do not know.
@@ -103,13 +101,12 @@ struct BackupPass: Sendable {
         if let reason = exit.stopReason {
             return Outcome(
                 result: .failed(reason: reason), unexpectedOutput: report.unrecognized,
-                suggestsDamage: report.suggestsDamage, namesEveryGap: false)
+                suggestsDamage: report.suggestsDamage)
         }
         let vanished = report.pathsToCheck.filter(Self.isGone)
         var outcome = Outcome(
             result: report.result(exitCode: exit.code, vanished: vanished),
-            unexpectedOutput: report.unrecognized, suggestsDamage: report.suggestsDamage,
-            namesEveryGap: report.namesEveryGap(exitCode: exit.code))
+            unexpectedOutput: report.unrecognized, suggestsDamage: report.suggestsDamage)
         checkFragileFiles(files, sources: sources, &outcome)
         return outcome
     }

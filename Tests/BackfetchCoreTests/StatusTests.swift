@@ -80,8 +80,7 @@ struct StatusTests {
                     start: start, end: start + 90,
                     outcome: .incomplete(missed: [
                         .init(path: "/Users/example/a", reason: "no"),
-                        .init(
-                            path: "/Users/example/b.dmg", reason: "in use", hasDoubtfulCopy: true),
+                        .init(path: "/Users/example/b.dmg", reason: "in use"),
                     ])))
         #expect(status.lastSnapshot == start && status.lastComplete == start - 3600)
         #expect(status.nextTidyUp == start + 24 * 3600 && status.cleanChecks == 3)

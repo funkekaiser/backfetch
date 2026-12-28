@@ -125,10 +125,9 @@ Evidence: [restic-findings.md](restic-findings.md).
 from the start, also in the beta, to find mistakes in it early. This section describes what is built. The
 [new clean-up](#clean-up-when-space-runs-out-planned) will change what is kept.
 
-**Labels:** a new snapshot has only the tag `backfetch`. Once the result is known, one call adds `finished`
-and either `complete` or `missed-<hash of the list of what was missed>`. A backup is only replaced by a
-later one that missed the same. Without `finished` it is never removed: Backfetch crashed, or restic did
-not name what was missed.
+**Labels:** a new snapshot has only the tag `backfetch`. Once the result is known, it gets the label `complete`
+or `incomplete`. An incomplete backup never replaces a complete one. Without a label, for example after a
+crash, a backup is never removed.
 
 **The weekly tidy-up** runs after a backup that made a snapshot or found the backup disk full, and stops at
 the first problem:
@@ -157,11 +156,10 @@ removed. At a sign of damage it does not wait for the week to end.
 **Known gaps:**
 
 - Versions between two kept backups are lost. Months are kept for good, so every disk is full one day.
-- If the list of missed files changes nearly every time, nearly every backup is kept. The beta has to show
-  how often.
+- An incomplete backup can replace an earlier incomplete one that has missed other files, such as one made
+  while an external disk was connected.
 - What disappears without a message counts as deleted, such as a disk mounted inside a source. The backup is
   called complete and can replace fuller ones of the same hour, day or month.
-- A disk that is unplugged during a backup may be saved in part, with the same label as if all were missing.
 - Backups made while the clock was behind are thinned out by their wrong dates. One from the future stops
   all removal until its date has come or it is removed by hand with `restic forget <ID>`.
 - Data that goes bad is not noticed before its part is read. It affects all backups that use it, so only a
@@ -175,7 +173,7 @@ So the labels go first, and nothing from before the repair is ever removed or ca
 Backfetch turned off:
 
 ```sh
-restic tag --tag backfetch --remove finished,complete
+restic tag --tag backfetch --remove complete,incomplete
 restic repair index
 restic repair snapshots --forget
 ```
@@ -300,7 +298,7 @@ is stopped and has failed. The clean-up runs then, and once a week:
    space, and with `--max-unused 0` if space is short.
 4. If there is enough space, or this is only the weekly turn, stop here.
 5. Otherwise the oldest backups may go, but only if there has ever been a complete one. **Never** those of
-   the newest 30 days that have a backup, the newest complete one, or any without the label `finished`.
+   the newest 30 days that have a backup, the newest complete one, or any without a label.
 6. Find the smallest number of them that frees enough. If even all are too few, remove none, say that the
    disk is too small, and try again only once a day.
 7. Remove exactly these in one step, then `prune`.
@@ -409,7 +407,7 @@ Backfetch collects no usage data.
   a disk, SFTP and S3 (`rclone` plays the server), also with failures such as a full disk or damaged data.
   For files that are too large, free space and iCloud are simulated.
 - **Random histories:** `make stress` makes backups over many months with missing sources, killed restic,
-  wrong clocks and damage. It checks that only `finished` backups were removed, only right after a clean
+  wrong clocks and damage. It checks that only labelled backups were removed, only right after a clean
   check, that all promised ones are there, and that all can be read. `make gate` runs a few short ones.
 - **Phase 2, not covered yet:** a power cut or crash of Backfetch itself, real SFTP servers and S3 providers,
   and, to be tried by hand, the real Keychain and scanning and evicting real iCloud files.

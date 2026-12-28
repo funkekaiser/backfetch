@@ -72,7 +72,7 @@ This is built.
 6. `BackupReport` decides: complete, incomplete or failed. With files left out in step 3, or in use while
    they were read, it is at most incomplete. Read the snapshot back to confirm it.
 7. Save the status, because the next steps can take hours and may be cut short.
-8. Label the snapshot, unless the backup failed or something was missed that cannot be named.
+8. Label the snapshot, `complete` or `incomplete`.
 9. If it is due, tidy up (`Repository.tidyUp`). Damage changes the status to incomplete. After a failed
    backup, this happens only if the backup disk is full, and if it is not due, only `prune` runs. If it is
    stopped, or something else uses the repository, such as a restore, it stays due.
@@ -90,10 +90,8 @@ A stop works during every step. The scan and restic end at once. The short steps
 |---|---|
 | Unknown restic output is kept in the status, and while there is any, no missing file is excused | a format change must be noticed, not hidden |
 | Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
-| A snapshot has to be released for removal with `finished`, all tags in one call | if anything goes wrong before that, it is kept too long and not lost |
+| Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |
-| The label contains a hash of what was missed | with one label for all incomplete backups, evening backups without a disk would replace the morning ones that have it |
-| A file with a doubtful copy in the snapshot counts as another gap than a missing one | a copy that may be unusable is better than none |
 | The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
 | One program for app, job and Terminal (planned) | macOS ties Keychain items and folder permissions to a program |
 | State in files instead of messages between programs (planned) | a backup must not depend on the app, and a file can still be read after a crash |

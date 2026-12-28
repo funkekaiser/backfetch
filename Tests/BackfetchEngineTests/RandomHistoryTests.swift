@@ -85,6 +85,7 @@ private final class RandomHistory {
         var isCopyOfParent: Bool {
             tags.contains("rewrite") && time.timeIntervalSince1970 == 946_684_800
         }
+        var hasLabel: Bool { !tags.isDisjoint(with: ["complete", "incomplete"]) }
         var label: String { tags.sorted().joined(separator: ",") }
     }
 
@@ -136,7 +137,6 @@ private final class RandomHistory {
     private var everSaved: [String: Set<Date>] = [:]
     /// Lost through damage, or removed by the user of this story.
     private var gone: Set<Date> = []
-    private var gapOfLabel: [String: Set<String>] = [:]
     private var lastTidyUp: Date?
     /// The first backup since the last trouble, or nil while there is some.
     private var calmSince: Date? = .distantPast
@@ -508,7 +508,7 @@ private final class RandomHistory {
             try require(removed.isEmpty, "removed without the tidy-up: \(removed)")
         }
         for snapshot in removed.values {
-            try require(snapshot.tags.contains("finished"), "removed without a label: \(snapshot)")
+            try require(snapshot.hasLabel, "removed without a label: \(snapshot)")
         }
         count("removed backups", removed.count)
 
@@ -517,7 +517,7 @@ private final class RandomHistory {
         try verifyNew(new, status, time: time, problem: problem, hasLittleSpace: hasLittleSpace)
 
         // 3. What is promised for each label is still there.
-        for snapshot in new.values where snapshot.tags.contains("finished") {
+        for snapshot in new.values where snapshot.hasLabel {
             everSaved[snapshot.label, default: []].insert(snapshot.time)
         }
         for (label, times) in everSaved {
@@ -529,9 +529,10 @@ private final class RandomHistory {
 
         // 4. If the tidy-up went well, everything else is gone.
         if let removal, calls[removal].exitCode == 0 {
-            let labels = Dictionary(grouping: Array(now.values) + removed.values, by: \.label)
-            for (label, snapshots) in labels
-            where label.contains("finished") && !label.contains("rewrite") {
+            let labelled = (Array(now.values) + removed.values).filter {
+                $0.hasLabel && !$0.isCopyOfParent
+            }
+            for (label, snapshots) in Dictionary(grouping: labelled, by: \.label) {
                 let left = Set(now.values.filter { $0.label == label }.map(\.time))
                 let expected = BackupJobTests.kept(of: snapshots.map(\.time))
                 try require(left == expected, "\(label): \(left) instead of \(expected)")
@@ -631,22 +632,13 @@ private final class RandomHistory {
         } else {
             try require(!causes.isEmpty || status.damage != nil, "called incomplete for no reason")
         }
-        for snapshot in new.values where snapshot.tags.contains("finished") {
-            let label = snapshot.label
+        for snapshot in new.values where snapshot.hasLabel {
             try require(
-                snapshot.tags.contains("complete") == causes.isEmpty,
-                "\(label), but missing: \(causes)")
-            // The same label for the same gap, and only for that.
-            try require(
-                gapOfLabel[label, default: causes] == causes,
-                "\(label) for \(causes) and for \(gapOfLabel[label] ?? [])")
-            gapOfLabel[label] = causes
-            // Two if a disk was unplugged after the scan and had files on it that were too large.
-            try require(gapOfLabel.count { $0.value == causes } <= 2, "many labels for \(causes)")
+                snapshot.tags == ["backfetch", causes.isEmpty ? "complete" : "incomplete"],
+                "\(snapshot.label), but missing: \(causes)")
         }
         if problem == nil {
-            try require(
-                new.values.allSatisfy { $0.tags.contains("finished") }, "not labelled: \(new)")
+            try require(new.values.allSatisfy(\.hasLabel), "not labelled: \(new)")
         }
         count(causes.isEmpty ? "complete backups" : "incomplete backups")
     }

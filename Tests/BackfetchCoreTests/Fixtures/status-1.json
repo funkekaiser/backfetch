@@ -7,12 +7,10 @@
       "incomplete" : {
         "missed" : [
           {
-            "hasDoubtfulCopy" : false,
             "path" : "/Users/example/a",
             "reason" : "no"
           },
           {
-            "hasDoubtfulCopy" : true,
             "path" : "/Users/example/b.dmg",
             "reason" : "in use"
           }

@@ -73,10 +73,10 @@ struct SnapshotTests {
         Snapshot.parent(from: snapshots, host: "mac", now: now)?.id
     }
 
-    private let complete = ["backfetch", "finished", "complete"]
+    private let complete = ["backfetch", "complete"]
 
     /// Otherwise one file that can never be read makes every backup download the same files again.
-    @Test(arguments: [[], ["finished", "missed-1"]])
+    @Test(arguments: [[], ["incomplete"]])
     func takesTheNewestWhateverCameOfIt(tags: [String]) {
         let newest = snapshot("newest", hoursAgo: 1, tags: ["backfetch"] + tags)
         #expect(!newest.isComplete)

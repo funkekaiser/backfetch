@@ -12,6 +12,11 @@ public enum Destination: Codable, Equatable, Sendable {
     /// S3-compatible storage.
     case s3(S3)
 
+    /// Whether it is a disk, which gets full. All others need a ``Configuration/sizeLimit``.
+    public var isDisk: Bool {
+        if case .folder = self { true } else { false }
+    }
+
     /// Options restic needs for this destination, besides the repository.
     public var resticArguments: [String] {
         switch self {

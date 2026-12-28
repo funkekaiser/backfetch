@@ -16,7 +16,9 @@ actor TestBackend: Backend {
         case prepare(NewDestination)
         case askForFolders
         case recoverySheet(forSetup: Bool)
-        case finishSetup([Int: String], Selection)
+        case filesSize(Selection)
+        case finishSetup([Int: String], Selection, sizeLimit: Int64?)
+        case setSizeLimit(Int64)
         case change(Selection)
         case enterKeysAgain(S3Keys?)
         case openExisting(NewDestination)
@@ -35,6 +37,10 @@ actor TestBackend: Backend {
     var jobProblem: (any Error)?
     /// Whether macOS asks about a folder and nobody answers.
     var isWaitingForAnswer = false
+    /// How many bytes the files take up, or nil if that cannot be found out.
+    var filesSize: Int64? = 2_500_000_000
+    /// Whether adding up the sizes takes for ever.
+    var isMeasuringForEver = false
     let key = RecoveryKey.random()
 
     func set(_ situation: Situation) { state = .success(situation) }
@@ -43,6 +49,8 @@ actor TestBackend: Backend {
     func set(isFailing: Bool) { self.isFailing = isFailing }
     func set(jobProblem: (any Error)?) { self.jobProblem = jobProblem }
     func set(isWaitingForAnswer: Bool) { self.isWaitingForAnswer = isWaitingForAnswer }
+    func set(filesSize: Int64?) { self.filesSize = filesSize }
+    func set(isMeasuringForEver: Bool) { self.isMeasuringForEver = isMeasuringForEver }
     func damageSettings() { hasDamagedSettings = true }
     func damageABackup() { hasDamagedBackup = true }
     func set(_ configuration: Configuration) { self.configuration = configuration }
@@ -77,8 +85,14 @@ actor TestBackend: Backend {
         try note(.recoverySheet(forSetup: forSetup))
         return RecoverySheet(folder: "/Volumes/Disk/Backup", key: key)
     }
-    func finishSetup(keyGroups: [Int: String], selection: Selection) throws {
-        try note(.finishSetup(keyGroups, selection))
+    func filesSize(_ selection: Selection) async throws -> Int64 {
+        try note(.filesSize(selection))
+        if isMeasuringForEver { try await Task.sleep(for: .seconds(600)) }
+        guard let filesSize else { throw Failure() }
+        return filesSize
+    }
+    func finishSetup(keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?) throws {
+        try note(.finishSetup(keyGroups, selection, sizeLimit: sizeLimit))
         try key.confirm(keyGroups)
         if let jobProblem { throw HourlyBackupsOff(reason: "\(jobProblem)") }
     }
@@ -89,6 +103,10 @@ actor TestBackend: Backend {
     func change(_ selection: Selection) throws {
         try note(.change(selection))
         configuration?.selection = selection
+    }
+    func setSizeLimit(_ bytes: Int64) throws {
+        try note(.setSizeLimit(bytes))
+        configuration?.sizeLimit = bytes
     }
     func openExisting(_ place: NewDestination, key: RecoveryKey) throws -> any StoredBackups {
         try note(.openExisting(place))

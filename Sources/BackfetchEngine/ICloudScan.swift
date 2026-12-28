@@ -18,6 +18,8 @@ public struct ICloudScan: Sendable {
     /// compares every file with every entry: with 200,000 files, `rewrite` took 2.5 seconds for one entry
     /// and 37 for 20,000.
     public private(set) var unnoticed: [String] = []
+    /// How many bytes the files take up. One that is only in iCloud counts with its full size.
+    public private(set) var size: Int64 = 0
 
     /// Looks through the sources. Blocks the calling thread.
     ///
@@ -60,6 +62,7 @@ public struct ICloudScan: Sendable {
         folders = walk.folders
         unreadable = walk.unreadable
         unnoticed = walk.unnoticed()
+        size = walk.size
     }
 }
 
@@ -150,6 +153,7 @@ private struct Walk {
     var files: [ICloudFile] = []
     var folders: [String] = []
     var unreadable: [MissedItem] = []
+    var size: Int64 = 0
     /// Folders still to be listed.
     private var pending: [[UInt8]] = []
     /// Files, and what could not be looked at.
@@ -203,8 +207,11 @@ private struct Walk {
             return false
         case S_IFREG where system.isICloudOnly(info):
             files.append(ICloudFile(path: text(path), state: system.state(info)))
+            size += info.st_size
             return true
         case S_IFREG:
+            // The disk of a virtual machine can be called much larger than what is in it.
+            size += min(info.st_size, info.st_blocks * 512)
             let isUnnoticed =
                 change?.isPossible(
                     modified: .init(info.st_mtimespec), changed: .init(info.st_ctimespec)) ?? false

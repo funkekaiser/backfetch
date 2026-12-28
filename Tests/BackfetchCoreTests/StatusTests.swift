@@ -186,6 +186,22 @@ struct StatusTests {
         #expect(!status.isTidyUpDue(now: now, isSpaceShort: true))
     }
 
+    @Test func aHigherSizeLimitLetsTheCleanUpTryAgain() throws {
+        var status = Status()
+        status.planTidyUp(now: now, problem: "no", inDays: 1, sizeLimit: 100)
+        status = try JSONDecoder().decode(Status.self, from: JSONEncoder().encode(status))
+        for limit in [nil, 99, 100] as [Int64?] {
+            #expect(!status.isTidyUpDue(now: now, sizeLimit: limit, isSpaceShort: true))
+        }
+        #expect(status.isTidyUpDue(now: now, sizeLimit: 101))
+        // More space solves no damage.
+        status.damage = "pack x is damaged"
+        #expect(!status.isTidyUpDue(now: now, sizeLimit: 101))
+        status.damage = nil
+        status.planTidyUp(now: now, inDays: 7)
+        #expect(!status.isTidyUpDue(now: now, sizeLimit: 101))
+    }
+
     /// But not after every backup, for a sign that never goes away.
     @Test func aSignOfDamageBringsTheCheckForward() {
         var status = due(daysAgo: 1)

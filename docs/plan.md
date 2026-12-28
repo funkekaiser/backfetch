@@ -18,10 +18,9 @@ commands, setup, the windows with a demo mode, and restoring from an existing ba
 together, tested with stand-ins for launchd and the Keychain. This document describes the goal. What is still to
 be built, in this order:
 
-1. **The size limit for servers in setup and in the settings.** The clean-up already follows one.
-2. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
-3. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
-4. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
+1. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
+2. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
+3. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
    and a short checklist to go through by hand before each release.
 
 **Later:** a second backup location, all versions of a file (perhaps in Finder), and a yearly reminder to
@@ -97,7 +96,7 @@ measured. Above that margin, only restic's own words count, and any other reason
    turn.
 
 After any other problem, the clean-up is tried again a day later, also if it was stopped or if something else
-used the backup, such as a restore. The status names the problem and the time of the next try. If the user or a
+used the backup, such as a restore. If the size limit was raised since then, the next backup tries it. The status names the problem and the time of the next try. If the user or a
 shutdown has stopped it, nothing is wrong, so that alone is no notification.
 
 - **How much is enough:** nobody knows what the stopped backup still needed. The target is twice what it had
@@ -106,7 +105,9 @@ shutdown has stopped it, nothing is wrong, so that alone is no notification.
   sizes say nothing, because backups share data ([tested](restic-findings.md#space)).
 - **Servers and cloud storage** seldom get full, so they have a size limit: what must be freed is the size
   of the backups minus the limit, and 2% more, so that this is not needed every hour. Setup suggests twice
-  the size of the files. It can be changed.
+  the size of the files, and the settings can change it. The limit belongs to the place: another server gets a new
+  one, and a disk has none. A limit below the size of the files is allowed, with a warning. If none is set, the
+  settings say so.
 
 **The check** is a plain `restic check`, the same for disks, servers and cloud storage. It finds missing files,
 but does not read contents again. Reading everything takes hours on a disk, and time and often money on a
@@ -132,7 +133,7 @@ the key and the folder permissions to a program
 ([tested](restic-findings.md#macos-permissions-and-keychain)). It opens at login, which one switch in the
 settings controls.
 
-- **Setup:** destination, files, permissions, printed recovery sheet, first backup. That starts only after
+- **Setup:** destination, files, permissions, size limit (not for a disk), printed recovery sheet, first backup. That starts only after
   the user has typed three random groups of the key from the sheet. The first complete backup finishes the
   setup.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
@@ -168,6 +169,8 @@ Besides those in the README:
   on the next day.
 - If the file of a snapshot disappears from the repository, restic does not notice, and `prune` removes the
   data that only this backup used.
+- The size of the files, for the suggested limit, does not include folders whose list of contents is only in iCloud,
+  nor those that cannot be opened.
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
 - If somebody quits the app and turns off opening at login, backups go on, but nobody is told about
   problems.

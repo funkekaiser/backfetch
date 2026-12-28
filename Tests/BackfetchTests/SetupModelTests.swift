@@ -40,7 +40,7 @@ struct SetupModelTests {
         let typed = model.typed
         await model.next()
         #expect(model.step == .done)
-        #expect(await backend.calls.last == .finishSetup(typed, Selection()))
+        #expect(await backend.calls.last == .finishSetup(typed, Selection(), sizeLimit: nil))
         #expect(model.problem == nil && mac.isAskedToNotify)
     }
 
@@ -213,6 +213,137 @@ struct SetupModelTests {
         await model.back()
         #expect(!model.opensExisting && model.place == nil && !model.canGoBack)
     }
+
+    // MARK: Size limit
+
+    private func fillInStorage(_ model: SetupModel) {
+        model.kind = .s3
+        model.s3 = S3Form(
+            endpoint: "https://s3.example.com", bucket: "a", region: "eu", keyID: "id",
+            secret: "secret")
+    }
+
+    private func modelAtSizeLimit() async -> SetupModel {
+        let model = SetupModel(backend: backend, mac: mac)
+        fillInStorage(model)
+        for _ in 0..<2 { await model.next() }
+        await model.askForFolders()
+        await model.next()
+        #expect(model.step == .space)
+        return model
+    }
+
+    @Test func storageGetsALimitOfTwiceTheFiles() async {
+        let model = await modelAtSizeLimit()
+        #expect(model.sizeLimit.gigabytes == "5" && model.problem == nil && model.canContinue)
+        model.sizeLimit.gigabytes = "7"
+        await model.next()
+        #expect(model.step == .sheet)
+        await model.back()
+        // What was typed stays, and the files are not measured again.
+        #expect(model.step == .space && model.sizeLimit.gigabytes == "7")
+        #expect(await backend.calls.count { $0 == .filesSize(Selection()) } == 1)
+        for _ in 0..<2 { await model.next() }
+        typeKey(into: model)
+        let typed = model.typed
+        await model.next()
+        #expect(model.step == .done)
+        #expect(
+            await backend.calls.last
+                == .finishSetup(typed, Selection(), sizeLimit: 7_000_000_000))
+    }
+
+    @Test func otherFilesOrAnotherPlaceGetANewSuggestion() async {
+        let model = await modelAtSizeLimit()
+        model.sizeLimit.gigabytes = "7"
+        for _ in 0..<2 { await model.back() }
+        model.scope = .everything
+        await backend.set(filesSize: 10_000_000_000)
+        await model.next()
+        await model.askForFolders()
+        await model.next()
+        #expect(model.step == .space && model.sizeLimit.gigabytes == "20")
+        #expect(await backend.calls.last == .filesSize(Selection(scope: .everything)))
+
+        for _ in 0..<3 { await model.back() }
+        #expect(model.step == .destination)
+        model.kind = .disk
+        #expect(!model.steps.contains(.space))
+        model.pickFolder()
+        for _ in 0..<3 { await model.next() }
+        #expect(model.step == .sheet)
+        await model.next()
+        typeKey(into: model)
+        let typed = model.typed
+        await model.next()
+        #expect(
+            await backend.calls.last
+                == .finishSetup(typed, Selection(scope: .everything), sizeLimit: nil))
+    }
+
+    /// Measures what is backed up now, which this setup does not ask about.
+    @Test func aNewPlaceGetsALimitOfItsOwn() async throws {
+        var settings = try DemoData.onServer(sizeLimit: 1_000_000_000)
+        settings.selection?.scope = .everything
+        await backend.set(settings)
+        let model = SetupModel(backend: backend, mac: mac, isChange: true)
+        fillInStorage(model)
+        await model.next()
+        #expect(model.step == .space && model.sizeLimit.gigabytes == "5")
+        #expect(await backend.calls.last == .filesSize(try #require(settings.selection)))
+        await model.back()
+        #expect(model.step == .destination)
+    }
+
+    @Test func withoutASuggestionALimitCanBeTyped() async {
+        await backend.set(filesSize: nil)
+        let model = await modelAtSizeLimit()
+        #expect(model.problem == "It did not work." && !model.canContinue)
+        await backend.set(isMeasuringForEver: true)
+        model.start { await $0.suggestSizeLimit() }
+        while await backend.calls.count(where: { $0 == .filesSize(Selection()) }) < 2 {
+            await Task.yield()
+        }
+        #expect(model.canStop)
+        model.stop()
+        while model.isBusy { await Task.yield() }
+        #expect(model.step == .space && model.problem == nil && !model.canContinue)
+        model.sizeLimit.gigabytes = "500"
+        #expect(model.canContinue)
+        await model.next()
+        #expect(model.step == .sheet)
+        // Without measuring again.
+        await model.back()
+        #expect(model.step == .space && !model.isBusy && model.sizeLimit.gigabytes == "500")
+    }
+
+    @Test(
+        arguments: [
+            ("", nil, false), (" 500 ", 500, false), ("0", nil, true), ("-1", nil, true),
+            ("1.5", nil, true), ("1,000", nil, true), ("500 GB", nil, true),
+            ("99999999999999999999", nil, true), ("9999999999", nil, true),
+        ] as [(String, Int64?, Bool)])
+    func onlyAWholeNumberIsALimit(text: String, gigabytes: Int64?, isWrong: Bool) {
+        var form = SizeLimitForm()
+        form.gigabytes = text
+        #expect(form.bytes == gigabytes.map { $0 * 1_000_000_000 } && form.isWrong == isWrong)
+    }
+
+    @Test func aLimitBelowTheFilesIsTooLow() {
+        var form = SizeLimitForm()
+        form.measured(2_100_000_000)
+        #expect(form.gigabytes == "5" && !form.isTooLow)
+        form.gigabytes = "2"
+        #expect(form.isTooLow && form.bytes != nil)
+        // What was typed is not replaced.
+        form.measured(1_900_000_000)
+        #expect(form.gigabytes == "2" && !form.isTooLow)
+        form = SizeLimitForm()
+        form.measured(0)
+        #expect(form.gigabytes == "1")
+    }
+
+    // MARK: Server
 
     @Test func aServerHasToBeConfirmedAndEachNewOneAgain() async {
         let model = SetupModel(backend: backend, mac: mac)

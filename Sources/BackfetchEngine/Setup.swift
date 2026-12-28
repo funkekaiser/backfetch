@@ -6,7 +6,7 @@ import Synchronization
 /// Sets Backfetch up, and has the keys typed in again. The public functions are those of ``Backend``, which says
 /// what they promise.
 ///
-/// Until ``finishSetup(keyGroups:selection:)``, only the keychain remembers anything. So a setup that was broken
+/// Until ``finishSetup(keyGroups:selection:sizeLimit:)``, only the keychain remembers anything. So a setup that was broken
 /// off begins again with the destination, and finds its empty repository by the key that opens it.
 public final class Setup: Sendable {
     private let store: JSONStore
@@ -80,6 +80,21 @@ public final class Setup: Sendable {
         try await onOwnThread { [questions] in try questions.ask(scope, shouldStop: $0) }
     }
 
+    /// See ``Backend/filesSize(_:)``.
+    public func filesSize(_ selection: Selection) async throws -> Int64 {
+        try await onOwnThread { [home, questions] shouldStop in
+            let names = try Library.names(
+                home: home, system: questions.system, limit: questions.limit,
+                shouldStop: shouldStop)
+            let (sources, exclusions) = try selection.sourcesAndExclusions(
+                home: home, library: names)
+            return try ICloudScan(
+                sources: sources, exclusions: exclusions, system: questions.system,
+                limit: questions.limit, shouldStop: shouldStop
+            ).size
+        }
+    }
+
     /// See ``Backend/recoverySheet(forSetup:)``.
     public func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
         let settings = try usableSettings()
@@ -103,8 +118,10 @@ public final class Setup: Sendable {
     }
 
     /// Checks the three groups and saves the settings. Does not turn on the hourly backups.
-    /// See ``Backend/finishSetup(keyGroups:selection:)``.
-    public func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {
+    /// See ``Backend/finishSetup(keyGroups:selection:sizeLimit:)``.
+    public func finishSetup(
+        keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
+    ) async throws {
         try await onOwnThread { _ in
             guard let prepared = self.prepared.withLock({ $0 }) else {
                 throw SetupProblem.noDestination
@@ -128,6 +145,8 @@ public final class Setup: Sendable {
                 } catch is DamagedSettings {
                     try self.store.putAside(FileName.config, now: .now)
                 }
+                // It belongs to the place, so one from before does not count.
+                settings.sizeLimit = settings.destination.isDisk ? nil : sizeLimit
                 try self.replaceSecrets(with: prepared.secrets)
                 // One from another Mac or an earlier setup would say that there are backups. Removed first, so
                 // that the new settings never go with it.
@@ -427,6 +446,10 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     static let noBackup = SetupProblem(
         "There is no backup in this place. Compare it with your recovery sheet. On a disk, choose the "
             + "backup folder itself, which contains a file named “config”.")
+
+    static let diskNeedsNoLimit = SetupProblem(
+        "Your backups go to a disk now. It needs no size limit, because the disk itself is the limit."
+    )
 
     static func noAccess(_ failure: POSIXFailure) -> SetupProblem {
         SetupProblem(

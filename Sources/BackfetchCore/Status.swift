@@ -60,6 +60,9 @@ public struct Status: Codable, Equatable, Sendable {
     /// Why the last tidy-up could not remove old backups, or why that did not help, except for damage.
     public private(set) var tidyUpProblem: String?
 
+    /// The size limit with which the last tidy-up had its problem, if a higher one could solve it.
+    private var failedSizeLimit: Int64?
+
     /// Creates the status of a Mac that has never been backed up.
     public init() {}
 
@@ -94,14 +97,16 @@ extension Status {
     private static let day: TimeInterval = 24 * 60 * 60
 
     /// Whether to tidy up after this backup: once a week, and at once if space runs out. While a problem is
-    /// known, that has to wait for the planned time too.
+    /// known, that has to wait for the planned time too, unless the size limit was raised since then.
     public func isTidyUpDue(
-        now: Date, isSpaceShort: @autoclosure () -> Bool = false
+        now: Date, sizeLimit: Int64? = nil, isSpaceShort: @autoclosure () -> Bool = false
     ) -> Bool {
         guard let nextTidyUp else { return true }
         // Further away than a week means that the clock was wrong.
         if now >= nextTidyUp || nextTidyUp > now + 7 * Self.day { return true }
-        return damage == nil && tidyUpProblem == nil && isSpaceShort()
+        if damage != nil { return false }
+        if let sizeLimit, let failedSizeLimit, sizeLimit > failedSizeLimit { return true }
+        return tidyUpProblem == nil && isSpaceShort()
     }
 
     /// Takes note of a check that found no damage.
@@ -114,8 +119,12 @@ extension Status {
     /// - Parameters:
     ///   - problem: for the user, or nil if there was none or the ``damage`` says it.
     ///   - days: at most 7.
-    public mutating func planTidyUp(now: Date, problem: String? = nil, inDays days: Double) {
+    ///   - sizeLimit: the current one, if a higher one could solve the problem.
+    public mutating func planTidyUp(
+        now: Date, problem: String? = nil, inDays days: Double, sizeLimit: Int64? = nil
+    ) {
         tidyUpProblem = problem
+        failedSizeLimit = sizeLimit
         nextTidyUp = now + days * Self.day
     }
 

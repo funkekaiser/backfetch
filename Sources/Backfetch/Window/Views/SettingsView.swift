@@ -5,13 +5,14 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var model: SettingsModel
     var changePlace: () -> Void
+    var height = 610.0
     @State private var selected: Set<String> = []
     @State private var isShowingNeverBackedUp = false
 
     var body: some View {
         VStack(spacing: 0) {
             // Above the form, where it is visible however far that is scrolled.
-            if let problem = model.problem, !model.isEnteringKeys {
+            if let problem = model.problem, !model.isEnteringKeys, model.newSizeLimit == nil {
                 ProblemText(problem).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.vertical, 14)
             }
@@ -26,7 +27,7 @@ struct SettingsView: View {
             }
             form.disabled(model.isBusy)
         }
-        .frame(width: 540, height: 610)
+        .frame(width: 540, height: height)
         .tint(Palette.plum)
         // SwiftUI can run this again while the window is open, and that would remove a problem from it.
         .task { if model.settings == nil { await model.load() } }
@@ -43,6 +44,12 @@ struct SettingsView: View {
                 get: { model.isEnteringKeys }, set: { if !$0 { model.forgetKeys() } })
         ) {
             KeysView(model: model)
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { model.newSizeLimit != nil }, set: { if !$0 { model.closeSizeLimit() } })
+        ) {
+            SizeLimitView(model: model)
         }
     }
 
@@ -88,6 +95,7 @@ struct SettingsView: View {
                             .accessibilityLabel("Change where the backups go")
                     }
                 }
+                if model.needsSizeLimit { sizeLimit }
                 LabeledContent("Recovery sheet") {
                     Button("Show or Print…") { Task { await model.showSheet() } }
                 }
@@ -110,6 +118,26 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var sizeLimit: some View {
+        LabeledContent {
+            HStack {
+                if let limit = model.sizeLimit {
+                    Text("\(limit / 1_000_000_000) GB")
+                }
+                Button(model.sizeLimit == nil ? "Set…" : "Change…", action: model.editSizeLimit)
+                    .accessibilityLabel("Change how much space the backups may use")
+            }
+        } label: {
+            Text("Size limit")
+            if model.sizeLimit != nil {
+                Text("When it is reached, the oldest backups are removed.")
+            }
+        }
+        if model.sizeLimit == nil {
+            ProblemText("No limit is set, so the backups can fill up all of the storage.")
+        }
     }
 
     private var list: some View {

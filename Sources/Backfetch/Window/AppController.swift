@@ -153,11 +153,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             return AnyView(RestoreView(model: model.restore))
         case .settings:
             return AnyView(
-                SettingsView(model: SettingsModel(backend: backend, mac: mac)) { [weak self] in
-                    // It would go on showing the old place.
-                    self?.windows[.settings]?.close()
-                    self?.open(.setup)
-                })
+                SettingsView(
+                    model: SettingsModel(backend: backend, mac: mac),
+                    changePlace: { [weak self] in
+                        // It would go on showing the old place.
+                        self?.windows[.settings]?.close()
+                        self?.open(.setup)
+                    }))
         }
     }
 }

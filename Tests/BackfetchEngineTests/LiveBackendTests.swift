@@ -76,6 +76,26 @@ struct LiveBackendTests {
         #expect(!FileManager.default.fileExists(atPath: backend.launchJob.folder.path))
     }
 
+    @Test func aChangeOfOneSettingKeepsTheOthers() async throws {
+        try test.setUp()
+        await #expect(throws: SetupProblem.diskNeedsNoLimit) { try await backend.setSizeLimit(5) }
+        var settings = try test.configuration()
+        settings.destination = .s3(
+            try .init(
+                endpoint: "https://s3.example.com", bucket: "a", prefix: nil, region: "eu"))
+        settings.selection = Selection()
+        settings.sources = []
+        settings.exclusions = []
+        try test.save(settings)
+        try await backend.setSizeLimit(5)
+        try await backend.setOpensAtLogin(false)
+        try await backend.change(Selection(scope: .everything))
+        settings.sizeLimit = 5
+        settings.opensAtLogin = false
+        settings.selection = Selection(scope: .everything)
+        #expect(try await backend.settings() == settings)
+    }
+
     // MARK: - Setup
 
     /// The settings are saved by then, so setup cannot be done again.
@@ -110,7 +130,8 @@ struct LiveBackendTests {
         await #expect(
             throws: HourlyBackupsOff(reason: LaunchProblem.notTurnedOn(5).description)
         ) {
-            try await backend.finishSetup(keyGroups: fixture.groups(), selection: Selection())
+            try await backend.finishSetup(
+                keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         }
         #expect(try await backend.situation() == .idle(Status()))
 

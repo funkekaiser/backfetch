@@ -11,6 +11,8 @@ final class SetupModel {
         case destination
         case files
         case folders
+        /// Only for servers and cloud storage. A disk is its own limit.
+        case space
         case sheet
         case check
         case done
@@ -24,10 +26,18 @@ final class SetupModel {
     }
 
     private(set) var step = Step.destination
-    /// Those of this setup. If only the place changes, what is backed up stays as it is.
-    let steps: [Step]
     /// Whether there are backups in another place already.
-    var isChange: Bool { !steps.contains(.files) }
+    let isChange: Bool
+    /// Those of this setup. If only the place changes, what is backed up stays as it is.
+    var steps: [Step] {
+        Step.allCases.filter { step in
+            switch step {
+            case .files, .folders: !isChange
+            case .space: kind != .disk
+            case .destination, .sheet, .check, .done: true
+            }
+        }
+    }
     /// Whether something is going on that takes a moment.
     private(set) var isBusy = false
     private(set) var problem: String?
@@ -51,6 +61,8 @@ final class SetupModel {
     private(set) var selection = Selection()
     /// What macOS said about the folders, or nil before it was asked.
     private(set) var access: [FolderAccess]?
+    /// How much space the backups may use.
+    var sizeLimit = SizeLimitForm()
     /// The sheet with the key. Only here while it is on the screen.
     private(set) var sheet: RecoverySheet?
     /// The numbers of the groups to type in.
@@ -77,7 +89,7 @@ final class SetupModel {
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
         onFinish: @escaping (String?) async -> Void = { _ in }
     ) {
-        steps = Step.allCases.filter { !isChange || ![.files, .folders].contains($0) }
+        self.isChange = isChange
         self.onOpen = onOpen
         self.backend = backend
         self.mac = mac
@@ -99,6 +111,7 @@ final class SetupModel {
             }
         case .files: return true
         case .folders: return access != nil && blocked.isEmpty
+        case .space: return sizeLimit.bytes != nil
         case .sheet: return sheet != nil
         case .check: return groups.allSatisfy { typed[$0]?.isEmpty == false }
         case .done: return false
@@ -126,22 +139,23 @@ final class SetupModel {
                 try await self.backend.prepare(self.destination())
                 self.groups = RecoveryKey.randomGroups()
                 self.typed = [:]
-                if !self.isChange { self.step = .files }
+                // It belongs to the place.
+                self.sizeLimit = SizeLimitForm()
             }
-            if isChange, problem == nil, !Task.isCancelled { await showSheet() }
-        case .files:
-            step = .folders
-        case .folders:
-            await showSheet()
+            if problem == nil, !Task.isCancelled { await enterNextStep() }
+        case .files, .folders, .space:
+            await enterNextStep()
         case .sheet:
             sheet = nil
-            step = .check
+            await enterNextStep()
         case .check:
             let typed = typed.filter { groups.contains($0.key) }
             var jobProblem: String?
             await perform {
                 do {
-                    try await self.backend.finishSetup(keyGroups: typed, selection: self.selection)
+                    try await self.backend.finishSetup(
+                        keyGroups: typed, selection: self.selection,
+                        sizeLimit: self.kind == .disk ? nil : self.sizeLimit.bytes)
                 } catch let error as HourlyBackupsOff {
                     // Setup is finished all the same, and cannot be done again.
                     jobProblem = self.mac.words(for: error)
@@ -164,8 +178,19 @@ final class SetupModel {
         sheet = nil
         if opensExisting { return chooseExisting(false) }
         guard let index = steps.firstIndex(of: step), index > 0 else { return }
-        let before = steps[index - 1]
-        if before == .sheet { await showSheet() } else { step = before }
+        await enter(steps[index - 1])
+    }
+
+    private func enterNextStep() async {
+        guard let index = steps.firstIndex(of: step), index + 1 < steps.count else { return }
+        await enter(steps[index + 1])
+    }
+
+    private func enter(_ new: Step) async {
+        // The sheet has to be there first.
+        if new == .sheet { return await showSheet() }
+        step = new
+        if new == .space, sizeLimit == SizeLimitForm() { await suggestSizeLimit() }
     }
 
     /// Runs one of the calls here so that it can be ended.
@@ -275,6 +300,7 @@ final class SetupModel {
             guard newValue != selection.scope else { return }
             selection = Selection(scope: newValue)
             access = nil
+            sizeLimit = SizeLimitForm()
         }
     }
 
@@ -289,6 +315,7 @@ final class SetupModel {
     func leaveOut(_ folder: FolderAccess) {
         do {
             try selection.leaveOut(folder.path, home: mac.home)
+            sizeLimit = SizeLimitForm()
             problem = nil
         } catch {
             problem = mac.words(for: error)
@@ -298,6 +325,20 @@ final class SetupModel {
     func short(_ path: String) -> String { mac.short(path) }
 
     func openFullDiskAccess() { mac.openFullDiskAccess() }
+
+    // MARK: Size limit
+
+    /// Adds up the size of the files. If that fails or is cancelled, the user can type a limit all the same.
+    func suggestSizeLimit() async {
+        await perform {
+            var selection = self.selection
+            // What is backed up is not asked again then.
+            if self.isChange, let current = try await self.backend.settings()?.selection {
+                selection = current
+            }
+            self.sizeLimit.measured(try await self.backend.filesSize(selection))
+        }
+    }
 
     // MARK: Recovery sheet
 

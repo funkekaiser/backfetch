@@ -51,6 +51,12 @@ public protocol Backend: StoredBackups {
     /// - Returns: every folder that was tried, also those that cannot be opened.
     func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess]
 
+    /// How many bytes the files take up that would be backed up, for a suggestion for the size limit. Those that are
+    /// only in iCloud count with their full size, and nothing is downloaded. Can take minutes.
+    ///
+    /// Folders that cannot be opened, and those whose list of contents is only in iCloud, are not in it.
+    func filesSize(_ selection: Selection) async throws -> Int64
+
     /// The sheet with the recovery key, to print. Once setup is finished, macOS first asks for Touch ID or the
     /// password, and this throws if the user cancels.
     ///
@@ -69,7 +75,10 @@ public protocol Backend: StoredBackups {
     ///     ``RecoveryKey/randomGroups()`` gave. If one is wrong, this throws ``RecoveryKey/WrongGroups``, and
     ///     nothing is saved.
     ///   - selection: what to back up. If only the place changes, all other settings stay as they are.
-    func finishSetup(keyGroups: [Int: String], selection: Selection) async throws
+    ///   - sizeLimit: how many bytes the backups may take in this place. Ignored for a disk.
+    func finishSetup(
+        keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
+    ) async throws
 
     /// Saves the keys again if macOS no longer lets Backfetch read them, for example after an update.
     ///
@@ -86,6 +95,9 @@ public protocol Backend: StoredBackups {
 
     /// Changes what is backed up, from the next backup on. What is left out now stays in older backups.
     func change(_ selection: Selection) async throws
+
+    /// Changes how many bytes the backups may take, from the next backup on. Throws if they go to a disk.
+    func setSizeLimit(_ bytes: Int64) async throws
 
     /// Turns on or off that the app opens at login. The backups run in either case.
     func setOpensAtLogin(_ isOn: Bool) async throws

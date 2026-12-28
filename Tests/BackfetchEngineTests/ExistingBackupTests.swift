@@ -129,7 +129,8 @@ struct ExistingBackupTests {
         try backUpElsewhere()
         let setup = fixture.setup()
         try await setup.prepare(.folder(fixture.disk))
-        try await setup.finishSetup(keyGroups: fixture.groups(), selection: Selection())
+        try await setup.finishSetup(
+            keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         let settings = try fixture.settings()
         let savedKey = try fixture.savedKey
         try await expectRestore(from: setup.openExisting(place, key: key))
@@ -144,7 +145,8 @@ struct ExistingBackupTests {
         let setup = fixture.setup()
         try await setup.prepare(.folder(fixture.disk))
         _ = try await setup.openExisting(place, key: key)
-        try await setup.finishSetup(keyGroups: fixture.groups(), selection: Selection())
+        try await setup.finishSetup(
+            keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         #expect(try fixture.canOpen())
     }
 

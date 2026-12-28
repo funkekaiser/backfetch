@@ -419,5 +419,12 @@ extension BackupJobTests {
             #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
         }
         #expect(try times().prefix(2) == old[...] && count("check") == 1)
+
+        // Still over a higher one, but now it is enough to remove the oldest.
+        changed.sizeLimit = 9_000_000
+        try save(changed)
+        let status = try backUp(3)
+        #expect(status.tidyUpProblem == nil)
+        #expect(try times().first == old[1] && count("check") == 2)
     }
 }

@@ -54,11 +54,23 @@
                 selection: selection)
         }
 
+        static func onServer(sizeLimit: Int64?) throws -> Configuration {
+            var configuration = try configuration()
+            configuration.destination = .sftp(
+                try .init(
+                    user: "anna", host: "backup.example.com", port: 22, path: "backups/mac",
+                    hostKey: hostKey()))
+            configuration.sizeLimit = sizeLimit
+            return configuration
+        }
+
         // MARK: Status
+
+        static let filesSize: Int64 = 96_400_000_000
 
         static func progress(_ done: Double) -> BackupProgress {
             let files = 48_210
-            let bytes = 96_400_000_000.0
+            let bytes = Double(filesSize)
             // The counters can only be made from what restic writes.
             let json = """
                 {"filesDone": \(Int(Double(files) * done)), "totalFiles": \(files), \

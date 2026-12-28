@@ -81,6 +81,49 @@ struct SettingsModelTests {
         #expect(await backend.configuration?.opensAtLogin == false)
     }
 
+    @Test func theSizeLimitIsOnlyForServersAndIsChanged() async throws {
+        await backend.set(try DemoData.configuration())
+        let model = SettingsModel(backend: backend, mac: mac)
+        #expect(!model.needsSizeLimit)
+        await model.load()
+        #expect(!model.needsSizeLimit)
+
+        await backend.set(try DemoData.onServer(sizeLimit: nil))
+        await model.load()
+        #expect(model.needsSizeLimit && model.sizeLimit == nil)
+        model.editSizeLimit()
+        #expect(!model.canSaveSizeLimit)
+        while model.isMeasuring { await Task.yield() }
+        #expect(model.newSizeLimit?.gigabytes == "5")
+        await model.saveSizeLimit()
+        #expect(model.sizeLimit == 5_000_000_000 && model.newSizeLimit == nil)
+        #expect(await backend.configuration?.sizeLimit == 5_000_000_000)
+
+        // The one in force is not replaced by a suggestion.
+        await backend.set(filesSize: 6_000_000_000)
+        model.editSizeLimit()
+        while model.isMeasuring { await Task.yield() }
+        #expect(model.newSizeLimit?.gigabytes == "5" && model.newSizeLimit?.isTooLow == true)
+        await backend.set(isFailing: true)
+        await model.saveSizeLimit()
+        #expect(model.problem == "It did not work." && model.newSizeLimit != nil)
+        #expect(model.sizeLimit == 5_000_000_000)
+        model.closeSizeLimit()
+        #expect(model.newSizeLimit == nil && model.problem == nil)
+    }
+
+    @Test func aLimitCanBeSavedWhileTheFilesAreMeasured() async throws {
+        await backend.set(try DemoData.onServer(sizeLimit: nil))
+        await backend.set(isMeasuringForEver: true)
+        let model = SettingsModel(backend: backend, mac: mac)
+        await model.load()
+        model.editSizeLimit()
+        model.newSizeLimit?.gigabytes = "300"
+        #expect(model.isMeasuring && model.canSaveSizeLimit)
+        await model.saveSizeLimit()
+        #expect(model.sizeLimit == 300_000_000_000 && !model.isMeasuring && model.problem == nil)
+    }
+
     @Test func pastedKeysMayHaveSpacesAround() async throws {
         let storage = try Destination.S3(
             endpoint: "https://s3.example.com", bucket: "backup", prefix: nil, region: "eu")

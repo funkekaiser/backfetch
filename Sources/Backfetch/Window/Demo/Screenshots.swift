@@ -98,6 +98,15 @@
                 keyID: "EXAMPLE", secret: "example")
             await server.next()
             try await save(server, "1-s3-problem")
+            server.s3.endpoint = "https://s3.example.com"
+            await server.next()
+            await server.next()
+            await server.askForFolders()
+            for blocked in server.blocked { server.leaveOut(blocked) }
+            await server.next()
+            try await save(server, "4-space")
+            server.sizeLimit.gigabytes = "50"
+            try await save(server, "4-space-too-low")
 
             let existing = SetupModel(backend: backend, mac: mac)
             existing.chooseExisting(true)
@@ -152,6 +161,15 @@
             asking.start { await $0.next() }
             try await save(asking, "1-waiting")
             asking.cancel()
+
+            let measuring = SetupModel(
+                backend: DemoBackend(scene: .notSetUp, delay: .zero), mac: mac,
+                isChange: true)
+            measuring.kind = .s3
+            measuring.s3 = server.s3
+            await measuring.next()
+            measuring.sizeLimit = SizeLimitForm()
+            try await save(measuring, "4-space-cancelled")
         }
 
         private static func settings(into folder: URL) async throws {
@@ -175,6 +193,33 @@
             model.typedKey = "abcd-efgh"
             await model.saveKeys()
             try await save(KeysView(model: model), "settings-keys", into: folder)
+
+            let server = SettingsModel(
+                backend: DemoBackend(
+                    scene: .complete, configuration: try DemoData.onServer(sizeLimit: nil),
+                    delay: .zero), mac: DemoMac())
+            await server.load()
+            func saveServer(_ name: String) async throws {
+                // Tall enough for all of the form.
+                try await window(
+                    SettingsView(model: server, changePlace: {}, height: 900), .settings,
+                    "settings-\(name)", into: folder)
+            }
+            try await saveServer("no-limit")
+            server.editSizeLimit()
+            while server.isMeasuring { await Task.yield() }
+            try await save(SizeLimitView(model: server), "settings-new-limit", into: folder)
+            await server.saveSizeLimit()
+            try await saveServer("limit")
+            let measuring = SettingsModel(
+                backend: DemoBackend(
+                    scene: .complete, configuration: try DemoData.onServer(sizeLimit: nil),
+                    delay: .seconds(600)), mac: DemoMac())
+            await measuring.load()
+            measuring.editSizeLimit()
+            try await save(
+                SizeLimitView(model: measuring), "settings-new-limit-measuring", into: folder)
+            measuring.closeSizeLimit()
 
             let empty = SettingsModel(backend: backend, mac: DemoMac())
             await empty.load()

@@ -117,10 +117,12 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
    take the one that is there, then create the repository.
 2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
    again. The settings do the same after a change between "My files" and "Everything".
-3. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
-4. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, save the S3 keys, remove
+3. **Ask for the size limit,** only for a server or cloud storage. The scan that also comes before each backup adds up
+   the files for a suggestion, which can take minutes. If it fails or is cancelled, a limit can be typed all the same.
+4. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
+5. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, save the S3 keys, remove
    an old status and save the settings. Nothing else saves the first settings, and without them no backup runs.
-5. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
+6. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
    finished, and `Backend.repairBackgroundJob` tries again.
 
 If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
@@ -132,7 +134,7 @@ closed. The key stays in memory, nothing is written to the backup, and setup can
 
 **Another place for the backups,** because the disk is lost, damaged or too small: "Change…" in the settings opens
 setup without the steps about files and folders. Until its last step, backups go to the old place. After it, only the
-place has changed, and the old backups stay as they are.
+place and its size limit have changed, and the old backups stay as they are.
 
 **Setup can also be done again** in two other cases. Settings from another Mac or account count as none. Damaged settings are
 shown as a problem until the new setup is finished, and are then kept under another name. In both cases the
@@ -161,6 +163,8 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
 | Whether the backup disk is full is measured. Above the margin, restic's text counts too | restic removes its unfinished files before we can look. It can also call one of them "no such file or directory". Any other reason must not be hidden |
 | What a stopped backup has written is counted from the dates of the files | other programs change the free space too, and a target that is too high would remove too many backups |
+| The status keeps the size limit with which a clean-up failed | the next backup sees by itself that the limit is higher now. The app must not write the status, because the job does |
+| For the suggested size limit, a file on this Mac counts with the space it takes up | the disk of a virtual machine can be called much larger than what is in it |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |
 | After a check that found damage, the repository is opened once more | without a connection, restic can report the same |

@@ -16,11 +16,12 @@
         private let delay: Duration
 
         init(
-            scene: DemoScene, delay: Duration = .seconds(1),
+            scene: DemoScene, configuration: Configuration? = nil, delay: Duration = .seconds(1),
             clock: @escaping @Sendable () -> Date = { Date() }
         ) {
             self.delay = delay
             self.scene = scene
+            self.configuration = configuration
             self.clock = clock
         }
 
@@ -78,15 +79,23 @@
             return DemoData.access
         }
 
+        func filesSize(_ selection: Selection) async throws -> Int64 {
+            try await Task.sleep(for: delay)
+            return DemoData.filesSize
+        }
+
         func recoverySheet(forSetup: Bool) -> RecoverySheet {
             RecoverySheet(folder: DemoData.folder, key: key)
         }
 
-        func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {
+        func finishSetup(
+            keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
+        ) async throws {
             try key.confirm(keyGroups)
             configuration = Configuration(
                 destination: try destination ?? DemoData.destination(),
                 repositoryID: "demo", host: "demo", selection: selection)
+            configuration?.sizeLimit = sizeLimit
             scene = .firstBackup
             start = clock()
         }
@@ -107,6 +116,11 @@
         func change(_ selection: Selection) throws {
             _ = try settings()
             configuration?.selection = selection
+        }
+
+        func setSizeLimit(_ bytes: Int64) throws {
+            _ = try settings()
+            configuration?.sizeLimit = bytes
         }
 
         func setOpensAtLogin(_ isOn: Bool) throws {

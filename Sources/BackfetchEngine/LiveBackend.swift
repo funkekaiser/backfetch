@@ -117,14 +117,22 @@ public struct LiveBackend: Backend {
         try await setup.askForFolders(scope)
     }
 
+    /// See ``Backend/filesSize(_:)``.
+    public func filesSize(_ selection: Selection) async throws -> Int64 {
+        try await setup.filesSize(selection)
+    }
+
     /// See ``Backend/recoverySheet(forSetup:)``.
     public func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
         try await setup.recoverySheet(forSetup: forSetup)
     }
 
-    /// See ``Backend/finishSetup(keyGroups:selection:)``.
-    public func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {
-        try await setup.finishSetup(keyGroups: keyGroups, selection: selection)
+    /// See ``Backend/finishSetup(keyGroups:selection:sizeLimit:)``.
+    public func finishSetup(
+        keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
+    ) async throws {
+        try await setup.finishSetup(
+            keyGroups: keyGroups, selection: selection, sizeLimit: sizeLimit)
         try await onOwnThread { _ in
             do {
                 try launchJob.setOpensAtLogin(
@@ -151,12 +159,21 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/change(_:)``.
     public func change(_ selection: Selection) async throws {
-        guard let old = try await settings() else { throw NotSetUp() }
-        var new = Configuration(
-            destination: old.destination, repositoryID: old.repositoryID, host: old.host,
-            selection: selection)
-        new.opensAtLogin = old.opensAtLogin
-        try store.write(new, to: FileName.config)
+        guard var settings = try await settings() else { throw NotSetUp() }
+        settings.selection = selection
+        // From now on, they follow from the selection.
+        settings.sources = []
+        settings.exclusions = []
+        try store.write(settings, to: FileName.config)
+    }
+
+    /// See ``Backend/setSizeLimit(_:)``.
+    public func setSizeLimit(_ bytes: Int64) async throws {
+        guard var settings = try await settings() else { throw NotSetUp() }
+        // The place can have changed while the window was open.
+        guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
+        settings.sizeLimit = bytes
+        try store.write(settings, to: FileName.config)
     }
 
     /// See ``Backend/setOpensAtLogin(_:)``.

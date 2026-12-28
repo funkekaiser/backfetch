@@ -49,6 +49,7 @@ struct SetupView: View {
             model.opensExisting ? "Where is your backup?" : "Where should your backups go?"
         case .files: "What should be backed up?"
         case .folders: "Let Backfetch open your folders"
+        case .space: "How much space may the backups use?"
         case .sheet: "Print your recovery sheet"
         case .check: "Do you have the sheet?"
         case .done:
@@ -61,6 +62,11 @@ struct SetupView: View {
         case .destination: DestinationStep(model: model)
         case .files: FilesStep(model: model)
         case .folders: FoldersStep(model: model)
+        case .space:
+            SizeLimitFields(form: $model.sizeLimit, isMeasuring: model.isBusy) {
+                model.start { await $0.suggestSizeLimit() }
+            }
+            Point("gearshape", "You can change this later, in Settings.")
         case .sheet: SheetStep(model: model)
         case .check: CheckStep(model: model)
         case .done: if model.problem == nil { DoneStep() }

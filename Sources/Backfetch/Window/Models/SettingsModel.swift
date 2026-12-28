@@ -17,10 +17,15 @@ final class SettingsModel {
     var typedKey = ""
     var s3KeyID = ""
     var s3Secret = ""
+    /// What is typed as the new size limit, while its page is open.
+    var newSizeLimit: SizeLimitForm?
+    /// Whether the size of the files is being added up for it.
+    private(set) var isMeasuring = false
 
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let backend: any Backend
     @ObservationIgnored private var asking: Task<Void, Never>?
+    @ObservationIgnored private var measuring: Task<Void, Never>?
 
     init(backend: any Backend, mac: any Mac) {
         self.backend = backend
@@ -137,6 +142,62 @@ final class SettingsModel {
             }
         }
         return groups
+    }
+
+    // MARK: Size limit
+
+    /// A disk is its own limit.
+    var needsSizeLimit: Bool { settings.map { !$0.destination.isDisk } ?? false }
+
+    var sizeLimit: Int64? { settings?.sizeLimit }
+
+    /// Opens the page for the limit, and measures the files for a suggestion or a warning.
+    func editSizeLimit() {
+        newSizeLimit = SizeLimitForm(current: sizeLimit)
+        measureFiles()
+    }
+
+    /// Nothing has to wait for this, and it can fail: the user can type a limit all the same.
+    func measureFiles() {
+        measuring?.cancel()
+        problem = nil
+        isMeasuring = true
+        measuring = Task {
+            let size: Result<Int64, any Error>
+            do {
+                size = .success(
+                    try await backend.filesSize(settings?.selection ?? Selection()))
+            } catch {
+                size = .failure(error)
+            }
+            // The page was closed, and maybe opened again.
+            if Task.isCancelled { return }
+            isMeasuring = false
+            switch size {
+            case .success(let size): newSizeLimit?.measured(size)
+            case .failure(let error): problem = mac.words(for: error)
+            }
+        }
+    }
+
+    var canSaveSizeLimit: Bool { !isBusy && newSizeLimit?.bytes != nil }
+
+    func saveSizeLimit() async {
+        guard canSaveSizeLimit, let bytes = newSizeLimit?.bytes else { return }
+        await perform {
+            try await self.backend.setSizeLimit(bytes)
+            self.settings?.sizeLimit = bytes
+            self.closeSizeLimit()
+        }
+    }
+
+    /// Closes the page without saving.
+    func closeSizeLimit() {
+        guard newSizeLimit != nil else { return }
+        measuring?.cancel()
+        isMeasuring = false
+        newSizeLimit = nil
+        problem = nil
     }
 
     // MARK: Other settings

@@ -209,17 +209,8 @@ public struct BackupJob: Sendable {
     ) throws -> Configuration {
         // Settings with fixed sources.
         if configuration.selection == nil { return configuration }
-        let library = "\(home)/Library"
-        // First, because nothing can end the listing below if the folder does not answer.
-        try FolderCheck.run([library], system: iCloud, limit: folderLimit, shouldStop: stop.now)
-        let names: [String]
-        do {
-            names = try DownloadPolicy.withoutDownloads {
-                try FileManager.default.contentsOfDirectory(atPath: library)
-            }
-        } catch {
-            throw UnreadableLibrary(path: library, reason: error.localizedDescription)
-        }
+        let names = try Library.names(
+            home: home, system: iCloud, limit: folderLimit, shouldStop: stop.now)
         return try configuration.applyingSelection(home: home, library: names)
     }
 
@@ -245,7 +236,10 @@ public struct BackupJob: Sendable {
         if stop.now() != nil { return }
         // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
         let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
-        if status.isTidyUpDue(now: attempt.start, isSpaceShort: ((try? missing()) ?? 0) > 0) {
+        if status.isTidyUpDue(
+            now: attempt.start, sizeLimit: configuration.sizeLimit,
+            isSpaceShort: ((try? missing()) ?? 0) > 0)
+        {
             tidyUp(
                 stoppable, after: backup, configuration, missing: missing, status: &status,
                 attempt: &attempt, progress: progress)
@@ -294,7 +288,8 @@ public struct BackupJob: Sendable {
             // Tomorrow it would remove more backups for nothing.
             status.planTidyUp(now: now, problem: "\(error)", inDays: 7)
         } catch {
-            status.planTidyUp(now: now, problem: "\(error)", inDays: 1)
+            status.planTidyUp(
+                now: now, problem: "\(error)", inDays: 1, sizeLimit: configuration.sizeLimit)
         }
     }
 
@@ -392,18 +387,6 @@ public struct ReadOnlyDestination: Error, CustomStringConvertible {
     public var description: String {
         "Nothing can be saved to the backup disk, because macOS can only read it. It may be "
             + "write-protected or damaged."
-    }
-}
-
-/// Without the names in `~/Library`, we do not know what to leave out.
-struct UnreadableLibrary: Error, CustomStringConvertible {
-    var path: String
-    var reason: String
-
-    /// For the user.
-    var description: String {
-        "Nothing was backed up, because Backfetch cannot look into “\(path)”: \(reason) Allow it in "
-            + "System Settings under Privacy & Security, or restart the Mac."
     }
 }
 

@@ -26,7 +26,7 @@ struct RecoveryKeyTests {
             let groups = RecoveryKey.random().text.split(
                 separator: "-", omittingEmptySubsequences: false)
             #expect(groups.map(\.count) == Array(repeating: 5, count: 8))
-            #expect(groups.joined().allSatisfy(RecoveryKey.alphabet.contains))
+            #expect(groups.joined().allSatisfy { RecoveryKey.alphabet.contains($0) })
         }
     }
 

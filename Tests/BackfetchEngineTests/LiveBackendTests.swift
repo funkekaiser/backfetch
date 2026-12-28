@@ -241,8 +241,8 @@ struct LiveBackendTests {
 
     /// The app can be opened again meanwhile, and its hourly repair must not turn the backups on.
     @Test func turnedOffItStaysOffUntilItIsTurnedOn() async throws {
-        await #expect(throws: NotSetUp.self) { try await backend.turnOff() }
-        await #expect(throws: NotSetUp.self) { try await backend.turnOn() }
+        await #expect(throws: NotSetUp.self) { try await self.backend.turnOff() }
+        await #expect(throws: NotSetUp.self) { try await self.backend.turnOn() }
         try test.setUp()
         let status = try test.job.run()
         var backend = backend

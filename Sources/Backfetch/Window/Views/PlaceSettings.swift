@@ -42,7 +42,7 @@ struct PlaceLines: View {
             "Size limit",
             detail: model.sizeLimit == nil
                 ? nil
-                : "When it is reached, the oldest backups are removed, but never those of the last 30 days."
+                : "When it is reached, the oldest backups are removed, but one for each of the last 30 days always stays."
         ) {
             HStack(spacing: 12) {
                 if let limit = model.sizeLimit {

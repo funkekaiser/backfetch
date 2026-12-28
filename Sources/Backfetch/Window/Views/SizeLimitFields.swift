@@ -34,7 +34,7 @@ struct SizeLimitFields: View {
             )
         }
         Notes(
-            "When the limit is reached, Backfetch removes the oldest backups, but never those of the last 30 days.",
+            "When the limit is reached, Backfetch removes the oldest backups, but always keeps one for each of the last 30 days.",
             "Choose no more than your server or your storage plan has room for.", note)
     }
 }

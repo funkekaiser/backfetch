@@ -138,10 +138,13 @@ private struct DestinationStep: View {
             case .s3: s3
             }
             if model.opensExisting {
-                field(
-                    "Recovery key", "From your recovery sheet", $model.typedKey,
-                    labelWidth: labelWidth,
-                    style: .code(14, lineHeight: 20))
+                // Below its name, so that the whole key can be seen and compared.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Recovery key").textStyle(.body).accessibilityHidden(true)
+                    InputField(
+                        "Recovery key", text: $model.typedKey,
+                        placeholder: "From your recovery sheet", style: .code(14, lineHeight: 20))
+                }
             }
             if !notes.isEmpty { Notes(notes) }
         }
@@ -152,7 +155,7 @@ private struct DestinationStep: View {
     private var labelWidth: CGFloat? {
         switch model.kind {
         case .disk: nil
-        case .server: model.opensExisting ? 88 : 80
+        case .server: 80
         case .s3: 124
         }
     }
@@ -288,12 +291,12 @@ private struct DestinationStep: View {
 
     private func field(
         _ name: LocalizedStringKey, _ example: String?, _ text: Binding<String>,
-        labelWidth: CGFloat? = nil, isSecret: Bool = false, style: TextStyle = .body
+        labelWidth: CGFloat? = nil, isSecret: Bool = false
     ) -> some View {
         HStack(spacing: 12) {
             Text(name).textStyle(.body).frame(width: labelWidth, alignment: .leading)
                 .accessibilityHidden(true)
-            InputField(name, text: text, placeholder: example, isSecret: isSecret, style: style)
+            InputField(name, text: text, placeholder: example, isSecret: isSecret)
         }
     }
 }

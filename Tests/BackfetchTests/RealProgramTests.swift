@@ -42,7 +42,7 @@ struct RealProgramTests {
         let again = try program.run("cli", "restore", program.source.path, "--into", "old")
         #expect(again.code != 0 && again.output.contains("already exists"))
         let absent = try program.run("cli", "restore", "/nowhere", "--into", "absent")
-        #expect(absent.code != 0 && absent.output.contains("Not in this snapshot"))
+        #expect(absent.code != 0 && absent.output.contains("Not in this backup"))
     }
 
     @Test func aRestoreNamesGapsAndDamagedBackups() async throws {
@@ -66,6 +66,13 @@ struct RealProgramTests {
         #expect(restore.code == 0)
         #expect(restore.output.contains("Some backups in this place are damaged"))
         #expect(restore.output.contains("this backup may have gaps"))
+
+        // Which backups rely on data that is gone is not known, so their labels say nothing about it.
+        #expect(try !program.run("cli", "snapshots").output.contains(Status.damageWarning))
+        var status = try #require(try program.status())
+        status.damage = "pack x"
+        try program.store.write(status, to: FileName.status)
+        #expect(try program.run("cli", "snapshots").output.contains(Status.damageWarning))
     }
 
     /// From nothing to restored files, through the windows.

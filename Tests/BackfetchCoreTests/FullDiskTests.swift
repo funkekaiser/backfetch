@@ -48,6 +48,11 @@ struct FullDiskTests {
             FullDisk(reason: reason, backupDisk: space(20_100_000_000), mac: nil) == .backupDisk)
     }
 
+    /// Next to it, the status can say that no old backups can be removed.
+    @Test func theExplanationPromisesNoRoom() {
+        #expect(FullDisk.backupDisk.explanation.contains("makes room if it can"))
+    }
+
     @Test func aLargeDiskNeedsNoMoreThan20GB() {
         let size: Int64 = 4_000_000_000_000
         #expect(FullDisk.Space(free: Self.margin - 1, size: size).isBelowMargin)

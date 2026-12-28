@@ -275,6 +275,46 @@ extension BackupJobTests {
         #expect(fixed.tidyUpProblem == nil)
     }
 
+    /// What the failed ones have written must not fill the disk until the clean-up of the next day.
+    @Test func onceTheFilesFitAgainTheNextBackupWorks() throws {
+        let disk = try setUpOnDisk()
+        #expect(try backUp(0).lastAttempt?.outcome == .complete(vanished: []))
+        let before = Set(try scratch.dataFiles().keys)
+        try scratch.writeRandomFile("source/new", megabytes: 300)
+        for hour in [1.0, 2, 3] {
+            let status = try backUp(hour)
+            #expect(status.lastAttempt?.outcome == full)
+            #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
+            #expect(try Set(scratch.dataFiles().keys) == before)
+        }
+        #expect(try count("check") == 1 && count("backup") == 4)
+        try FileManager.default.removeItem(atPath: scratch.path(of: "source/new"))
+        let status = try backUp(4)
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        // The warning goes too, and not only with the next clean-up.
+        #expect(!status.needsAttention(now: Self.start + 5 * 3600))
+        #expect(try count("check") == 1)
+        withExtendedLifetime(disk) {}
+    }
+
+    /// There was no check right before, so restic itself has to notice it.
+    @Test func whatFailedBackupsLeftStaysIfSomethingIsMissing() throws {
+        let repository = try setUp()
+        try makeHistory(old: [3, 3])
+        try changeStatus { $0.planTidyUp(now: Self.start, problem: "no", inDays: 1) }
+        let largest = try #require(try scratch.dataFiles().max { $0.value < $1.value }).key
+        try FileManager.default.removeItem(atPath: scratch.path(of: "repo/data/" + largest))
+        try scratch.write("left over", to: "repo/data/00/" + String(repeating: "0", count: 64))
+        let before = Set(try scratch.dataFiles().keys)
+        let status = try backUp(1) {
+            $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 99_000_000)
+        }
+        #expect(status.lastAttempt?.outcome == full)
+        #expect(try count("prune") == 1 && count("check") == 0)
+        #expect(try Set(scratch.dataFiles().keys) == before)
+        #expect(try repository.snapshots().count == 32)
+    }
+
     @Test func aDiskThatIsTooFullAtTheStartGetsRoomToo() throws {
         try setUp()
         let old = try makeHistory(old: [3, 3, 3])
@@ -426,5 +466,20 @@ extension BackupJobTests {
         let status = try backUp(3)
         #expect(status.tidyUpProblem == nil)
         #expect(try times().first == old[1] && count("check") == 2)
+    }
+
+    /// Without another clean-up, because nothing has to go.
+    @Test func aLimitThatIsHighEnoughEndsTheWarning() throws {
+        try setUp()
+        let old = try makeHistory(old: [3, 3])
+        try scratch.writeRandomFile("source/new", megabytes: 5)
+        var changed = try configuration()
+        changed.sizeLimit = 4_000_000
+        try save(changed)
+        #expect(try backUp(0).needsAttention(now: Self.start))
+        changed.sizeLimit = nil
+        try save(changed)
+        #expect(try !backUp(1).needsAttention(now: Self.start + 3600))
+        #expect(try times().prefix(2) == old[...] && count("check") == 1)
     }
 }

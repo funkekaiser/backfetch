@@ -53,7 +53,9 @@ same key. If you stop using it, the backups there stay.
   complete one. Nobody knows beforehand how much space a backup needs. So some old ones can be gone although
   the new one does not fit in the end. Backfetch then tells you.
 - **The last 2% of the backup disk,** but no more than 20 GB. They have to stay free for cleaning up.
-- **Nothing is removed at all** unless a check has found no damage right before.
+- **No backup is removed at all** unless a check has found no damage right before.
+- **A server or storage plan that is full before the size limit is reached.** Backups then fail, and nothing is
+  removed to make room. So set a limit that is no higher than the space you have there.
 - **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are
   there. It does not re-read their contents, so it does not notice if a disk or server returns something
   else than what was saved.

@@ -117,6 +117,12 @@ struct SecondPlaceProgramTests {
         // But not for restoring.
         #expect(try program.run("cli", "snapshots", "--second").code == 0)
         #expect(try program.run("cli", "snapshots").code != 0)
+        // Its own damage is still mentioned.
+        var record = Status()
+        record.damage = "pack x"
+        try store.write(record, to: FileName.status)
+        #expect(
+            try program.run("cli", "snapshots", "--second").output.contains(Status.damageWarning))
     }
 
     @Test func removedItIsNoLongerMentioned() async throws {

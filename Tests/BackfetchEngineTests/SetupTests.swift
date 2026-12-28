@@ -188,6 +188,47 @@ struct SetupTests {
         #expect(try fixture.diskContents() == before)
     }
 
+    /// Every backup to the new place would fail, and the printed sheet would be wrong.
+    @Test func doesNotFinishWithAKeyThatDoesNotOpenTheNewPlace() async throws {
+        try await finish()
+        let old = try fixture.settings()
+        let key = try fixture.savedKey
+        try fixture.secrets.remove(SecretName.recoveryKey)
+        let setup = fixture.setup()
+        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
+        try await setup.enterKeysAgain(key, s3Keys: nil)
+        let groups = try fixture.groups()
+        await #expect(throws: RepositoryError.self) {
+            try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
+        }
+        #expect(try fixture.settings() == old && fixture.canOpen())
+    }
+
+    @Test func anotherChangeOfTheSettingsDoesNotUndoTheNewPlace() async throws {
+        try await finish()
+        let old = try fixture.settings()
+        let setup = fixture.setup()
+        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
+        let groups = try fixture.groups()
+        let (began, isFinished) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let saved = SavedSettings(store: fixture.store, place: .first)
+        async let change: Void = onOwnThread { _ in
+            try saved.change {
+                began.signal()
+                // It has to wait for this, so this ends only with the time limit.
+                #expect(isFinished.wait(timeout: .now() + 3) == .timedOut)
+                $0.opensAtLogin = false
+            }
+        }
+        try #require(await waits(for: began))
+        try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
+        isFinished.signal()
+        try await change
+        let settings = try #require(try fixture.settings())
+        #expect(settings.destination != old?.destination && settings.opensAtLogin == false)
+        #expect(try fixture.canOpen())
+    }
+
     @Test func addsUpTheFilesThatWouldBeBackedUp() async throws {
         let questions = FolderQuestions(home: scratch.path(of: "home"), system: .standIn)
         let setup = fixture.setup(questions: questions)
@@ -465,6 +506,23 @@ struct SetupTests {
         let other = try MemoryDisk(at: mountPoint)
         try await setup.prepare(.folder(mountPoint))
         withExtendedLifetime(other) {}
+    }
+
+    /// A backup there would copy itself every time.
+    @Test func refusesAnotherDiskInsideTheHomeFolder() async throws {
+        let mountPoint = scratch.url.appending(path: "home/disk")
+        let disk = try MemoryDisk(at: mountPoint)
+        let setup = fixture.setup(allowsAnyDisk: false)
+        for folder in [mountPoint, mountPoint.appending(path: "Backfetch")] {
+            await #expect(throws: VolumeProblem.self) { try await setup.prepare(.folder(folder)) }
+        }
+        #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
+        // The same for the second place.
+        try await finish()
+        let second = fixture.setup(.second, allowsAnyDisk: false)
+        await #expect(throws: VolumeProblem.self) { try await second.prepare(.folder(mountPoint)) }
+        #expect(try fixture.secrets.secret(for: "second-recovery-key") == nil)
+        withExtendedLifetime(disk) {}
     }
 
     @Test func createsTheFolderAndLeavesNoneBehindIfItIsRefused() async throws {

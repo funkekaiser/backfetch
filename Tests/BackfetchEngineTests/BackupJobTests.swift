@@ -442,10 +442,10 @@ struct BackupJobTests {
                 return nil
             })
         #expect(isUnplugged.withLock { $0 })
-        guard case .failed = status.lastAttempt?.outcome else {
-            Issue.record("expected a failure, got \(status)")
-            return
-        }
+        // And not what restic says about one of its files.
+        let reason =
+            "The backup disk was disconnected too early. Connect it again for the next backup."
+        #expect(status.lastAttempt?.outcome == .failed(reason: reason))
         #expect(try job.run().lastAttempt?.outcome == .waitingForDisk)
     }
 

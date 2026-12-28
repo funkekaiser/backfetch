@@ -8,10 +8,14 @@ final class RealMac: NSObject, Mac {
     let home: String
     var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    init(home: String) {
+    /// Nil if none are shown.
+    private let notifications: UNUserNotificationCenter?
+
+    init(home: String, showsNotifications: Bool) {
         self.home = home
+        notifications = showsNotifications ? .current() : nil
         super.init()
-        UNUserNotificationCenter.current().delegate = self
+        notifications?.delegate = self
     }
 
     // MARK: Files
@@ -86,13 +90,14 @@ final class RealMac: NSObject, Mac {
     // MARK: Notifications
 
     func mayNotify() async -> Bool {
-        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            == .authorized
+        // Without any, there is nothing that the user could turn on.
+        guard let notifications else { return true }
+        return await notifications.notificationSettings().authorizationStatus == .authorized
     }
 
     func askToNotify() async {
         // Whatever the answer is, `mayNotify` knows it, and the menu says if they are off.
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [
+        _ = try? await notifications?.requestAuthorization(options: [
             .alert, .sound,
         ])
     }
@@ -105,7 +110,7 @@ final class RealMac: NSObject, Mac {
         let request = UNNotificationRequest(
             identifier: notice.identifier, content: content, trigger: nil)
         // This only fails if notifications are off, which the menu shows.
-        try? await UNUserNotificationCenter.current().add(request)
+        try? await notifications?.add(request)
     }
 }
 

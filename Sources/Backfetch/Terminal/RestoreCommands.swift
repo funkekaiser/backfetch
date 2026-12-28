@@ -86,8 +86,13 @@ struct RestoreCommand: AsyncParsableCommand {
 }
 
 extension LiveBackend {
-    /// Those that can be read. Says so if there are others.
+    /// Those that can be read. Says so if there are others, or if a check has found damage, which the label of a
+    /// backup does not show.
     fileprivate func readableSnapshots() async throws -> [Snapshot] {
+        // Not from the situation: that of the second place needs the settings of the first.
+        if (try? store.read(Status.self, from: FileName.status))?.damage != nil {
+            fputs("\(Status.damageWarning)\n", stderr)
+        }
         do {
             return try await snapshots()
         } catch let problem as UnreadableBackups where !problem.others.isEmpty {

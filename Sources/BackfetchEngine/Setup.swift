@@ -150,19 +150,27 @@ public final class Setup: Sendable {
                 throw SetupProblem.noDestination
             }
             // Read again, because the backups will need this one, and not the one in our memory.
-            try self.savedKey().confirm(keyGroups)
+            let key = try self.savedKey()
+            try key.confirm(keyGroups)
+            // The saved key can be another one by now, if it was typed in again in the settings meanwhile.
+            let secrets = prepared.secrets.merging([SecretName.recoveryKey: key.text]) { $1 }
+            let new = Configuration(
+                destination: prepared.destination, repositoryID: prepared.repositoryID,
+                host: try ThisMac.id(), selection: selection)
+            guard
+                try self.connection(to: prepared.destination, secrets).repository(for: new) != nil
+            else { throw DestinationNotConnected() }
             try SavedSettings.changing.withLock { _ in
-                try self.save(prepared, selection: selection, sizeLimit: sizeLimit)
+                try self.save(prepared, new, sizeLimit: sizeLimit)
             }
             self.prepared.withLock { $0 = nil }
             self.isKeyNew.withLock { $0 = false }
         }
     }
 
-    private func save(_ prepared: Prepared, selection: Selection, sizeLimit: Int64?) throws {
-        var settings = Configuration(
-            destination: prepared.destination, repositoryID: prepared.repositoryID,
-            host: try ThisMac.id(), selection: selection)
+    /// - Parameter new: what a first setup saves. Otherwise only its place counts.
+    private func save(_ prepared: Prepared, _ new: Configuration, sizeLimit: Int64?) throws {
+        var settings = new
         if let first = try settingsOfFirst() {
             settings = settings.takingSharedSettings(from: first)
         }
@@ -227,8 +235,7 @@ public final class Setup: Sendable {
             var (destination, secrets) = try self.checked(
                 place, isForNewBackups: false, shouldStop: shouldStop)
             secrets[SecretName.recoveryKey] = key.text
-            var connection = self.connection(TypedSecrets(values: secrets))
-            if case .sftp = destination { connection.store = try self.storeForOtherServer() }
+            let connection = try self.connection(to: destination, secrets)
             guard let runner = try connection.runner(for: destination, password: key.text) else {
                 throw DestinationNotConnected()
             }
@@ -245,6 +252,15 @@ public final class Setup: Sendable {
                 destination: destination, repositoryID: id, host: "", selection: Selection())
             return OpenedBackups(connection: connection, mayLock: false) { settings }
         }
+    }
+
+    /// To a place that is not in the settings, or not yet.
+    private func connection(
+        to destination: Destination, _ secrets: [String: String]
+    ) throws -> Connection {
+        var connection = connection(TypedSecrets(values: secrets))
+        if case .sftp = destination { connection.store = try storeForOtherServer() }
+        return connection
     }
 
     /// A folder with our SSH key where ssh finds the host key of the other server. The backups of this Mac read
@@ -274,8 +290,7 @@ public final class Setup: Sendable {
         // The key is saved before the repository exists. The other way round, a setup that was broken off could
         // leave a repository that nobody can open.
         let key = try savedOrNewKey()
-        var connection = connection(TypedSecrets(values: s3Secrets))
-        if case .sftp = destination { connection.store = try storeForOtherServer() }
+        let connection = try connection(to: destination, s3Secrets)
         guard let runner = try connection.runner(for: destination, password: key.text) else {
             throw DestinationNotConnected()
         }
@@ -343,6 +358,7 @@ public final class Setup: Sendable {
             guard isForNewBackups else { return destination }
             guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
             try refuseDiskInUse(folder)
+            try Volumes.refuseFolder(inHome: URL(filePath: home), for: folder)
             return destination
         } catch let failure as POSIXFailure {
             throw SetupProblem.noAccess(failure)

@@ -68,6 +68,15 @@ struct SavedSettings: Sendable {
         return settings.takingSharedSettings(from: first)
     }
 
+    /// Changes only what `change` changes, in the settings as they are now.
+    func change(_ change: (inout Configuration) throws -> Void) throws {
+        try Self.changing.withLock { _ in
+            guard var settings = try finished() else { throw NotSetUp() }
+            try change(&settings)
+            try save(settings)
+        }
+    }
+
     /// Saves the settings of this place. For the second one, without those that both share.
     func save(_ settings: Configuration) throws {
         try store.write(

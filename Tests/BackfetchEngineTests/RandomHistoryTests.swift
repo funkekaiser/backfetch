@@ -588,7 +588,10 @@ private final class RandomHistory {
         _ status: Status, _ calls: [Call], time: Date, problem: String?, hasLittleSpace: Bool
     ) throws {
         count("backups")
-        if calls.contains(where: { $0.command == "prune" }) { try giveUpDamagedFile() }
+        // With 1, restic has removed nothing, because it noticed that something is missing.
+        if calls.contains(where: { $0.command == "prune" && $0.exitCode != 1 }) {
+            try giveUpDamagedFile()
+        }
         let before = saved
         var now = try snapshots()
         // Moved away by us. It can still come back.

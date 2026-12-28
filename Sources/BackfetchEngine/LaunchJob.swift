@@ -14,15 +14,21 @@ public struct LaunchJob: Sendable {
     /// The place whose backups this job makes. The app at login is the same for both.
     public var place: Place
 
+    /// What the names of the jobs and of the app begin with. A try-out has its own, so that it never touches the
+    /// jobs of the normal app.
+    public var name = "app.backfetch"
+    /// What the job gets as environment variables. Only a try-out needs that.
+    public var environment: [String: String] = [:]
+
     /// The name of the job for launchd. Each place has its own, so that nothing done to one reaches the other.
     private var jobLabel: String {
         switch place {
-        case .first: "app.backfetch.job"
-        case .second: "app.backfetch.job.second"
+        case .first: "\(name).job"
+        case .second: "\(name).job.second"
         }
     }
-    static let loginLabel = "app.backfetch.login"
-    private static let bundleID = "app.backfetch.Backfetch"
+    private var loginLabel: String { "\(name).login" }
+    private var bundleID: String { "\(name).Backfetch" }
     /// How long launchd waits after a stop before it kills the job.
     private static let exitTimeOut = 60
 
@@ -84,11 +90,11 @@ public struct LaunchJob: Sendable {
     ///
     /// Only changes the file, because the app is open already. launchd reads it at the next login.
     public func setOpensAtLogin(_ isOn: Bool) throws {
-        guard isOn else { return try removeFile(Self.loginLabel) }
+        guard isOn else { return try removeFile(loginLabel) }
         let plist = try loginPlist()
         // macOS can tell the user about each new file.
-        if (try? Data(contentsOf: file(Self.loginLabel))) != plist {
-            try save(plist, Self.loginLabel)
+        if (try? Data(contentsOf: file(loginLabel))) != plist {
+            try save(plist, loginLabel)
         }
     }
 
@@ -144,24 +150,25 @@ public struct LaunchJob: Sendable {
     }
 
     func jobPlist() throws -> Data {
-        try Self.plist(
-            jobLabel, [program.path, "run"] + (place == .first ? [] : ["second"]),
-            [
-                // By the calendar, because launchd catches up on a time that the Mac has slept through. The two
-                // places half an hour apart, so that they seldom work at the same time.
-                "StartCalendarInterval": ["Minute": place == .first ? 0 : 30],
-                "StartOnMount": true,
-                "ExitTimeOut": Self.exitTimeOut,
-            ])
+        var more: [String: Any] = [
+            // By the calendar, because launchd catches up on a time that the Mac has slept through. The two
+            // places half an hour apart, so that they seldom work at the same time.
+            "StartCalendarInterval": ["Minute": place == .first ? 0 : 30],
+            "StartOnMount": true,
+            "ExitTimeOut": Self.exitTimeOut,
+        ]
+        if !environment.isEmpty { more["EnvironmentVariables"] = environment }
+        return try plist(
+            jobLabel, [program.path, "run"] + (place == .first ? [] : ["second"]), more)
     }
 
     /// `open` leaves an app alone that runs already, for example because macOS has opened it again itself. It
     /// gets the ID and not the path, so that it finds the app also after a move. The app then repairs the job.
     func loginPlist() throws -> Data {
-        try Self.plist(Self.loginLabel, ["/usr/bin/open", "-g", "-b", Self.bundleID], [:])
+        try plist(loginLabel, ["/usr/bin/open", "-g", "-b", bundleID], [:])
     }
 
-    private static func plist(
+    private func plist(
         _ label: String, _ arguments: [String], _ more: [String: Any]
     ) throws -> Data {
         let content: [String: Any] = [

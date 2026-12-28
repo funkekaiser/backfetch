@@ -49,7 +49,7 @@ public enum RestoreResult: Equatable, Sendable {
             }
         }
         for path in absent where missedPaths.insert(path).inserted {
-            let text = exitCode == 0 ? "It is not in this snapshot." : "It was not restored."
+            let text = exitCode == 0 ? "It is not in this backup." : "It was not restored."
             missed.append(MissedItem(path: path, reason: text))
         }
 

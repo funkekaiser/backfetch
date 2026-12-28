@@ -322,17 +322,10 @@ public struct LiveBackend: Backend {
         }
     }
 
-    /// Changes only what `change` changes.
     private func changeSettings(
         of place: Place, _ change: @escaping @Sendable (inout Configuration) throws -> Void
     ) async throws {
-        try await onOwnThread { _ in
-            try SavedSettings.changing.withLock { _ in
-                guard var settings = try saved.of(place).finished() else { throw NotSetUp() }
-                try change(&settings)
-                try saved.of(place).save(settings)
-            }
-        }
+        try await onOwnThread { _ in try saved.of(place).change(change) }
     }
 
     // MARK: - Restoring

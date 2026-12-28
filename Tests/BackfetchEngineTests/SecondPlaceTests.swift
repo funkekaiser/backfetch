@@ -414,6 +414,23 @@ struct SecondPlaceSetupTests {
         #expect(try self.key(.first) == other.text && self.key(.second) == key.text)
     }
 
+    @Test func itDoesNotFinishWithAKeyThatDoesNotOpenIt() async throws {
+        try await fixture.finish()
+        let first = try fileOfFirst()
+        let setup = fixture.setup(.second)
+        try await setup.prepare(.folder(otherDisk))
+        let secrets = fixture.secrets.entries(of: .second)
+        let other = RecoveryKey.random()
+        try secrets.remove(SecretName.recoveryKey)
+        try secrets.add(other.text, for: SecretName.recoveryKey)
+        let groups = Dictionary(
+            uniqueKeysWithValues: RecoveryKey.randomGroups().map { ($0, other.groups[$0 - 1]) })
+        await #expect(throws: RepositoryError.self) {
+            try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
+        }
+        #expect(try settings(.second) == nil && fileOfFirst() == first)
+    }
+
     /// Two keys would mean that one of the sheets is wrong, and nobody would notice before a restore.
     @Test func ifTheOtherKeyCannotBeReadNoNewOneIsMade() async throws {
         try await fixture.finish()

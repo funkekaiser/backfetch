@@ -53,10 +53,12 @@ struct SecretStoreTests {
     }
 
     @Test func looksOnlyForOurOwnEntryAndNeverSyncs() {
-        let query = KeychainStore.query(for: "a")
+        let query = KeychainStore().query(for: "a")
         #expect(query[kSecAttrService] as? String == "app.backfetch")
         #expect(query[kSecAttrAccount] as? String == "a")
         #expect(query[kSecAttrSynchronizable] == nil)
+        let other = KeychainStore(service: "app.backfetch.other").query(for: "a")
+        #expect(other[kSecAttrService] as? String == "app.backfetch.other")
     }
 
     @Test func failuresSayWhatToDo() {

@@ -81,8 +81,13 @@ in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (
 contains the texts for the questions of macOS, the entitlement for the photo library and the licences of all libraries
 in restic. `make app` fails if those do not belong to the restic that goes into the app. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
-for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, and their windows
-only have the made-up data of `--demo`, so none can touch the real settings.
+for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, except for the
+made-up data of `--demo`, so none can touch the real settings. They also refuse a folder whose `home` is a link, or is
+or contains the real home folder.
+
+`scripts/try-out.sh` runs a debug build in such a folder with the real Keychain and launchd, to
+[try everything by hand](try-out.md). Its job and its key have names of their own. The file for launchd stays in the
+folder, so launchd forgets the job at logout.
 
 One function in Core, `shown`, turns full paths into "iCloud Drive/…" or "~/…", in the windows, notifications and
 Terminal. It is applied last, to the finished text. Saved paths and those given to restic stay as they are.
@@ -120,6 +125,7 @@ This is built.
 9. Tidy up (`Repository.tidyUp`) if it is due, or if the backup disk is full or the size limit exceeded.
    Damage changes the status to incomplete. After a backup that failed for another reason, this does not
    happen. If something goes wrong, or if it is stopped, the status says so, and it is tried again a day later.
+   Until then, after a backup that did not fit on the disk, `prune` alone frees what it has left there.
 10. Save the status again.
 
 Meanwhile `progress.json` says what the backup is doing: preparing, backing up, checking or making room, with
@@ -133,7 +139,7 @@ A stop works during every step. The scan and restic end at once. The short steps
 The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads through them:
 
 1. **Prepare the destination.** On a disk, the window suggests a new folder named `Backfetch`, which is created
-   here. Refuse one that no backup should use: any folder on the disk of the home folder, a read-only disk, the
+   here. Refuse one that no backup should use: any folder on the disk of the home folder or inside it, a read-only disk, the
    empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
    take the one that is there, then create the repository.
 2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
@@ -142,7 +148,7 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
    the files for a suggestion, which can take minutes. If it fails or is cancelled, a limit can be typed all the same.
 4. **Show the recovery sheet.** A key that was not made in this setup is only shown
    after Touch ID or the Mac's password, because there can be backups with it, even if there are no settings.
-5. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, save the S3 keys, remove
+5. **Finish.** Compare the three groups with the key in the Keychain, open the new repository with it, then take the lock, save the S3 keys, remove
    an old status and save the settings. Nothing else saves the first settings, and without them no backup runs.
 6. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
    finished, and `Backend.repairBackgroundJob` tries again.
@@ -201,6 +207,8 @@ Those that still are get counted and named, and the others are searched without 
 | What a stopped backup has written is counted from the dates of the files | other programs change the free space too, and a target that is too high would remove too many backups |
 | The status keeps the size limit with which a clean-up failed | the next backup sees by itself that the limit is higher now. The app must not write the status, because the job does |
 | For the suggested size limit, a file on this Mac counts with the space it takes up | the disk of a virtual machine can be called much larger than what is in it |
+| If the disk is gone when a backup or the clean-up has failed, that is the reason that is shown | restic only says that it cannot open some file |
+| Changes of the settings wait for each other | setup, the settings window and the list of missed files each change a part of the same file |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |
 | After a check that found damage, the repository is opened once more | without a connection, restic can report the same |
@@ -217,7 +225,7 @@ Those that still are get counted and named, and the others are searched without 
 | The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |
 | At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
 | `open` gets the ID of the app and not its path | if the app was moved, it still opens at login, and then repairs the job |
-| A backup that the user has stopped is no alarm in the app, but any other failure is. Only the app remembers that, so after a restart it counts as failed | the job cannot tell "Stop" from a logout |
+| A backup that the user has stopped is no alarm in the app, also the very first one, but any other failure is. Only the app remembers that, so after a restart it counts as failed | the job cannot tell "Stop" from a logout |
 | A restore goes into a folder with "(not finished)" in its name, which is removed from the name at the end | after a stop, a crash or a power cut, the last files are cut off, and nobody could tell |
 | The job waits for SIGTERM on a thread of its own | a dispatch queue starts nothing while its shared threads are all blocked |
 | `launchctl` and the SSH tools are not started with `Foundation.Process` | its `waitUntilExit` sometimes misses the end and then waits for ever |

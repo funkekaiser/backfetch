@@ -8,24 +8,27 @@ enum WindowStart {
     static func run() -> Never {
         #if DEBUG
             Demo.runIfAsked(arguments: CommandLine.arguments)
-            fputs("A development build only has windows with made-up data: --demo.\n", stderr)
-            exit(EXIT_FAILURE)
-        #else
-            do {
-                let backend = try Live.backend()
-                run(
-                    backend: backend, second: try Live.backend(for: .second),
-                    mac: RealMac(home: backend.home))
-            } catch {
-                // Without its folder it can do nothing, not even show how things are.
-                let alert = NSAlert()
-                alert.messageText = "Backfetch cannot start"
-                alert.informativeText = words(for: error)
-                NSApplication.shared.activate()
-                alert.runModal()
+            guard TestSurroundings.current != nil else {
+                fputs(
+                    "A development build only has windows with made-up data (--demo) or made-up files "
+                        + "(scripts/try-out.sh).\n", stderr)
                 exit(EXIT_FAILURE)
             }
         #endif
+        do {
+            let backend = try Live.backend()
+            run(
+                backend: backend, second: try Live.backend(for: .second),
+                mac: RealMac(home: backend.home, showsNotifications: Live.showsNotifications))
+        } catch {
+            // Without its folder it can do nothing, not even show how things are.
+            let alert = NSAlert()
+            alert.messageText = "Backfetch cannot start"
+            alert.informativeText = words(for: error)
+            NSApplication.shared.activate()
+            alert.runModal()
+            exit(EXIT_FAILURE)
+        }
     }
 
     /// - Parameter second: for the second place, also while there is none.

@@ -73,6 +73,25 @@ public enum Volumes {
         (try? folder.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
     }
 
+    /// Refuses a backup folder in the home folder, for setup, even if a disk is mounted there: a backup would copy
+    /// itself every time.
+    static func refuseFolder(inHome home: URL, for folder: URL) throws {
+        var homeInfo = stat()
+        guard stat(home.path, &homeInfo) == 0 else { throw POSIXFailure("stat") }
+        // Not by name, because the same folder can have several paths.
+        var path = try realPath(of: folder)
+        while path != "/" {
+            var info = stat()
+            guard stat(path, &info) == 0 else { throw POSIXFailure("stat") }
+            guard info.st_dev != homeInfo.st_dev || info.st_ino != homeInfo.st_ino else {
+                throw VolumeProblem(
+                    "This folder is inside your home folder, which is backed up. Choose a folder outside it, on "
+                        + "another disk.")
+            }
+            path = URL(filePath: path).deletingLastPathComponent().path
+        }
+    }
+
     /// The device that holds this folder in the end, such as "disk0". For a network drive, its address.
     private static func disk(of path: String) throws -> String {
         try disk(ofDevice: fileSystem(at: path).device)

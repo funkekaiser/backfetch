@@ -216,6 +216,9 @@ extension BackupJobTests {
     /// Otherwise nobody would hear of a check that never works.
     @Test func stoppingTheTidyUpHidesNoEarlierProblem() throws {
         try setUp()
+        var limited = try configuration()
+        limited.sizeLimit = 1_000_000_000
+        try save(limited)
         try changeStatus { $0.planTidyUp(now: .now - 25 * 3600, problem: "no answer", inDays: 1) }
         let marker = scratch.path(of: "waiting")
         let status = try job(
@@ -227,6 +230,46 @@ extension BackupJobTests {
         ).run(shouldStop: { FileManager.default.fileExists(atPath: marker) ? "stop" : nil })
         #expect(status.tidyUpProblem == "no answer" && status.needsAttention(now: .now))
         #expect(!status.isTidyUpDue(now: .now) && status.isTidyUpDue(now: .now + 25 * 3600))
+        // Raising the limit still helps at once.
+        #expect(status.isTidyUpDue(now: .now, sizeLimit: 1_000_000_001))
+    }
+
+    /// A shutdown every evening, for example. Until a check has ended, nobody knows about the damage.
+    @Test func aCheckThatIsAlwaysStoppedDoesNotHideASignOfDamage() throws {
+        let repository = try setUp()
+        _ = try job.run()
+        let id = try #require(try repository.snapshots().first).id
+        let file = scratch.path(of: "repo/snapshots/\(id)")
+        #expect(chmod(file, 0o600) == 0)
+        try Data("junk".utf8).write(to: URL(filePath: file))
+        let marker = scratch.path(of: "waiting")
+        let job = try job(
+            """
+            if [ $command = check ]; then
+              trap 'exit 130' INT; touch '\(marker)'; while :; do sleep 0.1; done
+            fi
+            """)
+        for number in 1...2 {
+            try? FileManager.default.removeItem(atPath: marker)
+            let status = try job.run(shouldStop: {
+                FileManager.default.fileExists(atPath: marker) ? "stop" : nil
+            })
+            // Not only a day later.
+            #expect(try scratch.calls(of: "check") == number)
+            #expect(status.isTidyUpDue(now: .now))
+            #expect(status.needsAttention(now: .now) == (number == 2))
+        }
+    }
+
+    @Test func aDiskThatIsPulledOutDuringTheTidyUpIsNamed() throws {
+        let disk = try setUpOnSmallDisk()
+        let mountPoint = scratch.path(of: "repo")
+        let status = try job(
+            "if [ $command = check ]; then hdiutil detach -quiet -force '\(mountPoint)'; fi"
+        ).run()
+        #expect(status.lastAttempt?.outcome == complete && status.damage == nil)
+        #expect(status.tidyUpProblem?.contains("disk was disconnected") == true)
+        withExtendedLifetime(disk) {}
     }
 
     /// With a real restore, which is slowed down.

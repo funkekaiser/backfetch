@@ -79,7 +79,7 @@ struct SetupView: View {
         case .folders: FoldersStep(model: model)
         case .space:
             SizeLimitFields(
-                form: $model.sizeLimit, isMeasuring: model.isBusy,
+                form: $model.sizeLimit, isMeasuring: model.isMeasuring,
                 note: "You can change this later, in Settings."
             ) {
                 model.start { await $0.suggestSizeLimit() }
@@ -322,7 +322,7 @@ private struct FoldersStep: View {
 
     var body: some View {
         if needsFullDiskAccess { fullDiskAccess } else { explanation }
-        if model.isBusy {
+        if model.isAskingForFolders {
             Text(
                 "Please answer the questions of macOS. They appear one after the other. If you cancel, you can start again here."
             )

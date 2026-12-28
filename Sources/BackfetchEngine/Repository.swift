@@ -468,11 +468,12 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
                 + "this Mac is or was wrong. If it is right now, old backups will be removed again after "
                 + "that date."
         case .noCompleteBackup:
-            "None is removed for space before there is a complete one. Make some space or raise the size limit, "
-                + "then fix or leave out the files that the next backup names."
+            "None is removed for space before there is a complete one. Make some space (on a server: raise the "
+                + "size limit), then fix or leave out the files that the next backup names."
         case .tooLittleSpace:
-            "Even without all the backups that may be removed, there would be too little space for new ones. "
-                + "Use a larger disk or a higher size limit, or leave out large folders."
+            "Even without all that may be removed, there would be too little space for new ones. Leave out large "
+                + "folders, or use a larger disk (on a server: a higher size limit). You can also delete other files "
+                + "on the disk, but nothing in the backup folder."
         case .spaceDidNotAppear:
             "Removing some did not free the expected space. Something else may hold on to it, such as "
                 + "snapshots of the backup disk."

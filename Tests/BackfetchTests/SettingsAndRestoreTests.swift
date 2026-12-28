@@ -112,6 +112,18 @@ struct SettingsModelTests {
         #expect(model.newSizeLimit == nil && model.problem == nil)
     }
 
+    /// The window with missed files can leave one out while the settings are open.
+    @Test func theLimitIsSuggestedForWhatIsBackedUpNow() async throws {
+        await backend.set(try DemoData.onServer(sizeLimit: 1))
+        let model = SettingsModel(backend: backend, mac: mac)
+        await model.load()
+        let changed = Selection(scope: .everything)
+        try await backend.change(changed)
+        model.editSizeLimit()
+        while model.isMeasuring { await Task.yield() }
+        #expect(await backend.calls.last == .filesSize(changed))
+    }
+
     @Test func aLimitCanBeSavedWhileTheFilesAreMeasured() async throws {
         await backend.set(try DemoData.onServer(sizeLimit: nil))
         await backend.set(isMeasuringForEver: true)

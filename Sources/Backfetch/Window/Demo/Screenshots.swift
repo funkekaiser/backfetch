@@ -11,6 +11,7 @@
             try await setup(into: folder)
             try await settings(into: folder)
             try await restore(into: folder)
+            try await versions(into: folder)
             try await save(DogSheet(), "dog", into: folder)
             let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
@@ -43,10 +44,11 @@
                     backend: DemoBackend(scene: scene), mac: mac, restore: restore)
                 await model.refresh()
                 await model.repairJob()
+                await model.lookAtSheetQuestion()
                 return model
             }
             func save(_ model: AppModel, _ name: String) async throws {
-                let view = MenuView(model: model, open: { _ in }, quit: {})
+                let view = MenuView(model: model, open: { _ in }, showSheet: {}, quit: {})
                 try await Self.save(view, "menu-\(name)", into: folder)
             }
             for scene in DemoScene.allCases { try await save(model(scene), scene.rawValue) }
@@ -175,14 +177,26 @@
         private static func settings(into folder: URL) async throws {
             let backend = DemoBackend(scene: .complete, delay: .zero)
             let model = SettingsModel(backend: backend, mac: DemoMac())
+            let app = AppModel(backend: backend, mac: DemoMac())
+            await app.refresh()
             await model.load()
+            try await save(TurnOffView(app: app, close: {}), "settings-turn-off", into: folder)
+            let off = AppModel(backend: DemoBackend(scene: .turnedOff), mac: DemoMac())
+            await off.refresh()
+            for (name, app) in [("on", app), ("off", off)] {
+                let view = Form { TurnOffSection(app: app) }.formStyle(.grouped)
+                    .frame(width: 540, height: 140)
+                try await save(view, "settings-end-\(name)", into: folder)
+            }
             try await window(
-                SettingsView(model: model, changePlace: {}), .settings, "settings", into: folder)
+                SettingsView(model: model, app: app, changePlace: {}), .settings, "settings",
+                into: folder)
             try await save(
                 NeverBackedUpView(model: model, close: {}), "settings-never", into: folder)
             await model.setScope(.everything)
             try await window(
-                SettingsView(model: model, changePlace: {}), .settings, "settings-everything",
+                SettingsView(model: model, app: app, changePlace: {}), .settings,
+                "settings-everything",
                 into: folder)
             await model.showSheet()
             if let sheet = model.sheet {
@@ -202,7 +216,7 @@
             func saveServer(_ name: String) async throws {
                 // Tall enough for all of the form.
                 try await window(
-                    SettingsView(model: server, changePlace: {}, height: 900), .settings,
+                    SettingsView(model: server, app: app, changePlace: {}, height: 900), .settings,
                     "settings-\(name)", into: folder)
             }
             try await saveServer("no-limit")
@@ -226,8 +240,39 @@
             await empty.include(Set(empty.leftOut))
             await empty.leaveOut(paths: ["/Volumes/Other"])
             try await window(
-                SettingsView(model: empty, changePlace: {}), .settings, "settings-problem",
+                SettingsView(model: empty, app: app, changePlace: {}), .settings,
+                "settings-problem",
                 into: folder)
+        }
+
+        private static func versions(into folder: URL) async throws {
+            let mac = DemoMac()
+            func save(
+                _ file: String, _ name: String, scene: DemoScene = .complete,
+                delay: Duration = .zero, change: (inout FileVersions) -> Void = { _ in }
+            ) async throws {
+                let backend = DemoBackend(scene: scene, delay: delay)
+                let restore = RestoreModel(backups: backend, mac: mac)
+                await restore.load()
+                let path = "\(mac.home)/\(file)"
+                var found = DemoData.versions(of: path, in: restore.snapshots ?? [])
+                change(&found)
+                let model = VersionsModel(
+                    path: path, backups: backend, snapshots: restore.snapshots ?? [],
+                    words: { mac.words(for: $0) },
+                    search: delay == .zero ? .done(found) : .running(nil))
+                model.selected = found.versions.first?.snapshot.id
+                restore.versions = model
+                try await window(
+                    RestoreView(model: restore), .restore, "versions-\(name)", into: folder)
+            }
+            try await save("Documents/Contract.pdf", "list")
+            try await save("Documents/Contract.pdf", "searching", delay: .milliseconds(400))
+            try await save("Virtual Machines/Linux.img", "may-be-unusable")
+            try await save("Documents/Contract.pdf", "damaged", scene: .damaged) {
+                $0.unsearched = 2
+            }
+            try await save("Documents/Contract.pdf", "none") { $0.versions = [] }
         }
 
         private static func restore(into folder: URL) async throws {

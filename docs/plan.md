@@ -19,12 +19,10 @@ together, tested with stand-ins for launchd and the Keychain. This document desc
 be built, in this order:
 
 1. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
-2. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
-3. **The release pipeline.** Before the beta. After it, a weekly run of `make stress` on GitHub with new seeds,
-   and a short checklist to go through by hand before each release.
+2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+   signing and notarising have not been tried yet.
 
-**Later:** a second backup location, all versions of a file (perhaps in Finder), and a yearly reminder to
-check that the recovery sheet is still there, which can be dismissed.
+**Later:** a second backup location, and versions of a file in Finder.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.
@@ -118,13 +116,14 @@ both cases the app says so every day until a check is clean.
 
 **Repairing:** `restic repair` keeps the labels, also of a backup in which it has emptied a file, and that
 one could then replace an intact one. So the labels go first, and nothing from before the repair is ever
-removed. With Backfetch turned off:
+removed. Between repairing the index and the snapshots comes one more backup, because restic then stores again what
+is still on the Mac. [repairing.md](repairing.md) is the guide for users. The app links to it, and a test runs its
+commands.
 
-```sh
-restic tag --tag backfetch --remove complete,incomplete
-restic repair index
-restic repair snapshots --forget
-```
+**Turning off:** the settings can turn Backfetch off, and on again with one click. That stops a running backup and
+removes the hourly job and the opening at login. Backups, settings and keys stay. It is by choice, so it is no alarm,
+but the menu and the dog show it. The choice is in the settings, so no repair or restart undoes it. A new place for
+the backups does.
 
 ## The app
 
@@ -140,9 +139,14 @@ settings controls.
   provider. Showing the key again needs Touch ID or the Mac password. There is no "change key" button: the
   data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the
   sheet.
+- **Once a year** after setup, or after the sheet was last confirmed or shown, the menu and one silent
+  notification ask whether it is still there. "I Have It" or showing it ends that. It waits while there is a
+  problem. A date from a wrong clock can make it come late or once too early, but not again and again.
 - **One status text** names every problem, the most important one first. A notification comes when a problem
   starts or changes its kind, then once a day. Also a problem: the last complete backup is too old.
 - **The menu bar icon is a dog:** asleep, running, or asking for attention.
+- **All versions of a file:** the restore window lists the different ones, each once, and restores one of them
+  into a new folder. It does not follow a file that was renamed or moved.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
   backups to the old repository and never removes locks of another Mac.
 
@@ -185,9 +189,12 @@ check and `prune` take with a large backup.
 with crashes, wrong clocks and damage, and checks that only allowed backups were removed. The Keychain,
 permissions and real iCloud files are tried by hand.
 
-**A release** starts with a version tag. GitHub Actions runs the gate, builds and signs the app, has Apple
-check it and makes a draft. The maintainer makes a backup with it, restores from it and only then publishes.
-The signing key is available only to the release step. This needs a paid developer account: without one,
-every update would lock the app out of the Keychain.
+Once a week, GitHub runs `make stress` with new seeds.
+
+**A release** starts with a version tag, the only place for the version. GitHub Actions runs the gate, builds the
+app for Apple and Intel processors, signs it, has Apple check it and makes a draft. The maintainer goes through the
+[checklist](release-checklist.md), with a backup and a restore, and only then publishes. The signing key is
+available only to the job that signs, which compiles nothing. This needs a paid developer account: without one,
+every update would lock the app out of the Keychain, so the workflow then stops without a draft.
 
 **Before relying on Backfetch,** run it next to an existing backup until several real restores have worked.

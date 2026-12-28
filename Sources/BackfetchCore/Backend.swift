@@ -22,7 +22,22 @@ public protocol Backend: StoredBackups {
     /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved,
     /// and applies the setting for opening at login. The app calls this when it opens and once an hour. Does
     /// nothing before setup is finished.
+    ///
+    /// While Backfetch is turned off, it makes sure of the opposite.
     func repairBackgroundJob() async throws
+
+    /// Stops a running backup, waits for its end, and turns off the hourly backups and opening at login, until
+    /// ``turnOn()``. Backups, settings and keys stay. Can take a minute.
+    ///
+    /// If this throws, ``Configuration/isTurnedOff`` says whether it counts. If so, no new backup starts, and
+    /// ``repairBackgroundJob()`` does the rest.
+    func turnOff() async throws
+
+    /// Undoes ``turnOff()`` and starts a backup.
+    ///
+    /// If this throws, ``Configuration/isTurnedOff`` says whether it counts. If not, ``repairBackgroundJob()``
+    /// does the rest.
+    func turnOn() async throws
 
     // MARK: Setup
     // In this order. It can be broken off after every step and begun again. No backup starts before
@@ -64,6 +79,13 @@ public protocol Backend: StoredBackups {
     ///
     /// - Parameter forSetup: whether it is for the place from ``prepare(_:)``, and not for the one in use.
     func recoverySheet(forSetup: Bool) async throws -> RecoverySheet
+
+    /// When to ask again whether the recovery sheet is still there. Nil if nothing is saved yet. Showing the sheet
+    /// after setup and finishing setup begin a new year.
+    func sheetReminder() async throws -> SheetReminder?
+
+    /// Saves that the user was asked, or has answered.
+    func save(_ reminder: SheetReminder) async throws
 
     /// Checks three groups of the recovery key, saves the settings, turns on the hourly backups and starts the
     /// first one.
@@ -133,6 +155,19 @@ public protocol StoredBackups: Sendable {
     ///   - snapshotID: from ``snapshots()``.
     ///   - folder: a full path as in the backup, `/` for the top.
     func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem]
+
+    /// Searches backups for all versions of a file. Each different one is in the result once.
+    ///
+    /// Writes nothing, not even a lock, so it can run during a backup.
+    ///
+    /// - Parameters:
+    ///   - path: a full path as in the backup. Not found where the file had another name or place.
+    ///   - snapshots: from ``snapshots()``.
+    ///   - onProgress: never called twice at the same time.
+    func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) async throws -> FileVersions
 
     /// Restores files and folders into a new folder, and never changes anything that exists.
     ///

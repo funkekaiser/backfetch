@@ -68,6 +68,8 @@ public struct BackupJob: Sendable {
             var status = try readStatus(now: start)
             guard let configuration = try store.read(Configuration.self, from: FileName.config)
             else { throw NotSetUp() }
+            // In case launchd still has the job.
+            if configuration.isTurnedOff == true { throw TurnedOff() }
 
             let backup: FinishedBackup?
             var attempt = Status.Attempt(start: start, end: start, outcome: .waitingForDisk)
@@ -379,6 +381,8 @@ public enum FileName {
     public static let status = "status.json"
     /// The ``BackupProgress`` of a running backup.
     public static let progress = "progress.json"
+    /// The ``SheetReminder``.
+    public static let sheetReminder = "sheet-reminder.json"
 }
 
 /// The destination can be read but not changed.
@@ -393,6 +397,14 @@ public struct ReadOnlyDestination: Error, CustomStringConvertible {
 /// restic was not started, for a reason that is meant for the user as it is.
 struct NotStarted: Error, CustomStringConvertible {
     var description: String
+}
+
+/// The user has turned Backfetch off.
+public struct TurnedOff: Error, CustomStringConvertible {
+    /// For the user.
+    public var description: String {
+        "Backfetch is turned off, so nothing is being backed up. Open Backfetch to turn it on again."
+    }
 }
 
 /// There is no configuration yet.

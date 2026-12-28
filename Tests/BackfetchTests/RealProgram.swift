@@ -25,7 +25,10 @@ final class RealProgram: Sendable {
     /// - Parameter isSetUp: whether to do in short what setup does. It then backs up `source`.
     init(isSetUp: Bool = true) throws {
         let files = FileManager.default
-        folder = files.temporaryDirectory.appending(path: "backfetch-test-\(UUID().uuidString)")
+        // scripts/test.sh makes a disk in memory for them.
+        let disk = ProcessInfo.processInfo.environment["TEST_DISK"].map { URL(filePath: $0) }
+        folder = (disk ?? files.temporaryDirectory).appending(
+            path: "backfetch-test-\(UUID().uuidString)")
         source = folder.appending(path: "source")
         for name in ["source", "Backfetch.app/Contents/MacOS"]
             + ["data", "index", "locks", "snapshots"].map({ "repo/\($0)" })
@@ -119,7 +122,11 @@ final class RealProgram: Sendable {
         echo "$1" >>launchctl-calls
         case $1 in
           print) [ -f loaded ] || exit 113 ;;
-          bootout) [ -f loaded ] || exit 3; rm loaded ;;
+          bootout)
+            [ -f loaded ] || exit 3
+            rm loaded
+            is_running && kill -TERM "$(cat pid)"
+            while is_running; do sleep 0.1; done ;;
           bootstrap) [ -f "$3" ] || exit 5; touch loaded; start ;;
           kickstart) [ -f loaded ] || exit 113; start ;;
           kill) is_running || exit 3; kill -TERM "$(cat pid)" ;;
@@ -200,17 +207,18 @@ final class RealProgram: Sendable {
 
     func isBackupRunning() throws -> Bool { try BackupLock.isHeld(in: store) }
 
-    /// Waits for at most a minute.
+    /// Waits for at most a minute, without blocking the thread: there is only one for all windows.
     func wait(
+        isolation: isolated (any Actor)? = #isolation,
         until condition: () throws -> Bool, sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
+    ) async throws {
         let limit = ContinuousClock.now + .seconds(60)
         while try !condition() {
             let log = try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)
             try #require(
                 ContinuousClock.now < limit, "waited too long. The job wrote: \(log ?? "")",
                 sourceLocation: sourceLocation)
-            usleep(20_000)
+            try await Task.sleep(for: .milliseconds(20))
         }
     }
 
@@ -219,16 +227,16 @@ final class RealProgram: Sendable {
         return text.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
-    func waitForJob() throws { try wait { job.map { kill($0, 0) != 0 } ?? false } }
+    func waitForJob() async throws { try await wait { job.map { kill($0, 0) != 0 } ?? false } }
 
     /// Ends the job and what it has started, as launchd does after a crash and macOS when the power goes.
     func killJob() { if let job { kill(-job, SIGKILL) } }
 
     /// "Back up now" in Terminal, to its end.
-    func backUp() throws -> Status.Outcome? {
+    func backUp() async throws -> Status.Outcome? {
         let (code, output) = try run("cli", "backup")
         #expect(code == 0, "\(output)")
-        try waitForJob()
+        try await waitForJob()
         return try status()?.lastAttempt?.outcome
     }
 }

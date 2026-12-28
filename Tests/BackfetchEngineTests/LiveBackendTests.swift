@@ -5,6 +5,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct LiveBackendTests {
     private let test: BackupJobTests
     private let backend: LiveBackend
@@ -170,6 +171,45 @@ struct LiveBackendTests {
         #expect(try scratch.calls(of: "bootstrap") == 5)
     }
 
+    @Test func showingTheSheetAndSetupBeginANewYear() async throws {
+        let fixture = try SetupFixture()
+        let scratch = fixture.scratch
+        let launchctl = try scratch.fakeRestic("exit 5").executable
+        let app = try scratch.fakeApp()
+        func backend(
+            confirmOwner: @escaping @Sendable () async throws -> Void = {}
+        ) -> LiveBackend {
+            LiveBackend(
+                store: fixture.store, secrets: fixture.secrets, restic: scratch.restic().executable,
+                cacheDirectory: scratch.url.appending(path: "cache"),
+                launchJob: LaunchJob(
+                    program: app,
+                    folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
+                home: scratch.path(of: "home"), setup: fixture.setup(confirmOwner: confirmOwner))
+        }
+        func isDue() async throws -> Bool? { try await backend().sheetReminder()?.isDue(now: .now) }
+
+        let first = backend()
+        try await first.prepare(.folder(fixture.disk))
+        _ = try await first.recoverySheet(forSetup: true)
+        #expect(try await isDue() == nil)
+        // Setup is finished, even if the job does not start.
+        await #expect(throws: HourlyBackupsOff.self) {
+            try await first.finishSetup(
+                keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
+        }
+        #expect(try await isDue() == false)
+
+        try await first.save(SheetReminder(seen: nil))
+        await #expect(throws: OwnerNotConfirmed.self) {
+            try await backend { throw OwnerNotConfirmed(reason: "no") }
+                .recoverySheet(forSetup: false)
+        }
+        #expect(try await isDue() == true)
+        _ = try await backend().recoverySheet(forSetup: false)
+        #expect(try await isDue() == false)
+    }
+
     /// A backup that starts while somebody asks must get the lock.
     @Test func askingForTheLockNeverTakesIt() throws {
         #expect(try !BackupLock.isHeld(in: test.store))
@@ -198,6 +238,90 @@ struct LiveBackendTests {
     }
 
     // MARK: - Settings
+
+    /// The app can be opened again meanwhile, and its hourly repair must not turn the backups on.
+    @Test func turnedOffItStaysOffUntilItIsTurnedOn() async throws {
+        await #expect(throws: NotSetUp.self) { try await backend.turnOff() }
+        await #expect(throws: NotSetUp.self) { try await backend.turnOn() }
+        try test.setUp()
+        let status = try test.job.run()
+        var backend = backend
+        let launchctl = try test.scratch.fakeRestic(
+            """
+            cd '\(test.scratch.url.path)'; echo $1 >>calls
+            [ -f "refuse-$1" ] && exit 5
+            case $1 in
+              print) [ -f loaded ] || exit 113 ;;
+              bootout) [ -f loaded ] || exit 3; rm loaded ;;
+              bootstrap) touch loaded ;;
+            esac
+            """
+        ).executable
+        backend.launchJob.launchctl = launchctl
+        let folder = backend.launchJob.folder
+        func files() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        }
+        let both = ["app.backfetch.job.plist", "app.backfetch.login.plist"]
+        try await backend.repairBackgroundJob()
+        #expect(try files() == both)
+        let before = try #require(try await backend.settings())
+
+        try await backend.turnOff()
+        #expect(try files().isEmpty)
+        #expect(try await backend.situation() == .turnedOff(status))
+        // As after a restart of the app.
+        try await backend.repairBackgroundJob()
+        #expect(try files().isEmpty)
+        #expect(try test.scratch.calls(of: "bootstrap") == 1)
+        await #expect(throws: TurnedOff.self) { try await backend.backUpNow() }
+        #expect(!isRequested)
+        // Even if launchd still starts the job.
+        #expect(throws: TurnedOff.self) { try test.job.run() }
+        #expect(try await backend.snapshots().count == 1)
+        // Other changes do not turn it on.
+        try await backend.setOpensAtLogin(true)
+        try await backend.change(Selection())
+        #expect(try await backend.situation() == .turnedOff(status))
+        #expect(try files().isEmpty)
+        try test.save(before)
+        try await backend.turnOff()
+        // Or nothing would offer to turn it on again.
+        let intact = try Data(contentsOf: test.store.folder.appending(path: FileName.status))
+        try Data("{".utf8).write(to: test.store.folder.appending(path: FileName.status))
+        #expect(try await backend.situation() == .turnedOff(nil))
+        try intact.write(to: test.store.folder.appending(path: FileName.status))
+
+        try await backend.turnOn()
+        #expect(try files() == both && isRequested)
+        #expect(try await backend.settings() == before)
+        #expect(try await backend.situation() == .idle(status))
+        #expect(try test.scratch.calls(of: "bootstrap") == 2)
+
+        // Launchd refuses. The choice counts all the same, and the next repair does the rest.
+        try test.scratch.write("", to: "refuse-bootout")
+        await #expect(throws: LaunchProblem.notTurnedOff(5)) { try await backend.turnOff() }
+        #expect(try await backend.situation() == .turnedOff(status))
+        await #expect(throws: LaunchProblem.notTurnedOff(5)) {
+            try await backend.repairBackgroundJob()
+        }
+        try FileManager.default.removeItem(atPath: test.scratch.path(of: "refuse-bootout"))
+        try await backend.repairBackgroundJob()
+        #expect(!FileManager.default.fileExists(atPath: test.scratch.path(of: "loaded")))
+    }
+
+    @Test func changesAtTheSameTimeDoNotUndoEachOther() async throws {
+        try test.setUp()
+        for round in 0..<30 {
+            let isOn = round % 2 == 0
+            let selection = Selection(scope: isOn ? .everything : .myFiles)
+            async let first: Void = backend.change(selection)
+            async let second: Void = backend.setOpensAtLogin(isOn)
+            _ = try await (first, second)
+            let settings = try #require(try await backend.settings())
+            #expect(settings.selection == selection && settings.opensAtLogin == isOn)
+        }
+    }
 
     @Test func aNewSelectionKeepsAllOtherSettings() async throws {
         await #expect(throws: NotSetUp.self) { try await backend.change(Selection()) }

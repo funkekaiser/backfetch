@@ -54,6 +54,14 @@ public struct LaunchJob: Sendable {
         return true
     }
 
+    /// Turns off the hourly backups. A backup that is running is stopped, and this waits for its end.
+    public func remove() throws {
+        // First the file, so that the job is gone after the next login at the latest.
+        let file = Result { try removeFile(Self.jobLabel) }
+        try unload(Self.jobLabel)
+        try file.get()
+    }
+
     /// Turns on or off that the app opens at login. The hourly backups do not depend on it.
     ///
     /// Only changes the file, because the app is open already. launchd reads it at the next login.

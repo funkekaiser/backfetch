@@ -85,6 +85,21 @@ struct LaunchJobTests {
         #expect(try moved.repair(store: store))
     }
 
+    @Test func theJobCanBeRemoved() throws {
+        let file = job.folder.appending(path: "app.backfetch.job.plist").path
+        // Nothing there yet.
+        try job.remove()
+        try job.install()
+        try job.remove()
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(!FileManager.default.fileExists(atPath: scratch.url.appending(path: "loaded").path))
+        // If launchd refuses, at least the file is gone, so the job is not there after the next login.
+        try job.install()
+        try answer("bootout", 1)
+        #expect(throws: LaunchProblem.notTurnedOff(1)) { try job.remove() }
+        #expect(!FileManager.default.fileExists(atPath: file))
+    }
+
     @Test func openingAtLoginCanBeTurnedOnAndOff() throws {
         var job = job
         let file = job.folder.appending(path: "app.backfetch.login.plist").path

@@ -178,6 +178,28 @@ extension Status {
             + "The next try is \(wait > 0 ? "in " + Self.duration(wait) : "with the next backup")."
     }
 
+    /// What matters while Backfetch is turned off. The status is nil if it cannot be read.
+    static func summary(turnedOff status: Status?, now: Date) -> String {
+        var sentences = [
+            "No backups are being made, because you turned Backfetch off. Your stored backups stay where they are."
+        ]
+        guard let status else {
+            sentences.append("Backfetch cannot read how the last backup went.")
+            return sentences.joined(separator: " ")
+        }
+        if let lastComplete = status.lastComplete {
+            sentences.append("Last complete backup: \(Self.age(of: lastComplete, now: now)).")
+        } else {
+            sentences.append("There is no complete backup yet.")
+        }
+        if status.damage != nil { sentences.append(Self.damageWarning) }
+        return sentences.joined(separator: " ")
+    }
+
+    /// The guide for repairing damaged backups.
+    public static let repairGuide =
+        "https://github.com/funkekaiser/backfetch/blob/main/docs/repairing.md"
+
     /// What matters most while there is ``damage``.
     static let damageWarning =
         "Your backups are damaged. Some files may not be restorable. Old backups are being kept."

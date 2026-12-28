@@ -10,6 +10,7 @@
         private var start: Date?
         private var configuration: Configuration?
         private var destination: Destination?
+        private var reminder: SheetReminder?
         private let key = RecoveryKey.random()
         private let clock: @Sendable () -> Date
         /// How long the slow calls take.
@@ -56,6 +57,17 @@
             if scene == .backupsOff { throw LaunchProblem.notTurnedOn(5) }
         }
 
+        func turnOff() async throws {
+            if start != nil { try await Task.sleep(for: delay) }
+            start = nil
+            scene = .turnedOff
+        }
+
+        func turnOn() {
+            scene = .complete
+            start = clock()
+        }
+
         // MARK: Setup
 
         func sshKeys(host: String, port: Int) async throws -> SSHKeys {
@@ -85,8 +97,15 @@
         }
 
         func recoverySheet(forSetup: Bool) -> RecoverySheet {
-            RecoverySheet(folder: DemoData.folder, key: key)
+            if !forSetup { reminder = SheetReminder(seen: clock()) }
+            return RecoverySheet(folder: DemoData.folder, key: key)
         }
+
+        func sheetReminder() -> SheetReminder? {
+            reminder ?? (scene == .sheetReminder ? SheetReminder(seen: .distantPast) : nil)
+        }
+
+        func save(_ reminder: SheetReminder) { self.reminder = reminder }
 
         func finishSetup(
             keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
@@ -146,6 +165,17 @@
 
         func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
             DemoData.files(in: folder, now: clock())
+        }
+
+        func versions(
+            of path: String, in snapshots: [Snapshot],
+            onProgress: @escaping @Sendable (SearchProgress) -> Void
+        ) async throws -> FileVersions {
+            for done in stride(from: 0, through: snapshots.count, by: 4) {
+                onProgress(SearchProgress(done: done, total: snapshots.count))
+                try await Task.sleep(for: delay)
+            }
+            return DemoData.versions(of: path, in: snapshots)
         }
 
         func restore(

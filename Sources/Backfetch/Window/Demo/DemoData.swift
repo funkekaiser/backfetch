@@ -16,6 +16,8 @@
         case unreadable
         case damagedSettings = "damaged-settings"
         case backupsOff = "backups-off"
+        case turnedOff = "turned-off"
+        case sheetReminder = "sheet-reminder"
     }
 
     /// Everything that demo mode makes up.
@@ -104,8 +106,10 @@
             case .damagedSettings: throw DamagedSettings()
             case .firstBackup, .running:
                 return .running(progress(0.42), before(scene, now: now))
+            case .turnedOff: return .turnedOff(before(scene, now: now))
             case .checking: return .running(.init(phase: .checking), before(scene, now: now))
-            case .complete, .incomplete, .failed, .diskMissing, .damaged, .backupsOff:
+            case .complete, .incomplete, .failed, .diskMissing, .damaged, .backupsOff,
+                .sheetReminder:
                 return .idle(before(scene, now: now))
             }
         }
@@ -133,7 +137,7 @@
                 status.damage = "pack df8db4c5: does not exist"
                 record(0.4, .incomplete(missed: Array(missed.prefix(1))))
             case .notSetUp, .firstBackup, .complete, .running, .checking, .unreadable,
-                .damagedSettings, .backupsOff:
+                .damagedSettings, .backupsOff, .turnedOff, .sheetReminder:
                 break
             }
             return status
@@ -183,6 +187,23 @@
                     size: item.1,
                     modified: now - Double(index * 5 + 1) * 86_400)
             }
+        }
+
+        /// Of the made-up backups, the second is incomplete.
+        static func versions(of path: String, in snapshots: [Snapshot]) -> FileVersions {
+            let found = [(0, 482_000), (1, 479_500), (5, 466_200), (6, 466_100), (11, 120_800)]
+            return FileVersions(
+                versions: found.compactMap { index, size in
+                    guard snapshots.indices.contains(index) else { return nil }
+                    let snapshot = snapshots[index]
+                    // Large enough to be named as possibly unusable.
+                    let isImage = path.hasSuffix(".img")
+                    return FileVersion(
+                        file: .init(
+                            path: path, kind: .file, size: Int64(size) * (isImage ? 20_000 : 1),
+                            modified: snapshot.time - Double(index * 7_000 + 1_900)),
+                        snapshot: snapshot)
+                }, unsearched: 0)
         }
 
         static func restoreProgress(_ done: Double) -> RestoreProgress {

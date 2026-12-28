@@ -5,6 +5,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct VolumesTests {
     private let scratch: Scratch
 

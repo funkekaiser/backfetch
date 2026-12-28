@@ -61,7 +61,7 @@ public struct FileState: Equatable, Sendable {
     }
 
     /// A time as the file system stores it. `Date` would round it.
-    public struct Timestamp: Comparable, Sendable {
+    public struct Timestamp: Comparable, Hashable, Sendable {
         /// Seconds since 1970.
         public var seconds: Int
         /// The rest.

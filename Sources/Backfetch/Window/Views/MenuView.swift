@@ -13,6 +13,7 @@ enum AppWindow: Hashable, CaseIterable {
 struct MenuView: View {
     var model: AppModel
     var open: (AppWindow) -> Void
+    var showSheet: () -> Void
     var quit: () -> Void
 
     var body: some View {
@@ -50,6 +51,10 @@ struct MenuView: View {
             .padding(6)
             Divider()
         }
+        if model.asksAboutSheet {
+            SheetQuestionView(confirm: { Task { await model.confirmSheet() } }, show: showSheet)
+            Divider()
+        }
         VStack(spacing: 0) {
             if model.isDamaged {
                 row("Show Details…", "exclamationmark.circle") { open(.details) }
@@ -77,6 +82,7 @@ struct MenuView: View {
     private var header: some View {
         HStack(spacing: 12) {
             DogPicture(pose: DogShow.still(for: model.dog), width: 42)
+                .opacity(model.isTurnedOff && !model.needsAttention ? 0.4 : 1)
             Text(model.title).font(.heading)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -97,6 +103,15 @@ struct MenuView: View {
                 Text("Set Up Backfetch…").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
+        } else if model.isTurnedOff {
+            Button {
+                Task { await model.turnOn() }
+            } label: {
+                Text("Turn Backfetch On").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .disabled(model.switching != nil)
+            .accessibilityHint("Starts a backup, and then one every hour.")
         } else if case .known(.running) = model.state {
             Button {
                 Task { await model.stop() }

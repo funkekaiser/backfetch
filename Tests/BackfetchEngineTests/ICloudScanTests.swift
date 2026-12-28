@@ -6,6 +6,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct ICloudScanTests {
     private let scratch: Scratch
 

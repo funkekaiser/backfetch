@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Synchronization
 
 /// Does what ``Backend`` describes, on this Mac.
 public struct LiveBackend: Backend {
@@ -17,6 +18,9 @@ public struct LiveBackend: Backend {
     public let home: String
     /// The same one in all copies of this value, because it remembers the destination between two steps.
     private let setup: Setup
+    /// Only one change of the background job or the settings at a time, or a repair that has begun could undo
+    /// ``turnOff()``.
+    private static let changingJob = Mutex(())
 
     /// Creates a value. Nothing is started yet. `confirmOwner` returns if the user may see the recovery key, see
     /// ``OwnerCheck``.
@@ -51,10 +55,13 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/situation()``.
     public func situation() async throws -> Situation {
-        guard try await settings() != nil else { return .notSetUp }
+        guard let settings = try await settings() else { return .notSetUp }
         // Before the status, which the job saves before it lets go of the lock. The other way round, the end of
         // a backup in between would go unnoticed.
         let isRunning = try BackupLock.isHeld(in: store)
+        if settings.isTurnedOff == true, !isRunning {
+            return .turnedOff(try? store.read(Status.self, from: FileName.status) ?? Status())
+        }
         let status: Status
         do {
             status = try store.read(Status.self, from: FileName.status) ?? Status()
@@ -70,17 +77,24 @@ public struct LiveBackend: Backend {
     /// See ``Backend/backUpNow()``.
     public func backUpNow() async throws {
         try await onOwnThread { _ in
-            guard try setup.finishedSettings() != nil else { throw NotSetUp() }
-            if try BackupLock.isHeld(in: store) { return }
-            try BackupRequest.make(in: store)
-            do {
-                // To install the job starts it too.
-                if try !launchJob.repair(store: store) { try launchJob.start() }
-            } catch {
-                // Or a later start of the job would take an old wish for a new one.
-                _ = try? BackupRequest.take(from: store)
-                throw error
+            try Self.changingJob.withLock { _ in
+                guard let settings = try setup.finishedSettings() else { throw NotSetUp() }
+                if settings.isTurnedOff == true { throw TurnedOff() }
+                try startBackup()
             }
+        }
+    }
+
+    private func startBackup() throws {
+        if try BackupLock.isHeld(in: store) { return }
+        try BackupRequest.make(in: store)
+        do {
+            // To install the job starts it too.
+            if try !launchJob.repair(store: store) { try launchJob.start() }
+        } catch {
+            // Or a later start of the job would take an old wish for a new one.
+            _ = try? BackupRequest.take(from: store)
+            throw error
         }
     }
 
@@ -92,11 +106,48 @@ public struct LiveBackend: Backend {
     /// See ``Backend/repairBackgroundJob()``.
     public func repairBackgroundJob() async throws {
         try await onOwnThread { _ in
-            guard let settings = try setup.finishedSettings() else { return }
-            // The backups do not depend on whether this works.
-            let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
-            try launchJob.repair(store: store)
-            try login.get()
+            try Self.changingJob.withLock { _ in
+                guard let settings = try setup.finishedSettings() else { return }
+                if settings.isTurnedOff == true { return try removeJobs() }
+                // The backups do not depend on whether this works.
+                let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
+                try launchJob.repair(store: store)
+                try login.get()
+            }
+        }
+    }
+
+    /// See ``Backend/turnOff()``.
+    public func turnOff() async throws {
+        try await onOwnThread { _ in
+            try Self.changingJob.withLock { _ in
+                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+                // First, so that no new backup starts, whatever goes wrong below.
+                settings.isTurnedOff = true
+                try store.write(settings, to: FileName.config)
+                try removeJobs()
+            }
+        }
+    }
+
+    private func removeJobs() throws {
+        let login = Result { try launchJob.setOpensAtLogin(false) }
+        try launchJob.remove()
+        try login.get()
+    }
+
+    /// See ``Backend/turnOn()``.
+    public func turnOn() async throws {
+        try await onOwnThread { _ in
+            try Self.changingJob.withLock { _ in
+                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+                // First, so that the app opens and does the rest if this is cut short after the next line.
+                let login = Result { try launchJob.setOpensAtLogin(settings.opensAtLogin ?? true) }
+                settings.isTurnedOff = nil
+                try store.write(settings, to: FileName.config)
+                try startBackup()
+                try login.get()
+            }
         }
     }
 
@@ -124,7 +175,24 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/recoverySheet(forSetup:)``.
     public func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
-        try await setup.recoverySheet(forSetup: forSetup)
+        let sheet = try await setup.recoverySheet(forSetup: forSetup)
+        if !forSetup { beginYear() }
+        return sheet
+    }
+
+    /// See ``Backend/sheetReminder()``.
+    public func sheetReminder() async throws -> SheetReminder? {
+        try store.read(SheetReminder.self, from: FileName.sheetReminder)
+    }
+
+    /// See ``Backend/save(_:)``.
+    public func save(_ reminder: SheetReminder) async throws {
+        try store.write(reminder, to: FileName.sheetReminder)
+    }
+
+    /// If it cannot be saved, the question only comes too early. That must not get in the way of the sheet.
+    private func beginYear() {
+        try? store.write(SheetReminder(seen: .now), to: FileName.sheetReminder)
     }
 
     /// See ``Backend/finishSetup(keyGroups:selection:sizeLimit:)``.
@@ -133,12 +201,15 @@ public struct LiveBackend: Backend {
     ) async throws {
         try await setup.finishSetup(
             keyGroups: keyGroups, selection: selection, sizeLimit: sizeLimit)
+        beginYear()
         try await onOwnThread { _ in
             do {
-                try launchJob.setOpensAtLogin(
-                    setup.finishedSettings()?.opensAtLogin ?? true)
-                // Also starts the first backup, because one is due.
-                try launchJob.install()
+                try Self.changingJob.withLock { _ in
+                    try launchJob.setOpensAtLogin(
+                        setup.finishedSettings()?.opensAtLogin ?? true)
+                    // Also starts the first backup, because one is due.
+                    try launchJob.install()
+                }
             } catch {
                 throw HourlyBackupsOff(reason: "\(error)")
             }
@@ -159,30 +230,44 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/change(_:)``.
     public func change(_ selection: Selection) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        settings.selection = selection
-        // From now on, they follow from the selection.
-        settings.sources = []
-        settings.exclusions = []
-        try store.write(settings, to: FileName.config)
+        try await changeSettings { settings in
+            settings.selection = selection
+            // From now on, they follow from the selection.
+            settings.sources = []
+            settings.exclusions = []
+        }
     }
 
     /// See ``Backend/setSizeLimit(_:)``.
     public func setSizeLimit(_ bytes: Int64) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        // The place can have changed while the window was open.
-        guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
-        settings.sizeLimit = bytes
-        try store.write(settings, to: FileName.config)
+        try await changeSettings { settings in
+            // The place can have changed while the window was open.
+            guard !settings.destination.isDisk else { throw SetupProblem.diskNeedsNoLimit }
+            settings.sizeLimit = bytes
+        }
     }
 
     /// See ``Backend/setOpensAtLogin(_:)``.
     public func setOpensAtLogin(_ isOn: Bool) async throws {
-        guard var settings = try await settings() else { throw NotSetUp() }
-        // First what can be refused. If the settings are not saved, the next repair puts it back.
-        try launchJob.setOpensAtLogin(isOn)
-        settings.opensAtLogin = isOn
-        try store.write(settings, to: FileName.config)
+        try await changeSettings { settings in
+            // First what can be refused. If the settings are not saved, the next repair puts it back.
+            if settings.isTurnedOff != true { try launchJob.setOpensAtLogin(isOn) }
+            settings.opensAtLogin = isOn
+        }
+    }
+
+    /// Changes only what `change` changes. One after the other, or two changes at once could undo each other, such
+    /// as ``turnOff()``.
+    private func changeSettings(
+        _ change: @escaping @Sendable (inout Configuration) throws -> Void
+    ) async throws {
+        try await onOwnThread { _ in
+            try Self.changingJob.withLock { _ in
+                guard var settings = try setup.finishedSettings() else { throw NotSetUp() }
+                try change(&settings)
+                try store.write(settings, to: FileName.config)
+            }
+        }
     }
 
     // MARK: - Restoring
@@ -200,6 +285,14 @@ public struct LiveBackend: Backend {
     /// See ``StoredBackups/files(in:folder:)``.
     public func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem] {
         try await ownBackups.files(in: snapshotID, folder: folder)
+    }
+
+    /// See ``StoredBackups/versions(of:in:onProgress:)``.
+    public func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) async throws -> FileVersions {
+        try await ownBackups.versions(of: path, in: snapshots, onProgress: onProgress)
     }
 
     /// See ``StoredBackups/restore(_:from:into:onProgress:)``.

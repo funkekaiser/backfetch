@@ -57,9 +57,13 @@ repairs the job. If that fails, for example because the app was moved while it w
 say so until it is solved. They do the same if there has been no new attempt for more than 3 hours in which the Mac was
 awake: if this Mac has no free space, the job cannot even save that it has failed.
 
+**Turned off,** `isTurnedOff` in the settings comes first and the job is removed after it. So whatever fails in between,
+no new backup starts, and the same hourly repair removes what is left.
+
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
-contains the texts for the questions of macOS and the entitlement for the photo library. Tests run the real program in a temporary folder,
+contains the texts for the questions of macOS, the entitlement for the photo library and the licences of all libraries
+in restic. `make app` fails if those do not belong to the restic that goes into the app. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
 for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, and their windows
 only have the made-up data of `--demo`, so none can touch the real settings.
@@ -155,6 +159,15 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
   to our SSH key, because the backups of this Mac may go to another server.
 - A damaged backup is reported, and the others can still be restored.
 
+## All versions of a file
+
+`VersionsModel` asks `StoredBackups.versions` for them, for the backups of this Mac and of another one alike. That
+runs `restic find` with the full path for 100 backups at a time, without a lock. `FileCopy` in Core decides which
+copies are the same: size, date, ctime and inode are. If only size and date are, the contents are compared
+with `restic cat tree`. A version is shown with its newest complete backup, or with the newest one if none is
+complete. If backups seem damaged, all are searched once more, because a pulled disk or a clean-up looks the same.
+Those that still are get counted and named, and the others are searched without them.
+
 ## Decisions
 
 | Decision | Reason |
@@ -188,6 +201,7 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |
 | The dog is drawn from paths in the code | sharp in every size, in the colour of the menu bar, and no image files to keep in sync |
 | When the last notification came is not saved | after a restart of the app, a problem that is still there is worth another one |
+| `sheet-reminder.json` has only the date when the user last had the recovery sheet, and none between the notification and the answer | one notification is enough, also after a restart. A date in the future is left as it is: to correct it while the clock is wrong would bring the question back again and again |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
 | An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |
@@ -204,6 +218,8 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | Time limits do not count sleep | a check that takes hours would never end in time on a laptop |
 | Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
 | In the list of files to be read in full, a folder stands for its files if all of them are meant | `rewrite` compares every file with every entry, so a long list is slow |
+| Versions with the same size and date are not simply taken for the same | an encrypted container can set its date back after a change, and that version would be hidden |
+| In an incomplete backup, every disk image or similar file is named as possibly unusable | which one was in use is only in the status, not in the backup, and a new Mac does not have it |
 | Files are looked up in a list of the whole snapshot | `restic ls` compares every file with every path, so asking for many is slower than reading the whole list. We read the times only of the files that we look for |
 | restic's output is read with `read` | `FileHandle.read(upToCount:)` waits for 64 KB, so files were evicted seconds too late |
 | `--force` if there is no parent | otherwise restic chooses one itself, maybe one that is not ours |
@@ -215,6 +231,9 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | restic is started with `posix_spawn` | `Foundation.Process` changes the Unicode form of names such as "ü" in arguments, so exclusions would not match |
 | restic gets a fixed `PATH` with only the folders of macOS | a program named `ssh` in another folder could otherwise run with our access to files |
 | Development tools: Xcode's `swift format`, and `shellcheck` | one formatter that is also the linter, nothing to keep in sync |
+| The version is only in the Git tag. `Info.plist` has 0.0.0, which the app shows as "development version" | two places would contradict each other sooner or later |
+| Releases are a zip file for Apple and Intel processors in one | macOS 15 runs on both, and restic exists for both. A disk image would have to be signed and notarised as well |
+| The list of libraries in restic is read from its binary | it cannot be out of date, and it has checksums for the downloads of the licences |
 | Warnings are errors, Swift 6 language mode | the compiler finds data races |
 
 Add a row when a choice would otherwise puzzle the next reader, and for every library.

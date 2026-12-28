@@ -4,6 +4,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct RestoreTests {
     /// Kept here so that the folder lives as long as the test.
     private let scratch: Scratch

@@ -13,6 +13,8 @@ actor TestBackend: Backend {
         case backUpNow
         case stop
         case repair
+        case turnOff
+        case turnOn
         case prepare(NewDestination)
         case askForFolders
         case recoverySheet(forSetup: Bool)
@@ -42,7 +44,11 @@ actor TestBackend: Backend {
     /// Whether adding up the sizes takes for ever.
     var isMeasuringForEver = false
     let key = RecoveryKey.random()
+    var reminder: SheetReminder?
+    var cannotSaveReminder = false
 
+    func set(_ reminder: SheetReminder?) { self.reminder = reminder }
+    func set(cannotSaveReminder: Bool) { self.cannotSaveReminder = cannotSaveReminder }
     func set(_ situation: Situation) { state = .success(situation) }
     func failToRead() { state = .failure(Failure()) }
     func set(access: [FolderAccess]) { self.access = access }
@@ -72,6 +78,14 @@ actor TestBackend: Backend {
         if hasDamagedSettings { throw DamagedSettings() }
         if let jobProblem { throw jobProblem }
     }
+    func turnOff() throws { try turn(off: true) }
+    func turnOn() throws { try turn(off: false) }
+    /// With a `jobProblem`, the choice is saved, but launchd refuses.
+    private func turn(off isOff: Bool) throws {
+        try note(isOff ? .turnOff : .turnOn)
+        configuration?.isTurnedOff = isOff ? true : nil
+        if let jobProblem { throw jobProblem }
+    }
     func sshKeys(host: String, port: Int) throws -> SSHKeys {
         SSHKeys(ours: "ssh-ed25519 ours", server: try DemoData.hostKey())
     }
@@ -90,6 +104,11 @@ actor TestBackend: Backend {
         if isMeasuringForEver { try await Task.sleep(for: .seconds(600)) }
         guard let filesSize else { throw Failure() }
         return filesSize
+    }
+    func sheetReminder() -> SheetReminder? { reminder }
+    func save(_ reminder: SheetReminder) throws {
+        if cannotSaveReminder { throw Failure() }
+        self.reminder = reminder
     }
     func finishSetup(keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?) throws {
         try note(.finishSetup(keyGroups, selection, sizeLimit: sizeLimit))
@@ -124,6 +143,13 @@ actor TestBackend: Backend {
     }
     func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
         DemoData.files(in: folder, now: Date())
+    }
+    func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) throws -> FileVersions {
+        if isFailing { throw Failure() }
+        return DemoData.versions(of: path, in: snapshots)
     }
     func restore(
         _ paths: [String], from snapshotID: String, into folder: URL,

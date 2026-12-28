@@ -12,7 +12,9 @@ whenever something could not be backed up.
 - [docs/plan.md](docs/plan.md): the design, what is built and what comes next
 - [docs/icloud-findings.md](docs/icloud-findings.md) and
   [docs/restic-findings.md](docs/restic-findings.md): what was tested, and what was not
+- [docs/repairing.md](docs/repairing.md): what to do if Backfetch says that your backups are damaged
 - [docs/architecture.md](docs/architecture.md): how the code is organised
+- [docs/release-checklist.md](docs/release-checklist.md): what is tried by hand before a release
 
 ## What it will back up
 
@@ -91,4 +93,4 @@ Built with the help of AI (Claude).
 
 Copyright © 2026 Jonathan Funke-Kaiser. Licensed under the GNU General Public License, version 3 or
 (at your option) any later version. See [LICENSE](LICENSE). restic is a separate program under the
-BSD 2-clause licence.
+BSD 2-clause licence. The app contains the licences of restic and all libraries.

@@ -11,13 +11,13 @@ struct RealProgramTests {
 
     init() throws { program = try RealProgram() }
 
-    @Test func backUpChangeBackUpAndRestore() throws {
+    @Test func backUpChangeBackUpAndRestore() async throws {
         #expect(try program.run("cli", "status").output.contains("No backup yet."))
         try program.write("first", to: "Fotos/Köln [1].txt")
-        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try await program.backUp() == .complete(vanished: []))
         try program.write("second, and longer", to: "Fotos/Köln [1].txt")
         // Not due yet, but asked for.
-        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try await program.backUp() == .complete(vanished: []))
         #expect(try program.run("cli", "status").output.contains("was complete (just now)"))
 
         let list = try program.run("cli", "snapshots").output.split(separator: "\n")
@@ -45,16 +45,16 @@ struct RealProgramTests {
         #expect(absent.code != 0 && absent.output.contains("Not in this snapshot"))
     }
 
-    @Test func aRestoreNamesGapsAndDamagedBackups() throws {
+    @Test func aRestoreNamesGapsAndDamagedBackups() async throws {
         try program.write("text", to: "readable")
         try program.write("text", to: "secret")
         let secret = program.source.appending(path: "secret").path
         #expect(chmod(secret, 0) == 0)
-        _ = try program.backUp()
+        _ = try await program.backUp()
         let incomplete = try #require(try program.repository.snapshots().first)
         #expect(!incomplete.isComplete)
         #expect(chmod(secret, 0o600) == 0)
-        _ = try program.backUp()
+        _ = try await program.backUp()
         let newest = try #require(
             try program.repository.snapshots().first { $0.id != incomplete.id })
         let file = URL(filePath: program.repository.restic.repository.replacing("local:", with: ""))
@@ -104,7 +104,7 @@ struct RealProgramTests {
         #expect(setup.step == .done && setup.problem == nil)
 
         // Nobody asked for the first backup.
-        try program.waitForJob()
+        try await program.waitForJob()
         #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
         #expect(try await backend.situation() == .idle(#require(try program.status())))
         #expect(try program.run("cli", "status").output.contains("was complete"))
@@ -138,8 +138,8 @@ struct RealProgramTests {
         let first = try program.status()?.lastSnapshot
         await app.backUpNow()
         #expect(app.problem == nil)
-        try program.wait { try program.status()?.lastSnapshot != first }
-        try program.waitForJob()
+        try await program.wait { try program.status()?.lastSnapshot != first }
+        try await program.waitForJob()
         let newest = try #require(try await backend.snapshots().first)
         #expect(
             try await backend.files(in: newest.id, folder: "\(home.path)/Library/Mail").count == 1)
@@ -163,13 +163,13 @@ struct RealProgramTests {
     }
 
     /// Only a new backup puts the status aside, so it must be possible to ask for one.
-    @Test func anUnreadableStatusStopsNeitherBackupNorStop() throws {
-        #expect(try program.backUp() == .complete(vanished: []))
+    @Test func anUnreadableStatusStopsNeitherBackupNorStop() async throws {
+        #expect(try await program.backUp() == .complete(vanished: []))
         try Data("damaged".utf8).write(
             to: program.store.folder.appending(path: FileName.status))
         #expect(try program.run("cli", "status").code != 0)
         #expect(try program.run("cli", "stop").output == "No backup is running.\n")
-        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try await program.backUp() == .complete(vanished: []))
         #expect(try program.repository.snapshots().count == 2)
     }
 
@@ -185,27 +185,55 @@ struct RealProgramTests {
         #expect(try program.repository.snapshots().isEmpty)
     }
 
-    @Test func stopEndsTheBackupAndTheNextOneWorks() throws {
+    @Test func stopEndsTheBackupAndTheNextOneWorks() async throws {
         #expect(try program.run("cli", "stop").output == "No backup is running.\n")
         try program.createSlowFile()
         #expect(try program.run("cli", "backup").code == 0)
-        try program.wait {
+        try await program.wait {
             try program.run("cli", "status").output.contains(" files, ")
         }
         #expect(try program.run("cli", "backup").output == "A backup is already running.\n")
         #expect(try program.run("cli", "stop").output.contains("being stopped"))
-        try program.waitForJob()
+        try await program.waitForJob()
         #expect(try !program.isBackupRunning())
         #expect(
             try program.status()?.lastAttempt?.outcome
                 == .failed(reason: "It was stopped before it was finished."))
 
         try program.removeSlowFile()
-        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try await program.backUp() == .complete(vanished: []))
+    }
+
+    @Test func turnedOffDuringABackupItStopsAndMakesNoMore() async throws {
+        #expect(try await program.backUp() == .complete(vanished: []))
+        try program.createSlowFile()
+        #expect(try program.run("cli", "backup").code == 0)
+        try await program.wait { try program.run("cli", "status").output.contains(" files, ") }
+        let backend = try program.backend()
+        try await backend.turnOff()
+        try await program.waitForJob()
+        #expect(try !program.isBackupRunning())
+        #expect(try program.run("cli", "status").output.hasPrefix("Turned off\nNo backups are"))
+        // As launchd would start it if it still had the job.
+        try program.store.remove(FileName.status)
+        for arguments in [["run"], ["cli", "backup"]] {
+            let (process, output) = try program.start(arguments)
+            process.waitUntilExit()
+            #expect(process.terminationStatus != 0)
+            #expect(try String(contentsOf: output, encoding: .utf8).contains("is turned off"))
+        }
+        #expect(try program.repository.snapshots().count == 1)
+        #expect(!(try program.run("cli", "snapshots").output.isEmpty))
+
+        try program.removeSlowFile()
+        try await backend.turnOn()
+        try await program.waitForJob()
+        #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try program.repository.snapshots().count == 2)
     }
 
     /// Something can always hang in a way that nobody has thought of.
-    @Test func aJobThatDoesNotStopEndsAnyway() throws {
+    @Test func aJobThatDoesNotStopEndsAnyway() async throws {
         let marker = program.folder.appending(path: "waiting").path
         try program.writeScript(
             "trap '' INT; touch '\(marker)'; while :; do sleep 0.1; done", to: "restic")
@@ -213,10 +241,10 @@ struct RealProgramTests {
             try program.run(
                 "cli", "backup", environment: ["BACKFETCH_TEST_STOP_LIMIT": "1"]
             ).code == 0)
-        try program.wait { FileManager.default.fileExists(atPath: marker) }
+        try await program.wait { FileManager.default.fileExists(atPath: marker) }
         #expect(try program.isBackupRunning())
         #expect(try program.run("cli", "stop").code == 0)
-        try program.waitForJob()
+        try await program.waitForJob()
         #expect(try !program.isBackupRunning())
         // It had no time to say how it went. The next one is made as usual.
         #expect(try program.status() == nil)
@@ -227,31 +255,31 @@ struct RealProgramTests {
     }
 
     /// The lock says whether a backup is running, also right after the job was killed.
-    @Test func aKilledJobIsNotTakenForARunningOne() throws {
+    @Test func aKilledJobIsNotTakenForARunningOne() async throws {
         try program.createSlowFile()
         #expect(try program.run("cli", "backup").code == 0)
-        try program.wait { try program.run("cli", "status").output.contains(" files, ") }
+        try await program.wait { try program.run("cli", "status").output.contains(" files, ") }
         #expect(try program.isBackupRunning())
         program.killJob()
-        try program.waitForJob()
+        try await program.waitForJob()
         #expect(try !program.isBackupRunning())
         // Left behind, and means nothing now.
         #expect(try program.store.read(BackupProgress.self, from: FileName.progress) != nil)
         #expect(try program.run("cli", "status").output.contains("No backup yet."))
     }
 
-    @Test func killedAtAnyMomentItLosesNothingThatWasStored() throws {
+    @Test func killedAtAnyMomentItLosesNothingThatWasStored() async throws {
         for round in 0..<8 {
             try program.write("round \(round)", to: "\(round).txt")
             #expect(try program.run("cli", "backup").code == 0)
             let milliseconds = UInt32.random(in: 0..<2500)
             usleep(milliseconds * 1000)
             program.killJob()
-            try program.waitForJob()
+            try await program.waitForJob()
             #expect(try !program.isBackupRunning(), "killed after \(milliseconds) ms")
             #expect(try program.run("cli", "status").code == 0, "killed after \(milliseconds) ms")
         }
-        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try await program.backUp() == .complete(vanished: []))
         #expect(try program.repository.output(["check", "--read-data"]).exit.code == 0)
         for snapshot in try program.repository.snapshots() where snapshot.isOurs {
             #expect(!(try program.repository.files(in: snapshot.id, folder: "/")).isEmpty)

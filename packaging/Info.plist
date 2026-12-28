@@ -16,10 +16,11 @@
 	<string>Backfetch</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<!-- scripts/build-app.sh puts the version of a release here, which comes from its tag. -->
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>0.0.0</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>

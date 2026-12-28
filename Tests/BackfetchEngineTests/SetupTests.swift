@@ -96,6 +96,7 @@ final class LockableSecretStore: SecretStore {
     }
 }
 
+@Suite(.ownThreads)
 struct SetupTests {
     private let fixture: SetupFixture
     private var scratch: Scratch { fixture.scratch }
@@ -134,6 +135,8 @@ struct SetupTests {
         old.opensAtLogin = false
         // As if it had been a server.
         old.sizeLimit = 5
+        // The new place gets backups.
+        old.isTurnedOff = true
         try fixture.store.write(old, to: FileName.config)
         var status = Status()
         status.record(.init(start: .now, end: .now, outcome: .complete(vanished: [])))
@@ -170,6 +173,7 @@ struct SetupTests {
         #expect(
             settings.repositoryID != old.repositoryID && settings.destination != old.destination)
         #expect(settings.selection == old.selection && settings.opensAtLogin == false)
+        #expect(settings.isTurnedOff == nil)
         #expect(try fixture.store.read(Status.self, from: FileName.status) == nil)
         #expect(try fixture.canOpen() && fixture.savedKey == key)
         #expect(try fixture.diskContents() == before)
@@ -598,7 +602,7 @@ struct SetupTests {
 }
 
 /// Setup with servers that rclone plays.
-@Suite(.enabled(if: Rclone.path != nil, Rclone.missing))
+@Suite(.ownThreads, .enabled(if: Rclone.path != nil, Rclone.missing))
 struct ServerSetupTests {
     private let fixture: SetupFixture
     private var scratch: Scratch { fixture.scratch }

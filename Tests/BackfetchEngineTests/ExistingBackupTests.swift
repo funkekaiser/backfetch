@@ -5,16 +5,20 @@ import Testing
 @testable import BackfetchEngine
 
 /// Restoring on a new Mac from the backups of another one, which may still be using them.
+@Suite(.ownThreads)
 struct ExistingBackupTests {
     /// Of the new Mac. The other Mac has its repository in the folder "repo".
     private let fixture: SetupFixture
     private var scratch: Scratch { fixture.scratch }
-    private let key = RecoveryKey.random()
+    private let key: RecoveryKey
     private var source: String { scratch.path(of: "source") }
     private var target: URL { scratch.url.appending(path: "restored") }
     private var place: NewDestination { .folder(scratch.url.appending(path: "repo")) }
 
-    init() throws { fixture = try SetupFixture() }
+    init() throws {
+        fixture = try SetupFixture()
+        key = try Scratch.quickRecoveryKey()
+    }
 
     // MARK: - The other Mac
 
@@ -28,7 +32,7 @@ struct ExistingBackupTests {
         restic.cacheDirectory = scratch.url.appending(path: "other-cache")
         let other = Repository(restic: restic)
         if !FileManager.default.fileExists(atPath: restic.repository + "/config") {
-            _ = try other.create()
+            try scratch.createQuickRepository(at: restic.repository)
         }
         try scratch.write("plain", to: "source/plain")
         try scratch.write("deep", to: "source/Fotos [ü]/deep")
@@ -65,7 +69,7 @@ struct ExistingBackupTests {
         }
     }
 
-    /// Looks around in the newest backup, restores all of it and compares.
+    /// Looks around in the newest backup, searches for the versions of a file, restores all of it and compares.
     private func expectRestore(from backups: any StoredBackups) async throws {
         let newest = try #require(try await backups.snapshots().first)
         #expect(newest.host == "another-mac")
@@ -74,6 +78,10 @@ struct ExistingBackupTests {
         #expect(
             try await backups.files(in: newest.id, folder: folder.path).map(\.path)
                 == ["\(folder.path)/deep"])
+        let found = try await backups.versions(
+            of: "\(folder.path)/deep", in: backups.snapshots()
+        ) { _ in }
+        #expect(found.versions.first?.snapshot == newest && found.unsearched == 0)
         #expect(
             try await backups.restore([source], from: newest.id, into: target) { _ in }
                 == .complete)
@@ -258,14 +266,15 @@ struct ExistingBackupTests {
         try disk.attach(at: mountPoint)
         try FileManager.default.createDirectory(
             atPath: source, withIntermediateDirectories: true)
-        // Each backup adds one data file. restic reads two at a time, and can finish those that are open.
+        // Each backup adds one data file. restic reads two at a time, and can finish those that are open. All of
+        // them take 24 seconds, because on a busy Mac it takes a while until the disk is gone.
         var newest: Snapshot?
-        for number in 1...5 {
-            try scratch.writeRandomFile("source/\(number)", megabytes: 2)
+        for number in 1...12 {
+            try scratch.writeRandomFile("source/\(number)", megabytes: 1)
             newest = try backUpElsewhere(to: mountPoint.path + "/Backup")
         }
         let snapshot = try #require(newest)
-        let slow = try scratch.wrappedRestic(#"set -- --limit-download 1000 "$@""#)
+        let slow = try scratch.wrappedRestic(#"set -- --limit-download 500 "$@""#)
         let backups = try await fixture.setup(restic: slow).openExisting(
             .folder(mountPoint.appending(path: "Backup")), key: key)
         let (progress, report) = AsyncStream<RestoreProgress>.makeStream()

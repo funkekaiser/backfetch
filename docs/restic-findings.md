@@ -3,7 +3,7 @@
 Tested 2026-12-27 with restic 0.20.0 on macOS 27.3.1, using scratch data and localhost servers.
 Each finding was tested, then repeated separately. What was not tested is marked "Untested".
 The exceptions, tested once on 2026-12-28: `rewrite`, the time that `ls` takes, damaged snapshots
-without a cache, what `check` reads, `repair`, everything under "Space", and the background job in
+without a cache, what `check` reads, `find`, `repair`, everything under "Space", and the background job in
 the same program as the app.
 
 ## Results that look better than they are
@@ -68,6 +68,15 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   of files, it shows only those that exist. It compares every file with every path: for 200,000 files in
   one folder, 20 paths took 5 s, 500 took 113 s, and the whole list 2 s.
 
+- `restic find --json` with a full path only opens the folders on the way to it. With 300 backups of 20,000 files on
+  the internal disk it took 1.1 s, also without a cache, and 0.6 s for 50 of them. With only a name it took 27 s.
+  `ls` for one folder takes 0.55 s for each backup. Untested: a server.
+- `find` does not show the contents of a file, but `cat tree <ID>:<folder>` does, as IDs. That takes 0.5 s for each
+  backup.
+- If a part of a backup is damaged, `find` writes that into the middle of its JSON, goes on and exits with 0. If one
+  of the snapshots asked for is gone, it finds nothing and exits with 1. A disk that is pulled out during the
+  search looks like damage in every backup.
+
 ## Snapshots and retention
 
 - `forget` can drop a complete snapshot and keep a later incomplete one from the same day. With
@@ -122,6 +131,11 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   the new snapshot is damaged as well.
 - `repair snapshots --forget` keeps the tags of a snapshot, also if it had to empty a file in it.
   `tag --remove` works while data is missing.
+- After `repair index`, `backup` notices which data of unchanged files is gone, stores them again and exits with 3. Older
+  snapshots with the same files are then whole again. Tested with a data file that was missing or cut off.
+- `repair snapshots` shortens a file by the missing part, or empties it. `restore` then exits with 0 and says nothing.
+- With an unreadable snapshot, `tag`, `backup` without a parent and `repair snapshots` fail until
+  `repair snapshots --forget <full ID>` has removed it. `check` prints that command.
 
 ## Exclusions and paths
 

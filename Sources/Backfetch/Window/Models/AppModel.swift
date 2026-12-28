@@ -31,6 +31,11 @@ final class AppModel {
         not help.
         """
     private var isRepairing = false
+    /// Whether Backfetch is just being turned on or off.
+    private(set) var switching: Switch?
+    enum Switch { case on, off }
+    /// The last attempt when Backfetch was turned on. Until there is a new one, an old backup is no news.
+    private var attemptWhenTurnedOn: Status.Attempt??
     /// Whether the message was copied since the menu was opened.
     private(set) var hasCopied = false
     /// False if macOS does not show our notifications.
@@ -39,6 +44,7 @@ final class AppModel {
     var isAskingToQuit = false
     /// What the restore window shows. Here, because a restore goes on when that window is closed.
     private(set) var restore: RestoreModel
+    private let sheetQuestion: SheetQuestion
 
     @ObservationIgnored let backend: any Backend
     @ObservationIgnored let mac: any Mac
@@ -72,6 +78,7 @@ final class AppModel {
         self.mac = mac
         self.clock = clock
         self.uptime = uptime
+        sheetQuestion = SheetQuestion(backend: backend, mac: mac, clock: clock)
         now = clock()
         sign = (uptime(), nil)
     }
@@ -86,6 +93,7 @@ final class AppModel {
                 // Not in this task, which ends when the menu opens.
                 if uptime() >= nextRepair { Task { await repairJob() } }
                 await refresh()
+                await lookAtSheetQuestion()
                 try? await Task.sleep(for: interval)
             }
         }
@@ -134,12 +142,18 @@ final class AppModel {
         self.mayNotify = mayNotify
         checkRequest()
         checkJob()
+        if let old = attemptWhenTurnedOn, let status = state.status, status.lastAttempt != old {
+            attemptWhenTurnedOn = nil
+        }
         guard mayNotify else {
             // Nothing is shown now, so everything is new once notifications are on.
             notices = NoticeSchedule()
             return
         }
-        if !wasStopped, var notice = notices.notice(for: shown, jobProblem: jobProblem, now: now) {
+        // A state that cannot be read, or damaged settings, are news all the same.
+        let isOldNews = attemptWhenTurnedOn != nil && jobProblem == nil && state.status != nil
+        let isQuiet = wasStopped || isOldNews
+        if !isQuiet, var notice = notices.notice(for: shown, jobProblem: jobProblem, now: now) {
             notice.text = mac.short(notice.text)
             await mac.notify(notice)
         }
@@ -175,6 +189,27 @@ final class AppModel {
         watch()
     }
 
+    // MARK: The recovery sheet
+
+    /// Nothing else is wrong. The question can wait, a problem cannot. Whoever has turned Backfetch off is not asked
+    /// anything until it is on again.
+    private var isCalm: Bool {
+        state.status != nil && !needsAttention && problem == nil && !isTurnedOff
+    }
+
+    /// Whether the menu asks if the recovery sheet is still there.
+    var asksAboutSheet: Bool { isCalm && sheetQuestion.isDue }
+
+    /// After ``refresh()``, which notifies about problems.
+    func lookAtSheetQuestion() async {
+        if isCalm { await sheetQuestion.look(mayNotify: mayNotify) }
+    }
+
+    /// The user still has the sheet.
+    func confirmSheet() async {
+        do { try await sheetQuestion.confirm() } catch { problem = mac.words(for: error) }
+    }
+
     // MARK: Restoring
 
     /// Has the restore window show other backups than those of this Mac, until it is closed. A restore that is
@@ -192,6 +227,7 @@ final class AppModel {
     // MARK: What the user can do
 
     var canBackUp: Bool {
+        if switching != nil { return false }
         switch state {
         // With an unreadable status, only a new backup helps.
         case .known(.idle), .unreadable: return request == nil && !isRepairing
@@ -201,7 +237,7 @@ final class AppModel {
 
     var canStop: Bool {
         guard case .known(.running) = state else { return false }
-        return request == nil
+        return request == nil && switching == nil
     }
 
     func backUpNow() async {
@@ -218,6 +254,54 @@ final class AppModel {
         await ask(.stop(clock(), lastAttempt: state.status?.lastAttempt?.start)) {
             try await self.backend.stop()
         }
+    }
+
+    var isTurnedOff: Bool {
+        guard case .known(.turnedOff) = state else { return false }
+        return true
+    }
+
+    /// Whether there is something to turn off.
+    var canTurnOff: Bool { !needsSetup && !isTurnedOff && switching == nil }
+
+    /// Ends the backups until ``turnOn()``. Can take a minute, because a running backup is stopped first.
+    func turnOff() async {
+        guard canTurnOff else { return }
+        let lastAttempt = state.status?.lastAttempt?.start
+        await change(.off) { try await self.backend.turnOff() }
+        if isTurnedOff { noteStop(after: lastAttempt) }
+    }
+
+    /// Goes on with the same settings, and with a backup.
+    func turnOn() async {
+        guard isTurnedOff, switching == nil else { return }
+        let last = state.status?.lastAttempt
+        attemptWhenTurnedOn = .some(last)
+        await change(.on) {
+            try await self.backend.turnOn()
+            self.request = .start(self.clock(), lastAttempt: last?.start)
+        }
+        if isTurnedOff { attemptWhenTurnedOn = nil }
+    }
+
+    private func change(_ new: Switch, _ action: () async throws -> Void) async {
+        problem = nil
+        request = nil
+        switching = new
+        do {
+            try await action()
+            repairProblem = nil
+        } catch {
+            // If the choice was saved, the hourly repair does the rest, and this stays on the screen until then.
+            let isSaved = (try? await backend.settings()?.isTurnedOff == true) == (new == .off)
+            if isSaved {
+                repairProblem = mac.words(for: error)
+            } else {
+                problem = mac.words(for: error)
+            }
+        }
+        await refresh()
+        switching = nil
     }
 
     /// Copies what the menu says, for example for a question to somebody else. Only here are the technical
@@ -256,17 +340,21 @@ final class AppModel {
         case .stop(let date, let lastAttempt):
             if !isRunning {
                 request = nil
-                // Unless it was finished just before.
-                if let last = state.status?.lastAttempt, last.start != lastAttempt,
-                    case .failed = last.outcome
-                {
-                    stopped = last.start
-                }
+                noteStop(after: lastAttempt)
             } else if now.timeIntervalSince(date) > 90 {
                 request = nil
                 problem = "The backup is still running. Please try again."
             }
         case nil: break
+        }
+    }
+
+    /// Remembers that the user has ended the last backup, unless it was finished just before.
+    private func noteStop(after lastAttempt: Date?) {
+        if let last = state.status?.lastAttempt, last.start != lastAttempt,
+            case .failed = last.outcome
+        {
+            stopped = last.start
         }
     }
 
@@ -296,6 +384,11 @@ final class AppModel {
 
     /// The state in very few words.
     var title: String {
+        switch switching {
+        case .on: return "Turning on"
+        case .off: return "Turning off"
+        case nil: break
+        }
         switch request {
         case .start: return "Starting"
         case .stop: return "Stopping"
@@ -344,12 +437,14 @@ final class AppModel {
     /// What the menu says before it quits.
     var quitText: String {
         let backups =
-            needsSetup
-            ? "Nothing is being backed up until you set up Backfetch."
-            : """
-            Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
-            again.
-            """
+            isTurnedOff
+            ? "Backfetch is turned off, so nothing is being backed up. To turn it on, open it again."
+            : needsSetup
+                ? "Nothing is being backed up until you set up Backfetch."
+                : """
+                Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
+                again.
+                """
         return restore.isRunning
             ? "A restore is still running. If you quit now, it stays unfinished. \(backups)"
             : backups
@@ -393,13 +488,14 @@ extension AppModel.State {
         case .known(.idle(let status)), .known(.running(_, let status)),
             .known(.stopped(let status)):
             status
+        case .known(.turnedOff(let status)): status
         case .loading, .unreadable, .damagedSettings, .known(.notSetUp): nil
         }
     }
 
     func needsAttention(now: Date) -> Bool {
         switch self {
-        case .loading, .known(.notSetUp), .known(.stopped): false
+        case .loading, .known(.notSetUp), .known(.stopped), .known(.turnedOff): false
         case .unreadable, .damagedSettings: true
         case .known(.idle(let status)): status.needsAttention(now: now)
         case .known(.running(_, let status)):

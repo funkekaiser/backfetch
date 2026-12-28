@@ -4,6 +4,7 @@ import SwiftUI
 /// The settings window.
 struct SettingsView: View {
     @Bindable var model: SettingsModel
+    var app: AppModel
     var changePlace: () -> Void
     var height = 610.0
     @State private var selected: Set<String> = []
@@ -115,7 +116,9 @@ struct SettingsView: View {
                     Text("Open at login")
                     Text("So that Backfetch can warn you. Backups also run without it.")
                 }
+                .disabled(app.isTurnedOff)
             }
+            TurnOffSection(app: app)
         }
         .formStyle(.grouped)
     }

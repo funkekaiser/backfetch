@@ -6,8 +6,8 @@ How the code is organised and why. What to build, in which order, and the rules 
 ## Modules
 
 ```
-                  Backfetch.app                         thin: windows (planned), text,
-                         │                              arguments, start of the job
+                  Backfetch.app                         thin: windows, text, arguments,
+                         │                              start of the job
                   BackfetchEngine                       touches the Mac: processes, files,
                          │                              Keychain, volumes, iCloud
                   BackfetchCore                         pure: types, parsing, decisions
@@ -19,7 +19,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 |---|---|---|
 | `BackfetchCore` | config and status types, the `Backend` protocol, the `Situation` and its words, what is backed up, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, setup, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
-| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. `Window/` is not built yet and says so | contain backup logic |
+| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. | contain backup logic |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -48,11 +48,11 @@ backup is running is decided by the lock alone, which readers ask about but neve
 
 | Part | Task |
 |---|---|
-| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. Planned: `Demo` has made-up data and exists only in development builds |
+| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. `DemoBackend` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
 | `LaunchJob` | installs, starts, stops, repairs and removes the job, and lets the app open at login. The only place that calls `launchctl`. While a backup runs, it repairs nothing |
 
-Planned: in the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
+In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
 seconds while a backup runs or the menu is open, otherwise every 10.
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
@@ -60,6 +60,10 @@ in `Contents/Resources`, signed with the hardened runtime. Tests run the real pr
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
 for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, so none can
 touch the real settings.
+
+In `Window/`, `Models/` decides what is shown and is tested with a made-up `Backend` and a made-up `Mac`, the
+protocol for panels, printing, notifications and login. `Views/` only draws. `make screenshots` draws every
+window with made-up data, light and dark, without opening one.
 
 ## One backup
 
@@ -158,6 +162,9 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
 | The job waits for SIGTERM on a thread of its own | a dispatch queue starts nothing while its shared threads are all blocked |
 | Only exit codes of `launchctl` count | Apple does not promise that its text stays the same |
 | The job is not installed while macOS runs the app from a temporary place | launchd would keep a path that is soon gone, and backups would end without a word |
+| The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |
+| The dog is drawn from paths in the code | sharp in every size, in the colour of the menu bar, and no image files to keep in sync |
+| When the last notification came is not saved | after a restart of the app, a problem that is still there is worth another one |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
 | An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |

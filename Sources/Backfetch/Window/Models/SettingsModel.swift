@@ -130,13 +130,16 @@ final class SettingsModel {
     }
 
     var canSaveKeys: Bool {
-        !isBusy && !typedKey.isEmpty && (!needsS3Keys || !(s3KeyID.isEmpty || s3Secret.isEmpty))
+        !isBusy && !typedKey.isEmpty
+            && (!needsS3Keys || !(trimmed(s3KeyID).isEmpty || trimmed(s3Secret).isEmpty))
     }
 
     func saveKeys() async {
         guard canSaveKeys else { return }
         await perform {
-            let keys = self.needsS3Keys ? S3Keys(id: self.s3KeyID, secret: self.s3Secret) : nil
+            let keys =
+                self.needsS3Keys
+                ? S3Keys(id: trimmed(self.s3KeyID), secret: trimmed(self.s3Secret)) : nil
             try await self.backend.enterKeysAgain(RecoveryKey(typed: self.typedKey), s3Keys: keys)
             self.forgetKeys()
         }

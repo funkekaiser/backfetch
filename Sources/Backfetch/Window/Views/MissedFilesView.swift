@@ -29,10 +29,7 @@ struct MissedFilesView: View {
             Text(model.text).foregroundStyle(.secondary).fixedSize(
                 horizontal: false, vertical: true)
         case .incomplete(let missed):
-            Text(
-                "Everything else is backed up. Backfetch tries these again with the next backup. If one can never be backed up, you can leave it out, and Backfetch no longer warns you about it."
-            )
-            .fixedSize(horizontal: false, vertical: true)
+            Text(model.missedFilesText).fixedSize(horizontal: false, vertical: true)
             List(missed, id: \.path) { item in row(item) }
                 .listStyle(.bordered(alternatesRowBackgrounds: true))
         case .complete:

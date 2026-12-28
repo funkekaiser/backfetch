@@ -93,6 +93,53 @@ struct AppModelTests {
         #expect(await backend.calls == [.backUpNow, .backUpNow, .stop])
     }
 
+    @Test func aProblemThatCameUpWhileTheMenuWasClosedIsShownWhenItOpens() async {
+        await backend.set(.idle(.after((now - 60, .complete(vanished: [])))))
+        var time = now
+        let model = AppModel(backend: backend, mac: mac, clock: { time })
+        await model.refresh()
+        model.menuChanged(isOpen: true)
+        await model.backUpNow()
+        model.menuChanged(isOpen: false)
+        time += 31
+        await model.refresh()
+        model.menuChanged(isOpen: true)
+        #expect(model.problem != nil)
+        // Seen once is enough.
+        model.menuChanged(isOpen: false)
+        #expect(model.problem == nil)
+    }
+
+    @Test func aProblemIsNotifiedAsSoonAsNotificationsAreOn() async {
+        mac.allowsNotifications = false
+        let model = await model(.idle(.after((now, .failed(reason: "a")))))
+        #expect(mac.notices.isEmpty && !model.mayNotify)
+        mac.allowsNotifications = true
+        await model.refresh()
+        #expect(mac.notices.count == 1)
+        await model.refresh()
+        #expect(mac.notices.count == 1)
+    }
+
+    @Test func withDamageNothingCountsAsBackedUp() async {
+        let missed = Status.Outcome.incomplete(missed: [.init(path: "/a", reason: "b")])
+        var status = Status.after((now, missed))
+        #expect(
+            await model(.idle(status)).missedFilesText.contains("Everything else is backed up."))
+        status.damage = "Data is gone."
+        let damaged = await model(.idle(status))
+        #expect(!damaged.missedFilesText.contains("Everything else is backed up."))
+        #expect(damaged.missedFilesText.contains("Data is gone."))
+    }
+
+    @Test func quittingPromisesNoBackupsBeforeSetup() async {
+        #expect(!(await model(.notSetUp).quitText(isRestoring: false).contains("go on")))
+        let model = await model(.idle(Status()))
+        #expect(model.quitText(isRestoring: false).contains("nobody warns you"))
+        #expect(!model.quitText(isRestoring: false).contains("restore"))
+        #expect(model.quitText(isRestoring: true).contains("restore"))
+    }
+
     @Test func aRequestThatFailsIsReported() async {
         let model = await model(.idle(.after((now, .complete(vanished: [])))))
         await backend.set(isFailing: true)

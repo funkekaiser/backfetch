@@ -11,6 +11,8 @@ final class RestoreModel {
         case running(RestoreProgress?)
         case done(RestoreResult, URL)
         case stopped(URL)
+        /// Nothing was restored, and why.
+        case failed(String)
     }
 
     /// Newest first, or nil until they are there.
@@ -62,7 +64,7 @@ final class RestoreModel {
         }
     }
 
-    /// Opens a backup, in the same folder as the one before if it has that.
+    /// Opens a backup, in the same folder as the one before.
     func open(_ snapshot: Snapshot) async {
         self.snapshot = snapshot
         let isInside = top.map { folder == $0 || folder.hasPrefix($0 + "/") } ?? false
@@ -118,8 +120,7 @@ final class RestoreModel {
     var toRestore: [String] { selected.isEmpty ? [folder] : selected.sorted() }
 
     var canRestore: Bool {
-        if case .running = work { return false }
-        return snapshot != nil && items != nil
+        !isRunning && snapshot != nil && items != nil
     }
 
     /// Asks where to, and begins.
@@ -142,23 +143,30 @@ final class RestoreModel {
                 progress in
                 Task { @MainActor in
                     // The last report can arrive after the end.
-                    if case .running = self.work { self.work = .running(progress) }
+                    if self.isRunning { self.work = .running(progress) }
                 }
             }
             work = .done(result, folder)
         } catch {
-            work = Task.isCancelled ? .stopped(folder) : .none
-            if !Task.isCancelled { problem = words(for: error) }
+            work = Task.isCancelled ? .stopped(folder) : .failed(words(for: error))
         }
     }
 
     /// Ends the restore. What is already there stays.
     func stop() { restoring?.cancel() }
 
+    var isRunning: Bool {
+        guard case .running = work else { return false }
+        return true
+    }
+
+    /// Whether files can be missing although everything in the backup was restored. No other backup can be
+    /// opened before the result is closed.
+    var isFromIncompleteBackup: Bool { snapshot?.isComplete == false }
+
     /// Goes back to the list.
     func closeResult() {
-        if case .running = work { return }
-        work = .none
+        if !isRunning { work = .none }
     }
 
     /// With the seconds, so that two restores do not want the same folder.

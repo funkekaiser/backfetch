@@ -12,6 +12,7 @@ struct RestoreView: View {
             case .running(let progress): running(progress)
             case .done(let result, let folder): done(result, folder)
             case .stopped(let folder): stopped(folder)
+            case .failed(let reason): failed(reason)
             }
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
@@ -220,6 +221,11 @@ struct RestoreView: View {
                 Text("Your files are back").font(.heading).accessibilityAddTraits(.isHeader)
                 Text("Everything you chose is in the folder “\(folder.lastPathComponent)”.")
                     .fixedSize(horizontal: false, vertical: true)
+                if model.isFromIncompleteBackup {
+                    ProblemText(
+                        "But this backup is incomplete. If something is missing, look in another one."
+                    )
+                }
             case .incomplete(let missed, let reason):
                 Text("Some files are missing").font(.heading).accessibilityAddTraits(.isHeader)
                 ProblemText("Not everything could be restored. Try the same with another backup.")
@@ -245,6 +251,14 @@ struct RestoreView: View {
             Text("What was restored until then is in the folder “\(folder.lastPathComponent)”.")
                 .fixedSize(horizontal: false, vertical: true)
             resultButtons(folder)
+        }
+    }
+
+    private func failed(_ reason: String) -> some View {
+        page {
+            Text("Nothing was restored").font(.heading).accessibilityAddTraits(.isHeader)
+            ProblemText(reason)
+            Button("Back to the Backups", action: model.closeResult).controlSize(.large)
         }
     }
 

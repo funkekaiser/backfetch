@@ -36,7 +36,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             show: { [weak item] image in item?.button?.image = image })
         let content = NSHostingController(
             rootView: MenuView(
-                model: model, open: { [weak self] in self?.open($0) },
+                model: model, restore: restore, open: { [weak self] in self?.open($0) },
                 quit: { NSApp.terminate(nil) }))
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content

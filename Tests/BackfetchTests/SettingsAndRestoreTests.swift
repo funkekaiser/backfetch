@@ -37,6 +37,25 @@ struct SettingsModelTests {
         #expect(model.leftOut == before && model.problem == "It did not work.")
     }
 
+    @Test func pastedKeysMayHaveSpacesAround() async throws {
+        let storage = try Destination.S3(
+            endpoint: "https://s3.example.com", bucket: "backup", prefix: nil, region: "eu")
+        await backend.set(
+            Configuration(
+                destination: .s3(storage), repositoryID: "a", host: "b", selection: Selection()))
+        let model = SettingsModel(backend: backend, mac: mac)
+        await model.load()
+        model.isEnteringKeys = true
+        model.typedKey = backend.key.text
+        model.s3KeyID = " \n"
+        model.s3Secret = "secret\n"
+        #expect(!model.canSaveKeys)
+        model.s3KeyID = " id "
+        await model.saveKeys()
+        #expect(await backend.calls == [.enterKeysAgain(S3Keys(id: "id", secret: "secret"))])
+        #expect(!model.isEnteringKeys && model.typedKey.isEmpty && model.s3Secret.isEmpty)
+    }
+
     @Test func theBuiltInListNamesEverything() {
         let model = SettingsModel(backend: backend, mac: mac)
         let paths = model.builtIn.flatMap(\.paths)
@@ -88,7 +107,22 @@ struct RestoreModelTests {
         let model = await model()
         await backend.set(.failure(.init()))
         await model.restore([mac.home], from: try #require(model.snapshot), into: place)
-        #expect(model.work == .none && model.problem == "It did not work.")
+        #expect(model.work == .failed("It did not work."))
+        // Also if the window was closed meanwhile.
+        model.windowOpened()
+        #expect(model.work == .failed("It did not work."))
+        model.closeResult()
+        #expect(model.work == .none)
+    }
+
+    @Test func aRestoreFromAnIncompleteBackupIsMarked() async throws {
+        let model = await model()
+        await model.restore([mac.home], from: try #require(model.snapshot), into: place)
+        #expect(!model.isFromIncompleteBackup)
+        model.closeResult()
+        await model.open(try #require(model.snapshots?[1]))
+        await model.restore([mac.home], from: try #require(model.snapshot), into: place)
+        #expect(model.isFromIncompleteBackup)
     }
 
     @Test func anIncompleteRestoreIsNotCalledComplete() async throws {

@@ -305,6 +305,6 @@ struct S3Form: Equatable {
 }
 
 /// Without the spaces and line breaks that come along when copying.
-private func trimmed(_ text: String) -> String {
+func trimmed(_ text: String) -> String {
     text.trimmingCharacters(in: .whitespacesAndNewlines)
 }

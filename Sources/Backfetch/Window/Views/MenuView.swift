@@ -12,6 +12,7 @@ enum AppWindow: Hashable, CaseIterable {
 /// What appears below the dog in the menu bar.
 struct MenuView: View {
     var model: AppModel
+    var restore: RestoreModel
     var open: (AppWindow) -> Void
     var quit: () -> Void
 
@@ -117,13 +118,8 @@ struct MenuView: View {
     @ViewBuilder private var question: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Quit Backfetch?").font(.heading).accessibilityAddTraits(.isHeader)
-            Text(
-                """
-                Your backups go on in the background. But nobody warns you if one fails, until you open \
-                Backfetch again.
-                """
-            )
-            .fixedSize(horizontal: false, vertical: true)
+            Text(model.quitText(isRestoring: restore.isRunning)).fixedSize(
+                horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Cancel") { model.isAskingToQuit = false }.keyboardShortcut(.cancelAction)

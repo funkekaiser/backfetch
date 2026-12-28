@@ -17,6 +17,7 @@ actor TestBackend: Backend {
         case recoverySheet
         case finishSetup([Int: String], Selection)
         case change(Selection)
+        case enterKeysAgain(S3Keys?)
         case restore([String], String, URL)
     }
 
@@ -59,7 +60,9 @@ actor TestBackend: Backend {
         try note(.finishSetup(keyGroups, selection))
         try key.confirm(keyGroups)
     }
-    func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) {}
+    func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) throws {
+        try note(.enterKeysAgain(s3Keys))
+    }
     func settings() -> Configuration? { configuration }
     func change(_ selection: Selection) throws {
         try note(.change(selection))
@@ -90,6 +93,7 @@ final class TestMac: Mac {
     var secrets: [String] = []
     var notices: [Notice] = []
     var isAskedToNotify = false
+    var allowsNotifications = true
 
     func pickFolder(message: String, button: String) -> URL? { folder }
     func pickItems(message: String, button: String) -> [URL] { [] }
@@ -99,7 +103,7 @@ final class TestMac: Mac {
     func print(_ sheet: RecoverySheet) -> Bool { doesPrint }
     func copy(_ text: String, isSecret: Bool) { if isSecret { secrets.append(text) } }
     func setOpensAtLogin(_ isOn: Bool) { opensAtLogin = isOn }
-    func mayNotify() async -> Bool { true }
+    func mayNotify() async -> Bool { allowsNotifications }
     func askToNotify() async { isAskedToNotify = true }
     func notify(_ notice: Notice) async { notices.append(notice) }
 }

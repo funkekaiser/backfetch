@@ -41,8 +41,12 @@
                 await model.refresh()
                 return model
             }
-            func save(_ model: AppModel, _ name: String) async throws {
-                let view = MenuView(model: model, open: { _ in }, quit: {})
+            func save(
+                _ model: AppModel, _ name: String, restoring: RestoreModel.Work = .none
+            ) async throws {
+                let restore = RestoreModel(
+                    backend: model.backend, mac: model.mac, work: restoring)
+                let view = MenuView(model: model, restore: restore, open: { _ in }, quit: {})
                 try await Self.save(view, "menu-\(name)", into: folder)
             }
             for scene in DemoScene.allCases { try await save(model(scene), scene.rawValue) }
@@ -50,6 +54,10 @@
             let quitting = await model(.complete)
             quitting.isAskingToQuit = true
             try await save(quitting, "quit")
+            try await save(quitting, "quit-restoring", restoring: .running(nil))
+            let unused = await model(.notSetUp)
+            unused.isAskingToQuit = true
+            try await save(unused, "quit-new")
             let silent = DemoMac()
             silent.allowsNotifications = false
             try await save(model(.complete, mac: silent), "notifications-off")
@@ -156,6 +164,15 @@
             model.selected = ["\(mac.home)/Documents/Contract.pdf", "\(mac.home)/Documents/Taxes"]
             try await save(model, "incomplete-backup")
 
+            let incomplete = RestoreModel(
+                backend: DemoBackend(scene: .complete, delay: .zero), mac: mac)
+            await incomplete.load()
+            if let snapshot = incomplete.snapshots?[1] {
+                await incomplete.open(snapshot)
+                await incomplete.restore([mac.home], from: snapshot, into: URL(filePath: mac.home))
+            }
+            try await save(incomplete, "done-incomplete-backup")
+
             let missing = RestoreModel(backend: DemoBackend(scene: .diskMissing), mac: mac)
             await missing.load()
             try await save(missing, "disk-missing")
@@ -165,6 +182,7 @@
             for (name, work) in [
                 ("running", RestoreModel.Work.running(DemoData.restoreProgress(0.6))),
                 ("done", .done(.complete, place)), ("stopped", .stopped(place)),
+                ("failed", .failed("The new folder could not be created.")),
                 (
                     "missing-files",
                     .done(
@@ -277,7 +295,7 @@
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 14) {
                 ForEach(rows, id: \.0) { name, frames in
                     GridRow {
-                        Text(name)
+                        Text(name).fixedSize()
                         HStack(spacing: 8) {
                             ForEach(Array(frames.prefix(22).enumerated()), id: \.offset) {
                                 _, frame in

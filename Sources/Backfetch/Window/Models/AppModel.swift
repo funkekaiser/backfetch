@@ -69,9 +69,10 @@ final class AppModel {
     func menuChanged(isOpen: Bool) {
         isMenuOpen = isOpen
         if isOpen {
-            problem = nil
             watch()
         } else {
+            // Not when it opens: what went wrong while it was closed has not been seen yet.
+            problem = nil
             isAskingToQuit = false
         }
     }
@@ -91,6 +92,11 @@ final class AppModel {
         state = new
         self.mayNotify = mayNotify
         checkRequest()
+        guard mayNotify else {
+            // Nothing is shown now, so everything is new once notifications are on.
+            notices = NoticeSchedule()
+            return
+        }
         if let notice = notices.notice(for: new, now: now) { await mac.notify(notice) }
     }
 
@@ -183,6 +189,30 @@ final class AppModel {
 
     /// Whether something is wrong, also while a backup runs.
     var needsAttention: Bool { state.needsAttention(now: now) }
+
+    /// What stands above the list of missed files.
+    var missedFilesText: String {
+        // With damage, no backup can be relied on.
+        let others = state.status?.damage == nil ? "Everything else is backed up." : text
+        return """
+            \(others) Backfetch tries these again with the next backup. If one can never be backed up, you can \
+            leave it out, and Backfetch no longer warns you about it.
+            """
+    }
+
+    /// What the menu says before it quits.
+    func quitText(isRestoring: Bool) -> String {
+        if state == .known(.notSetUp) {
+            return "Backfetch is not set up yet, so nothing is being backed up."
+        }
+        let backups = """
+            Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
+            again.
+            """
+        return isRestoring
+            ? "A restore is still running. If you quit now, files may be missing from it. \(backups)"
+            : backups
+    }
 
     /// What the dog in the menu bar does.
     var dog: Situation.Dog {

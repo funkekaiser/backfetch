@@ -368,7 +368,7 @@ public struct BackupJob: Sendable {
         _ scan: ICloudScan, _ repository: Repository, parent: String?
     ) throws -> (leftOut: [MissedItem], isDownloading: Bool) {
         var plan = DownloadPlan(
-            files: scan.files, freeSpace: freeSpace(), isShared: settings.other.isThere)
+            files: scan.files, freeSpace: freeSpace(), isShared: settings.other.isInUse)
         let candidates = plan.filesToLookUp.map(\.path)
         if let parent, !candidates.isEmpty {
             plan.skipUnchanged(since: try repository.files(candidates, in: parent))

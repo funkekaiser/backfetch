@@ -141,8 +141,8 @@ settings controls.
   data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the
   sheet.
 - **Once a year** after setup, or after the sheet was last confirmed or shown, the menu and one silent
-  notification ask whether it is still there. "I Have It" or showing it ends that. It waits while there is a
-  problem. A date from a wrong clock can make it come late or once too early, but not again and again.
+  notification ask whether it is still there. "I Have It" or showing it ends that. With two places, only
+  "I Have Them" does, because the question is about both sheets. It waits while there is a problem. A date from a wrong clock can make it come late or once too early, but not again and again.
 - **One status text** names every problem, the most important one first. A notification comes when a problem
   starts or changes its kind, then once a day. Also a problem: the last complete backup is too old.
 - **The menu bar icon is a dog:** asleep, running, or asking for attention.
@@ -158,11 +158,11 @@ other. The app never hides an outdated one behind a complete one.
 - **Each has its own** hourly job, status, clean-up, size limit and recovery sheet. So a first upload of several days,
   a server that hangs or a full disk in one place never costs the other a backup.
 - **Both share** what is backed up, turning off, and the recovery key. If the settings of the first place cannot be
-  read, neither gets backups, and the app says so.
+  read, neither gets backups, and the app says so. The backups in the second place can still be restored.
 - Setup refuses the repository of the other place and any folder on its disk. The same server or provider is allowed,
-  because nobody can tell what is behind it.
+  because nobody can tell what is behind it. The disk of the other place is only recognised while that is mounted.
 - Files that are only in iCloud are downloaded once for each place. While there are two, each backup uses at most half
-  of the space for downloads.
+  of the space for downloads. So a large file can be left out that would fit with one place. The message says so.
 - With two, the menu has a part for each, with its name, state and button. The dog shows the worse of the two, and each has
   its own notifications. Without a second place, the only sign of it is one line in the settings.
 - It can be removed again. Its backups and its key stay.

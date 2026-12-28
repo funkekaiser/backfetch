@@ -73,7 +73,8 @@ same key. If you stop using it, the backups there stay.
   apps change all the time, so nearly every backup would be incomplete.
 - **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,
   it has to be downloaded for a moment. If there is no room for that, it is left out and named, and
-  everything else is backed up. With less than 3 GB of free space, none is downloaded. The exception is a folder whose list of contents is itself only in iCloud:
+  everything else is backed up. With two backup places, each backup uses only half of the free space for
+  this, so a file can be left out that would fit with one. With less than 3 GB of free space, none is downloaded. The exception is a folder whose list of contents is itself only in iCloud:
   its files are not known beforehand, so a very large one there, or less than 2 GB of free space, can stop
   the whole backup. Files downloaded from such a folder also stay on this Mac after the backup.
 - **A file that was changed without a new time and moved to iCloud before the next backup.** A few

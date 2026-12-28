@@ -215,9 +215,20 @@ struct TwoPlacesTests {
                 continue
             }
             #expect(missed.map(\.path) == [scratch.path(of: "source/large")])
+            #expect(missed.first?.reason.contains("With two backup places") == true)
         }
-        // Alone, it has all of it.
-        try secondStore.remove(FileName.config)
+    }
+
+    /// Settings from another Mac come along when moving to a new one.
+    @Test(arguments: ["another Mac", nil])
+    func aloneABackupDownloadsIntoAllOfTheSpace(hostOfSecond: String?) throws {
+        try scratch.createICloudOnlyFile("source/large")
+        #expect(truncate(scratch.path(of: "source/large"), 300) == 0)
+        if let hostOfSecond {
+            try change(.second) { $0.host = hostOfSecond }
+        } else {
+            try secondStore.remove(FileName.config)
+        }
         var job = job(.first)
         job.iCloud = .standIn
         job.eviction.system = .standIn
@@ -350,6 +361,37 @@ struct SecondPlaceSetupTests {
         await #expect(throws: VolumeProblem.self) { _ = try await prepare(.first, "USB 2/b") }
         // The place itself may move to another folder of its disk.
         _ = try await prepare(.second, "USB 2/c")
+
+        // Settings that came along from another Mac say nothing about this one.
+        let folder = try JSONStore(folder: secondFolder)
+        var old = try #require(try folder.read(Configuration.self, from: FileName.config))
+        old.host = "another Mac"
+        try folder.write(old, to: FileName.config)
+        try await finish(prepare(.first, "USB 2/b"))
+        withExtendedLifetime(disks) {}
+    }
+
+    @Test func twoSetupsCannotFinishOnTheSameDisk() async throws {
+        let disks = try ["USB 1", "USB 2"].map {
+            try MemoryDisk(at: scratch.url.appending(path: $0))
+        }
+        func prepare(_ place: Place, _ folder: String) async throws -> Setup {
+            let setup = fixture.setup(place, allowsAnyDisk: false)
+            try await setup.prepare(.folder(scratch.url.appending(path: folder)))
+            return setup
+        }
+        func finish(_ setup: Setup) async throws {
+            try await setup.finishSetup(
+                keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
+        }
+        try await finish(prepare(.first, "USB 1/a"))
+        let (first, second) = try await (
+            prepare(.first, "USB 2/first"), prepare(.second, "USB 2/second")
+        )
+        try await finish(second)
+        let before = try fileOfFirst()
+        await #expect(throws: VolumeProblem.self) { try await finish(first) }
+        #expect(try fileOfFirst() == before)
         withExtendedLifetime(disks) {}
     }
 
@@ -380,6 +422,19 @@ struct SecondPlaceSetupTests {
             try await fixture.setup(.second).prepare(.folder(otherDisk))
         }
         #expect(try key(.second) == nil)
+    }
+
+    @Test func ifTheFirstKeyIsMissingItHasToBeEnteredFirst() async throws {
+        try await fixture.finish()
+        let key = try fixture.savedKey
+        try fixture.secrets.remove(SecretName.recoveryKey)
+        await #expect(throws: SetupProblem.missingKeyOfFirstPlace) {
+            try await fixture.setup(.second).prepare(.folder(otherDisk))
+        }
+        #expect(try self.key(.second) == nil && self.key(.first) == nil)
+        try await fixture.setup().enterKeysAgain(key, s3Keys: nil)
+        try await fixture.finish(.second, on: otherDisk)
+        #expect(try self.key(.second) == key.text)
     }
 
     @Test func aLostKeyIsTakenFromTheOtherPlace() async throws {
@@ -642,6 +697,83 @@ struct SecondPlaceBackendTests {
         #expect(try fixture.secrets.secret(for: SecretName.s3KeyID) == "id of the first")
         // The sheet and the backups there still need it.
         #expect(try second.secrets.secret(for: SecretName.recoveryKey) != nil)
+    }
+
+    /// All that restoring needs is its own settings and its key.
+    @Test(arguments: ["damaged", nil])
+    func withoutTheSettingsOfTheFirstPlaceTheSecondStillRestores(content: String?) async throws {
+        try scratch.write("precious", to: "home/Documents/a.txt")
+        try await setUp(.first)
+        try await setUp(.second)
+        let second = backend(.second)
+        let job = BackupJob(
+            store: second.store, secrets: second.secrets, restic: second.restic,
+            cacheDirectory: second.cacheDirectory, home: second.home, place: .second)
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+        let key = try fixture.savedKey
+
+        let file = fixture.store.folder.appending(path: FileName.config)
+        try FileManager.default.removeItem(at: file)
+        if let content { try Data(content.utf8).write(to: file) }
+        // Backups need both.
+        await #expect(throws: DamagedSettings()) { try await second.situation() }
+        let snapshot = try #require(try await second.snapshots().first)
+        let source = scratch.path(of: "home/Documents")
+        let target = scratch.url.appending(path: "restored")
+        #expect(
+            try await second.restore([source], from: snapshot.id, into: target) { _ in }
+                == .complete)
+        #expect(
+            try String(contentsOfFile: target.path + source + "/a.txt", encoding: .utf8)
+                == "precious")
+        #expect(
+            try await second.recoverySheet(forSetup: false).place.contains {
+                $0.value.hasSuffix("/disk 2")
+            })
+        fixture.secrets.lock(SecretName.inSecondPlace(SecretName.recoveryKey))
+        try await second.enterKeysAgain(key, s3Keys: nil)
+        #expect(try await second.snapshots().count == 1)
+    }
+
+    /// Terminal can turn the job on again in the moment in which the app removes the place.
+    @Test func aJobWithoutItsPlaceIsRemoved() async throws {
+        try await setUp(.first)
+        try await setUp(.second)
+        let second = backend(.second)
+        try await second.removeSecondPlace()
+        try second.launchJob.install()
+        #expect(jobs().count == 2)
+        try await second.repairBackgroundJob()
+        #expect(jobs() == ["app.backfetch.job"])
+        #expect(try !files().contains("app.backfetch.job.second.plist"))
+    }
+
+    @Test func whileTurnedOffDamagedSettingsOfTheSecondPlaceCanWait() async throws {
+        try await setUp(.first)
+        try await setUp(.second)
+        let second = backend(.second)
+        try await second.turnOff()
+        try Data("damaged".utf8).write(
+            to: second.store.folder.appending(path: FileName.config))
+        #expect(try await second.situation() == .turnedOff(nil))
+        try await second.turnOn()
+        await #expect(throws: DamagedSettings(place: .second)) { try await second.situation() }
+    }
+
+    /// The question is about both, and there is only one file for the answer.
+    @Test func oneOfTwoSheetsIsNoAnswerToTheYearlyQuestion() async throws {
+        try await setUp(.first)
+        let old = SheetReminder(seen: Date(timeIntervalSince1970: 0))
+        try await backend(.first).save(old)
+        try await setUp(.second)
+        for place in Place.allCases {
+            _ = try await backend(place).recoverySheet(forSetup: false)
+        }
+        #expect(try await backend(.first).sheetReminder() == old)
+        #expect(try await backend(.second).sheetReminder() == nil)
+        try await backend(.second).removeSecondPlace()
+        _ = try await backend(.first).recoverySheet(forSetup: false)
+        #expect(try await backend(.first).sheetReminder() != old)
     }
 
     @Test func aSecondPlaceWithDamagedSettingsCanBeRemoved() async throws {

@@ -134,6 +134,9 @@ public struct LaunchJob: Sendable {
         }
     }
 
+    /// Whether the file is there with which launchd loads the job at every login.
+    var hasFile: Bool { access(file(jobLabel).path, F_OK) == 0 }
+
     private func removeFile(_ label: String) throws {
         guard unlink(file(label).path) == 0 || errno == ENOENT else {
             throw LaunchProblem.notSaved(String(cString: strerror(errno)))

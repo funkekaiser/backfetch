@@ -55,8 +55,8 @@ public enum Volumes {
         }
     }
 
-    /// Refuses a folder on the disk of the other place, also on another partition. If that disk is not connected,
-    /// the folder cannot be on it.
+    /// Refuses a folder on the disk of the other place, also on another partition. If the other place is not
+    /// mounted, this cannot tell: nearly always its disk is not connected, and then the folder is not on it.
     static func refuseDisk(
         ofOtherPlace other: Destination.Folder, for folder: URL
     ) throws {

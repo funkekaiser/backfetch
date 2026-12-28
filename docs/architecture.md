@@ -65,7 +65,7 @@ half past each hour. A `LiveBackend` is for one `Place`, so the second place is 
 the folder `second` inside ours and names of its own in the Keychain. The first place keeps its folder, names and job as
 if there were no second. `SavedSettings` is the only code that knows both: the file of the second place lacks what both
 share, and it is filled in from the first each time. If somebody forgot that, there would be nothing to back up, and the
-backup would be refused. In Terminal, `backup`, `stop` and `status` are about both places, and `snapshots` and `restore`
+backup would be refused. For restoring, the file of the second place is enough. In Terminal, `backup`, `stop` and `status` are about both places, and `snapshots` and `restore`
 about the second one only with `--second`.
 
 In the app, there is one `AppModel` for each place, also while there is no second one. `Places` holds both and decides
@@ -73,7 +73,7 @@ what the menu bar shows for them together. What exists once belongs to the first
 question.
 
 To remove the second place, its job goes first and its settings after it. If it is cut short in between, the place is still
-set up, and the hourly repair turns its job on again.
+set up, and the hourly repair turns its job on again. If the job is there without the place, the repair removes it.
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
@@ -159,8 +159,8 @@ place and its size limit have changed, and the old backups stay as they are.
 
 **The second place** goes through the same steps, without those about files and folders, and only once the first is set up
 and not turned off. It gets the recovery key of the first as an entry of its own, and its sheet needs Touch ID, because that
-key is in use already. The IDs of the repositories are compared once more in the last step, under a lock, because two setups
-could have prepared the same empty one.
+key is in use already. The IDs of the repositories and the disks are compared once more in the last step, under a lock,
+because two setups can be open at the same time.
 
 **Setup can also be done again** in two other cases. Settings from another Mac or account count as none. Damaged settings are
 shown as a problem until the new setup is finished, and are then kept under another name. In both cases the

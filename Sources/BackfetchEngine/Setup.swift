@@ -73,8 +73,8 @@ public final class Setup: Sendable {
         self.refuseDiskInUse =
             refuseDiskInUse ?? {
                 try Volumes.refuseDisk(ofHome: URL(filePath: home), for: $0)
-                // Unreadable settings do not say where the backups are.
-                if case .folder(let other) = (try? saved.other.saved())?.destination {
+                // Unreadable settings do not say where the backups are, and those from another Mac do not matter.
+                if case .folder(let other) = (try? saved.other.own())?.destination {
                     try Volumes.refuseDisk(ofOtherPlace: other, for: $0)
                 }
             }
@@ -168,8 +168,14 @@ public final class Setup: Sendable {
         }
         // Something that every backup would refuse has to come out now.
         try settings.applyingSelection(home: self.home, library: []).validate()
-        // Both can have been prepared at the same time, and the repository was still empty.
+        // Both can have been prepared at the same time, on one disk or even with the same empty repository.
         if isUsedByOtherPlace(prepared.repositoryID) { throw RepositoryError.alreadyExists }
+        if saved.other.isInUse, case .folder(let folder) = prepared.destination {
+            guard case .here(let path) = try Volumes.locate(folder) else {
+                throw DestinationNotConnected()
+            }
+            try refuseDiskInUse(URL(filePath: path))
+        }
 
         try BackupLock.run(in: self.store) {
             do {
@@ -197,7 +203,7 @@ public final class Setup: Sendable {
     /// See ``Backend/enterKeysAgain(_:s3Keys:)``.
     public func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) async throws {
         try await onOwnThread { shouldStop in
-            guard let settings = try self.finishedSettings() else { throw NotSetUp() }
+            guard let settings = try self.saved.own() else { throw NotSetUp() }
             var typed = [SecretName.recoveryKey: key.text]
             if case .s3 = settings.destination {
                 typed.merge(try Self.secrets(s3Keys)) { $1 }
@@ -426,7 +432,7 @@ public final class Setup: Sendable {
 
     /// For the steps of a new setup, which is the way out if the settings are damaged.
     private func usableSettings() throws -> Configuration? {
-        do { return try finishedSettings() } catch is DamagedSettings { return nil }
+        do { return try saved.own() } catch is DamagedSettings { return nil }
     }
 
     private func connection(_ secrets: TypedSecrets) -> Connection {
@@ -458,8 +464,10 @@ public final class Setup: Sendable {
 
     private func keyOfOtherPlace() throws -> RecoveryKey? {
         do {
-            return try otherSecrets.secret(for: SecretName.recoveryKey).map(
-                RecoveryKey.init(typed:))
+            let key = try otherSecrets.secret(for: SecretName.recoveryKey)
+            // Not the other way round: without a first place, the key of the second cannot be entered again.
+            if key == nil, place == .second { throw SetupProblem.missingKeyOfFirstPlace }
+            return try key.map(RecoveryKey.init(typed:))
         } catch let failure as KeychainFailure {
             throw SetupProblem.unreadableKeyOfOtherPlace(failure)
         }
@@ -520,6 +528,10 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
             "Backfetch cannot use this folder: \(String(cString: strerror(failure.code))). Choose another "
                 + "one, or allow access in System Settings under Privacy & Security.")
     }
+
+    static let missingKeyOfFirstPlace = SetupProblem(
+        "The recovery key of your first backup place is no longer in the keychain. Enter it again in Settings "
+            + "first, so that both places have the same one. It is on your recovery sheet.")
 
     static func unreadableKeyOfOtherPlace(_ failure: KeychainFailure) -> SetupProblem {
         SetupProblem(

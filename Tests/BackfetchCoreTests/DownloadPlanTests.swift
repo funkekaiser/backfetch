@@ -167,6 +167,19 @@ struct DownloadPlanTests {
             ).leftOut.map(\.path) == ["/a"])
     }
 
+    /// Not if the file would be too large for one place as well.
+    @Test func theSecondPlaceIsNamedAsTheReasonOnlyIfItIs() throws {
+        func reason(_ size: Int64, isShared: Bool) throws -> String {
+            let plan = DownloadPlan(
+                files: [file("/a", size)], freeSpace: 13_000_000_000, isShared: isShared)
+            return try #require(plan.leftOut.first).reason
+        }
+        // 10 GB above the floor, of which 8.5 may be used, or half of that.
+        #expect(try reason(8000, isShared: true).contains("two backup places"))
+        #expect(try !reason(9000, isShared: true).contains("two backup places"))
+        #expect(try !reason(9000, isShared: false).contains("two backup places"))
+    }
+
     @Test func leavingOutIsNeverComplete() {
         let items = [MissedItem(path: "/a", reason: "large")]
         let other = MissedItem(path: "/b", reason: "locked")

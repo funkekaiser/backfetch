@@ -69,7 +69,15 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/situation()``.
     public func situation() async throws -> Situation {
-        guard let settings = try await settings() else { return .notSetUp }
+        let settings: Configuration?
+        do { settings = try saved.finished() } catch let error as DamagedSettings {
+            // While Backfetch is turned off, that can wait like every other problem.
+            if error.place == .second, try saved.of(.first).finished()?.isTurnedOff == true {
+                return .turnedOff(nil)
+            }
+            throw error
+        }
+        guard let settings else { return .notSetUp }
         // Before the status, which the job saves before it lets go of the lock. The other way round, the end of
         // a backup in between would go unnoticed.
         let isRunning = try BackupLock.isHeld(in: store)
@@ -123,7 +131,12 @@ public struct LiveBackend: Backend {
     public func repairBackgroundJob() async throws {
         try await onOwnThread { _ in
             try SavedSettings.changing.withLock { _ in
-                guard let settings = try saved.finished() else { return }
+                guard let settings = try saved.finished() else {
+                    // Its job can still be there, if Terminal repaired it just while the place was being
+                    // removed. It could only fail every hour.
+                    if place == .second, launchJob.hasFile { try launchJob.remove() }
+                    return
+                }
                 if settings.isTurnedOff == true { return try removeJobs() }
                 // The backups do not depend on whether this works.
                 let login = Result {
@@ -220,7 +233,10 @@ public struct LiveBackend: Backend {
     }
 
     /// If it cannot be saved, the question only comes too early. That must not get in the way of the sheet.
+    ///
+    /// With two places, the question is about both sheets, so having seen one is no answer.
     private func beginYear() {
+        guard place == .first, !saved.other.isInUse else { return }
         try? store.write(SheetReminder(seen: .now), to: FileName.sheetReminder)
     }
 
@@ -359,7 +375,7 @@ public struct LiveBackend: Backend {
                 store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory),
             mayLock: true
         ) { [saved] in
-            guard let settings = try saved.finished() else { throw NotSetUp() }
+            guard let settings = try saved.own() else { throw NotSetUp() }
             return settings
         }
     }

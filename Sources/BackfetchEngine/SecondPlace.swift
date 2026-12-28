@@ -39,14 +39,21 @@ struct SavedSettings: Sendable {
     }
 
     /// The settings, if setup was finished on this Mac and in this account. Throws ``DamagedSettings``.
-    func finished() throws -> Configuration? {
+    func finished() throws -> Configuration? { try own().map(withSharedSettings) }
+
+    /// The same, but for the second place without the settings that both share. That is enough to open its
+    /// backups, also while those of the first place are damaged.
+    func own() throws -> Configuration? {
         let settings: Configuration?
         do { settings = try saved() } catch is UnreadableFile {
             throw DamagedSettings(place: place)
         }
         guard let settings, try settings.host == ThisMac.id() else { return nil }
-        return try withSharedSettings(settings)
+        return settings
     }
+
+    /// Whether this place gets backups from this Mac. Settings that came along from another Mac do not count.
+    var isInUse: Bool { (try? own()) != nil }
 
     /// The settings for a backup, which itself refuses those from another Mac.
     func forBackup() throws -> Configuration? {

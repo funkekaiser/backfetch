@@ -81,7 +81,7 @@ public protocol Backend: StoredBackups {
     func recoverySheet(forSetup: Bool) async throws -> RecoverySheet
 
     /// When to ask again whether the recovery sheet is still there. Nil if nothing is saved yet. Showing the sheet
-    /// after setup and finishing setup begin a new year.
+    /// after setup and finishing setup begin a new year, but not with two places: the question is about both sheets.
     func sheetReminder() async throws -> SheetReminder?
 
     /// Saves that the user was asked, or has answered.

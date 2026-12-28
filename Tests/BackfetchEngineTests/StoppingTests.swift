@@ -110,6 +110,24 @@ extension BackupJobTests {
         #expect(scan.files.count == 1 && scan.unreadable.isEmpty)
     }
 
+    /// One scan can remember many files, and a program can make many scans.
+    @Test func aScanDoesNotStayInMemory() throws {
+        final class Token: Sendable {}
+        weak var left: Token?
+        do {
+            let token = Token()
+            left = token
+            var system = FileSystem.standIn
+            system.nextEntry = { [token] stream in
+                withExtendedLifetime(token) { FileSystem.real.nextEntry(stream) }
+            }
+            _ = try scratch.scan(["source"], system: system)
+        }
+        // The thread may need a moment to end.
+        for _ in 0..<50 where left != nil { usleep(100_000) }
+        #expect(left == nil)
+    }
+
     /// Otherwise it would go on for a long time next to the following backup.
     @Test func aStoppedScanEnds() throws {
         for number in 0..<100 { try scratch.write("text", to: "many/\(number)") }

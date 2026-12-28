@@ -9,7 +9,7 @@ macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac
 Backups can miss those files. Backfetch is meant to include them, and to tell you plainly
 whenever something could not be backed up.
 
-- [docs/plan.md](docs/plan.md): the design, and what is done
+- [docs/plan.md](docs/plan.md): the design, what is built and what comes next
 - [docs/icloud-findings.md](docs/icloud-findings.md) and
   [docs/restic-findings.md](docs/restic-findings.md): what was tested, and what was not
 - [docs/architecture.md](docs/architecture.md): how the code is organised
@@ -38,9 +38,11 @@ You will be able to leave out folders. Other disks and folders outside your home
   removes those of the last 30 days that have one, or the newest complete one. If that is not enough, it
   removes none for space and tells you.
 - **Nothing is removed at all** unless a check has found no damage right before.
+- **Someone who takes over your Mac.** A person or a harmful program with access to your account may
+  also be able to delete the backup.
 - **Photos that are only in iCloud.** If Photos itself is set to "Optimize Mac Storage", the
   originals are not files on this Mac.
-- **Other cloud services** in `~/Library/CloudStorage`, such as Dropbox, Google Drive or OneDrive.
+- **Other cloud services** such as Dropbox, Google Drive or OneDrive (`~/Library/CloudStorage`).
 - **Files that change while they are being read.** The copy can then be a mixture of old and new.
   Backfetch checks this only for disk images, encrypted containers and the disks of virtual machines,
   because such a copy may be unusable: files of at least 10 MB whose names end in `.dmg`,

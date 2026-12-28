@@ -147,9 +147,6 @@ public struct BackupJob: Sendable {
         // Said explicitly, so that it is the folder whose free space we look at.
         repository.restic.environment["TMPDIR"] = temporaryFolder.path
         guard !repository.isReadOnly else { throw ReadOnlyDestination() }
-        // Before anything else looks at the sources.
-        try FolderCheck.run(
-            configuration.sources, system: iCloud, limit: folderLimit, shouldStop: stop.now)
         var folder: String?
         if case .folder = configuration.destination {
             folder = String(repository.restic.repository.trimmingPrefix("local:"))

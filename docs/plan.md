@@ -328,8 +328,8 @@ Conclusions from [the tests](restic-findings.md#macos-permissions-and-keychain):
 
 - One program is enough: started by launchd, it reads the Keychain item that the app has saved, has the same
   folder permissions and shows no Dock icon. A stop or kill also ends the program that it has started.
-- Setup asks for every folder, and the job first checks each one with a time limit, because macOS can ask
-  again later and waits without end. The question stays on the screen when the job has given up.
+- Setup asks for every folder, and the scan before each backup has a time limit for each one, because macOS can
+  ask again later and waits without end. The question stays on the screen when the job has given up.
 - The photo library needs an entitlement and a text for the question.
 - The released app needs a paid developer account, or every update would lock it out of the Keychain. Without
   one, the key has to be typed in again after each build.

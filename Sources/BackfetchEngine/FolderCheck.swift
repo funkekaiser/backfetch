@@ -2,10 +2,10 @@ import Darwin
 import Foundation
 import Synchronization
 
-/// Opens every source before a backup, so that a question of macOS that nobody answers is noticed at once.
-/// Until it is answered, whoever opens the folder is held up.
+/// Opens folders in setup, so that a question of macOS that nobody answers is noticed. Until it is answered,
+/// whoever opens the folder is held up. Only that a folder answers counts, also if macOS refuses it.
 ///
-/// Only that a folder answers counts. If macOS refuses it, the backup goes on, and restic reports it.
+/// Before a backup, ``ICloudScan`` notices the same.
 enum FolderCheck {
     /// Throws ``UnansweredFolders`` if some of them do not answer in time.
     ///

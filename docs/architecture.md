@@ -56,14 +56,12 @@ This is built.
 1. Take the lock, so that two backups never run at the same time. Refuse settings from another Mac or
    account. A status that cannot be read is renamed and kept, and the backup goes on with an empty one,
    which takes over known damage if that part can be read. Settings that cannot be read are an error.
-2. Find the destination and open the repository. A disconnected disk ends here as "waiting".
-   Open each source on a thread of its own. If one does not answer within 60 seconds, for example because
-   macOS is asking the user about it, the backup has failed and names it. A refusal is an answer: the backup
-   goes on, is incomplete and names the folder. Remove stale locks and choose the newest readable
-   snapshot as the parent.
-3. Scan the sources, with the same limit for every folder inside them, for iCloud-only files, and for
-   local files that may have changed without restic noticing it. If there are any of the latter, make a
-   copy of the parent without them. If some
+2. Find the destination and open the repository. A disconnected disk ends here as "waiting". Remove stale
+   locks and choose the newest readable snapshot as the parent.
+3. Scan the sources for iCloud-only files, and for local files that may have changed without restic noticing
+   it. If a folder does not answer within 60 seconds, for example because macOS is asking the user about it,
+   the backup has failed and names it. A refusal is an answer: the backup goes on, is incomplete and names
+   the folder. If there are local files that may have changed, make a copy of the parent without them. If some
    iCloud-only files are too large for the free space, look them up in the parent, and leave out those
    that restic would have to download.
 4. Allow downloads for this process, then spawn restic, which inherits that.
@@ -102,7 +100,7 @@ A stop works during every step. The scan and restic end at once. The short steps
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
 | An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |
-| Folders are opened on threads of their own | while macOS waits for an answer from the user, the thread that opened the folder is held up and cannot be ended |
+| Folders are scanned on a thread of its own | while macOS waits for an answer from the user, the thread that opened the folder is held up and cannot be ended |
 | The scan counts every entry as movement, and only a standstill has a limit | a very large folder can take longer than 60 seconds |
 | `progress.json` is not flushed to the disk, and problems with it are ignored | it is written about once a second and worth nothing after the run |
 | A restore first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |

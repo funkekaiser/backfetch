@@ -38,31 +38,22 @@ extension BackupJobTests {
     // MARK: - Folders that do not answer
 
     /// All of them are named, so that all questions can be answered at once.
-    @Test func sourcesThatDoNotAnswerMakeTheBackupFail() throws {
-        let repository = try setUp()
-        var changed = try configuration()
-        for name in ["silent 1", "silent 2"] {
-            try scratch.write("text", to: name + "/file.txt")
-            changed.sources.append(scratch.path(of: name))
-        }
-        try save(changed)
-        let silent = Array(changed.sources.dropFirst())
+    @Test func theFolderCheckNamesAllThatDoNotAnswer() throws {
+        let silent = ["silent 1", "silent 2"].map(scratch.path(of:))
         let folder = SilentFolder(silent[0], silent[1])
         defer { folder.answer() }
-        var job = job
-        job.iCloud = folder.system
-        job.folderLimit = 1
-        #expect(
-            try job.run().lastAttempt?.outcome
-                == .failed(reason: UnansweredFolders(paths: silent).description))
-        #expect(try repository.snapshots().isEmpty)
+        #expect(throws: UnansweredFolders(paths: silent)) {
+            try FolderCheck.run(
+                [source] + silent, system: folder.system, limit: 1, shouldStop: { nil })
+        }
     }
 
     /// The question can also be about a folder deep inside an allowed one.
-    @Test func aFolderInsideThatDoesNotAnswerMakesTheBackupFail() throws {
+    @Test(arguments: ["source", "source/a/silent"])
+    func aFolderThatDoesNotAnswerMakesTheBackupFail(name: String) throws {
         let repository = try setUp()
         try scratch.write("text", to: "source/a/silent/file.txt")
-        let path = scratch.path(of: "source/a/silent")
+        let path = scratch.path(of: name)
         let folder = SilentFolder(path)
         defer { folder.answer() }
         var job = job

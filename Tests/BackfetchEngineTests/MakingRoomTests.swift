@@ -114,14 +114,14 @@ extension BackupJobTests {
         let disk = try setUpOnDisk()
         // The margin is 4 MB.
         #expect(try backUp(0).lastAttempt?.outcome == .complete(vanished: []))
-        try scratch.writeRandomFile("repo/other files", megabytes: 160)
+        try scratch.writeRandomFile("repo/other files", megabytes: 180)
         try scratch.writeRandomFile("source/new", megabytes: 100)
         let log = scratch.path(of: "output")
         let status = try backUp(
             1,
             """
             if [ $command = backup ]; then
-              '\(scratch.restic().executable.path)' --limit-upload 3000 "$@" > '\(log)' 2>&1 <&0 &
+              '\(scratch.restic().executable.path)' --limit-upload 1000 "$@" > '\(log)' 2>&1 <&0 &
               restic=$!; trap 'kill -INT $restic' INT; wait $restic
               while kill -0 $restic 2>/dev/null; do sleep 0.1; done
               exit 130
@@ -153,7 +153,8 @@ extension BackupJobTests {
         #expect(left.count < old.count + 30)
         let checks = try count("check")
         for hour: Double in [1, 25, 144] {
-            #expect(try backUp(hour).lastAttempt?.outcome == full)
+            let outcome = try backUp(hour).lastAttempt?.outcome
+            #expect(outcome == full, "\(String(describing: outcome))")
             #expect(try times() == left)
         }
         #expect(try count("check") == checks)

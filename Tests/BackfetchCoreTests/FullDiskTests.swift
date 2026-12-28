@@ -14,21 +14,25 @@ struct FullDiskTests {
     /// Without the free space, nobody can say that a backup disk is full: it can be a server.
     @Test(
         arguments: [
+            "unable to save: write /x: no space left on device",
+            "unable to save snapshot: open /repo/data/a0/a01b-tmp-12: no such file or directory",
+        ],
+        [
             (margin - 1, limit, .backupDisk), (margin - 1, limit - 1, .backupDisk),
             (margin, limit - 1, .mac), (margin, limit, .backupDisk), (margin, nil, .backupDisk),
             (nil, limit - 1, .mac), (nil, limit, nil), (nil, nil, nil),
         ] as [(Int64?, Int64?, FullDisk?)])
     func ifResticFindsNoSpaceTheFreeSpaceSaysWhere(
-        backupDisk: Int64?, mac: Int64?, expected: FullDisk?
+        reason: String, space: (backupDisk: Int64?, mac: Int64?, expected: FullDisk?)
     ) {
         let result = FullDisk(
-            reason: "unable to save: write /x: no space left on device",
-            backupDisk: backupDisk.map(space), mac: mac.map(space))
-        #expect(result == expected)
+            reason: reason, backupDisk: space.backupDisk.map(self.space),
+            mac: space.mac.map(self.space))
+        #expect(result == space.expected)
     }
 
     /// Above the margin, restic's own reason is shown, also on a small disk with less than 500 MB free.
-    @Test(arguments: [("no such file or directory"), ("tree abc not found")])
+    @Test(arguments: ["open /x: no such file or directory", "tree abc not found"])
     func whateverResticSaysOnlyTheMarginMakesTheBackupDiskFull(reason: String) {
         func result(_ free: Int64, _ size: Int64) -> FullDisk? {
             FullDisk(reason: reason, backupDisk: .init(free: free, size: size), mac: space(0))

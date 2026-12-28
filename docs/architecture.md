@@ -91,7 +91,7 @@ A stop works during every step. The scan and restic end at once. The short steps
 |---|---|
 | While there is unknown restic output, no missing file is excused | it could be about another file |
 | Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
-| Whether the backup disk is full is measured. restic's text only counts if it says "no space left" | on a full disk, restic can also end with "no such file or directory", and any other reason must not be hidden |
+| Whether the backup disk is full is measured. Above the margin, restic's text counts too | restic removes its unfinished files before we can look. It can also call one of them "no such file or directory". Any other reason must not be hidden |
 | What a stopped backup has written is counted from the dates of the files | other programs change the free space too, and a target that is too high would remove too many backups |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |

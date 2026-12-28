@@ -84,7 +84,7 @@ Every finished snapshot gets the label `complete` or `incomplete`. It has none i
 
 The clean-up runs once a week, and at once if the backup disk is full or the size limit is exceeded. 2% of the
 backup disk stay free, but no more than 20 GB, because restic needs space to clean up. Whether it is full is
-measured. Above that margin, only restic's own "no space left" counts, and any other reason is shown as it is.
+measured. Above that margin, only restic's own words count, and any other reason is shown as it is.
 
 1. **Check.** If it is not clean, remove nothing.
 2. If a backup has a later date than this one, the clock is or was wrong: remove nothing.

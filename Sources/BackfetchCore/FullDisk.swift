@@ -40,8 +40,8 @@ public enum FullDisk: Equatable, Sendable {
 
     /// Nil if restic failed for another reason, or if it is not known which disk is full.
     ///
-    /// Below its margin, the backup disk is full whatever restic says: it can also end with "no such file or
-    /// directory" then. Above it, only restic's own words count, so that no other reason is hidden.
+    /// Below its margin, the backup disk is full whatever restic says. Above it, only restic's own words count,
+    /// so that no other reason is hidden.
     ///
     /// - Parameters:
     ///   - reason: restic's explanation, or ours if the margin of the backup disk was reached.
@@ -51,7 +51,7 @@ public enum FullDisk: Equatable, Sendable {
         // Once restic is stopped, it removes its unfinished files, and the disk can be just above the margin.
         if reason == Self.backupDisk.explanation || backupDisk?.isBelowMargin == true {
             self = .backupDisk
-        } else if !reason.contains("no space left on device") {
+        } else if !Self.isMentioned(in: reason) {
             return nil
         } else if let mac, mac.free < Self.limit {
             self = .mac
@@ -60,6 +60,12 @@ public enum FullDisk: Equatable, Sendable {
         } else {
             return nil
         }
+    }
+
+    /// On a full disk, restic can also complain that a file is gone which it was just writing there.
+    private static func isMentioned(in reason: String) -> Bool {
+        reason.contains("no space left on device")
+            || reason.contains(/-tmp-\w+: no such file or directory/)
     }
 
     /// For the user.

@@ -68,6 +68,10 @@ share, and it is filled in from the first each time. If somebody forgot that, th
 backup would be refused. In Terminal, `backup`, `stop` and `status` are about both places, and `snapshots` and `restore`
 about the second one only with `--second`.
 
+In the app, there is one `AppModel` for each place, also while there is no second one. `Places` holds both and decides
+what the menu bar shows for them together. What exists once belongs to the first: turning off, quitting and the yearly
+question.
+
 To remove the second place, its job goes first and its settings after it. If it is cut short in between, the place is still
 set up, and the hourly repair turns its job on again.
 

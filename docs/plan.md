@@ -19,9 +19,7 @@ together, tested with stand-ins for launchd and the Keychain. This document desc
 be built, in this order:
 
 1. **Trying everything with the real Keychain, launchd and permissions,** next to an existing backup.
-2. **The windows for a second backup place:** menu, notifications, settings and setup. The job, the setup steps
-   behind the windows and the Terminal commands for it are built.
-3. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
 
 **Later:** versions of a file in Finder.
@@ -164,9 +162,12 @@ other. The app never hides an outdated one behind a complete one.
   because nobody can tell what is behind it.
 - Files that are only in iCloud are downloaded once for each place. While there are two, each backup uses at most half
   of the space for downloads.
+- With two, the menu has a part for each, with its name, state and button. The dog shows the worse of the two, and each has
+  its own notifications. Without a second place, the only sign of it is one line in the settings.
 - It can be removed again. Its backups and its key stay.
 - The limit of three days without a complete backup is the same for both, so a disk kept elsewhere has to come home
   that often.
+- After moving to a new Mac, both places have to be set up again. Backfetch only asks for the first.
 
 ## Known gaps
 

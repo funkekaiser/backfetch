@@ -36,7 +36,8 @@ Two is the most.
 **Connect a disk at least every three days,** also the one for the second place. If a place has had no complete backup
 for longer than that, Backfetch warns you every day.
 
-So far this works in the background and in Terminal. The windows for it are not built yet.
+You can add the second place in the settings, once the first is set up. It gets a recovery sheet of its own, with the
+same key. If you stop using it, the backups there stay.
 
 ## What it does not cover
 

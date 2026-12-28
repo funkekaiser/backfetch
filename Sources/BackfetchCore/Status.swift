@@ -51,6 +51,8 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var lastSnapshot: Date?
     /// Start of the last complete backup. Files changed after this moment may not be in it.
     public private(set) var lastComplete: Date?
+    /// The last attempt that failed, if there was no snapshot since. Without the disk, the attempts after it only wait.
+    private var lastFailure: Attempt?
     /// When the next tidy-up is due: a check for damage and, only if there is none, the removal of old
     /// backups. Nil if it is due now.
     public private(set) var nextTidyUp: Date?
@@ -83,9 +85,13 @@ public struct Status: Codable, Equatable, Sendable {
         case .complete:
             lastSnapshot = attempt.start
             lastComplete = attempt.start
+            lastFailure = nil
         case .incomplete:
             lastSnapshot = attempt.start
-        case .failed, .waitingForDisk:
+            lastFailure = nil
+        case .failed:
+            lastFailure = attempt
+        case .waitingForDisk:
             break
         }
     }
@@ -105,8 +111,24 @@ extension Status {
         // Further away than a week means that the clock was wrong.
         if now >= nextTidyUp || nextTidyUp > now + 7 * Self.day { return true }
         if damage != nil { return false }
-        if let sizeLimit, let failedSizeLimit, sizeLimit > failedSizeLimit { return true }
+        if isRaised(sizeLimit) { return true }
         return tidyUpProblem == nil && isSpaceShort()
+    }
+
+    /// Whether the size limit is higher than the one with which the last tidy-up had its problem.
+    private func isRaised(_ sizeLimit: Int64?) -> Bool {
+        guard let sizeLimit, let failedSizeLimit else { return false }
+        return sizeLimit > failedSizeLimit
+    }
+
+    /// The same status for the user, who may have raised the size limit since the last tidy-up. Then it does not wait
+    /// for the planned time.
+    ///
+    /// - Parameter sizeLimit: the current one.
+    public func shown(withSizeLimit sizeLimit: Int64?) -> Status {
+        var status = self
+        if damage == nil, isRaised(sizeLimit) { status.nextTidyUp = nil }
+        return status
     }
 
     /// Takes note of a check that found no damage.
@@ -185,10 +207,12 @@ extension Status {
         }
         sentences.append(lastAttempt.map { Self.text(for: $0, now: now) } ?? "No backup yet.")
         // Without the disk, that would not be said any more.
-        if case .waitingForDisk = lastAttempt?.outcome, let lastSnapshot,
-            lastSnapshot != lastComplete
-        {
-            sentences.append("The last backup was incomplete.")
+        if case .waitingForDisk = lastAttempt?.outcome {
+            if let lastFailure {
+                sentences.append(Self.text(for: lastFailure, now: now))
+            } else if let lastSnapshot, lastSnapshot != lastComplete {
+                sentences.append("The last backup was incomplete.")
+            }
         }
         if let lastComplete {
             if lastComplete != lastAttempt?.start {
@@ -206,8 +230,15 @@ extension Status {
     func tidyUpSummary(now: Date) -> String? {
         guard let tidyUpProblem else { return nil }
         let wait = nextTidyUp?.timeIntervalSince(now) ?? 0
-        return "Old backups are not being removed: \(Self.sentence(tidyUpProblem)) "
-            + "The next try is \(wait > 0 ? "in " + Self.duration(wait) : "with the next backup")."
+        let next =
+            if wait > 0 {
+                "The next try is in \(Self.duration(wait))."
+            } else if failedSizeLimit != nil {
+                "The next backup tries to make room again."
+            } else {
+                "The next try is with the next backup."
+            }
+        return "Old backups are not being removed: \(Self.sentence(tidyUpProblem)) \(next)"
     }
 
     /// What matters while Backfetch is turned off. The status is nil if it cannot be read.

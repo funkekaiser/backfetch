@@ -90,7 +90,7 @@ public struct LiveBackend: Backend {
         } catch let error as UnreadableFile {
             throw UnreadableStatus(reason: "\(error)")
         }
-        guard isRunning else { return .idle(status) }
+        guard isRunning else { return .idle(status.shown(withSizeLimit: settings.sizeLimit)) }
         // It is only for showing, and gone at the end of a backup.
         let progress = try? store.read(BackupProgress.self, from: FileName.progress)
         return .running(progress, status)

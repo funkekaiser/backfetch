@@ -636,6 +636,18 @@ struct SecondPlaceBackendTests {
         #expect(try await backend(.first).settings()?.sizeLimit == nil)
         server.sizeLimit = 5
         #expect(try store.read(Configuration.self, from: FileName.config) == server)
+
+        // A higher limit is tried at once, and its place says so.
+        var status = Status()
+        status.planTidyUp(now: .now, problem: "too little space", inDays: 1, sizeLimit: 5)
+        for place in Place.allCases {
+            try backend(place).store.write(status, to: FileName.status)
+        }
+        let words = "The next backup tries to make room again."
+        #expect(try await !backend(.second).situation().words(now: .now).contains(words))
+        try await backend(.second).setSizeLimit(6)
+        #expect(try await backend(.second).situation().words(now: .now).contains(words))
+        #expect(try await !backend(.first).situation().words(now: .now).contains(words))
     }
 
     @Test(arguments: Place.allCases)

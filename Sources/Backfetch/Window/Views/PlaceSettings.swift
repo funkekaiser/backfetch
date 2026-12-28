@@ -41,7 +41,8 @@ struct PlaceLines: View {
         GroupLine(
             "Size limit",
             detail: model.sizeLimit == nil
-                ? nil : "When it is reached, the oldest backups are removed."
+                ? nil
+                : "When it is reached, the oldest backups are removed, but never those of the last 30 days."
         ) {
             HStack(spacing: 12) {
                 if let limit = model.sizeLimit {

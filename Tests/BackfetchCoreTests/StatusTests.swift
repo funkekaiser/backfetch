@@ -188,6 +188,41 @@ struct StatusTests {
                 .summary(now: now).contains(words))
     }
 
+    /// Otherwise unplugging the disk would hide it for up to three days.
+    @Test func withoutTheDiskTheLastFailureIsStillNamed() {
+        let failed = Status.Outcome.failed(reason: "no space")
+        let words = "The last backup failed (2 hours ago): no space."
+        for before in [Status.Outcome.complete(vanished: []), .incomplete(missed: [missed])] {
+            let waiting = status(
+                (5, before), (2, failed), (1, .waitingForDisk), (0.5, .waitingForDisk))
+            let summary = waiting.summary(now: now)
+            #expect(summary.hasPrefix("Connect the backup disk to go on. \(words)"))
+            // That was the one before.
+            #expect(!summary.contains("was incomplete"))
+            var later = waiting
+            later.record(.init(start: hoursAgo(0.3), end: now, outcome: before))
+            later.record(.init(start: hoursAgo(0.1), end: now, outcome: .waitingForDisk))
+            #expect(!later.summary(now: now).contains("failed"))
+        }
+    }
+
+    @Test func aRaisedSizeLimitIsTriedWithTheNextBackup() {
+        var status = status((1, .complete(vanished: [])))
+        status.planTidyUp(now: now, problem: "too little space", inDays: 1, sizeLimit: 100)
+        let (wait, next) = (
+            "The next try is in 24 hours.", "The next backup tries to make room again."
+        )
+        for limit in [nil, 50, 100] as [Int64?] {
+            #expect(status.shown(withSizeLimit: limit) == status)
+            #expect(status.summary(now: now).hasSuffix(wait))
+        }
+        let raised = status.shown(withSizeLimit: 101)
+        #expect(raised.summary(now: now).hasSuffix(next) && raised.needsAttention(now: now))
+        // While there is damage, nothing is removed, whatever the limit is.
+        status.damage = "pack x"
+        #expect(status.shown(withSizeLimit: 101) == status)
+    }
+
     private func due(daysAgo: Double, problem: String? = nil) -> Status {
         var status = Status()
         status.planTidyUp(

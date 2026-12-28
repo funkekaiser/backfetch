@@ -16,7 +16,7 @@ should know about are in the [README](../README.md#what-it-does-not-cover).
 It is proven that restic can back up iCloud-only files. The libraries, the background job, the Terminal
 commands, setup, the windows with a demo mode, and restoring from an existing backup on a new Mac work
 together, tested with stand-ins for launchd and the Keychain, and also with the real ones and
-[made-up files](try-out.md), except for clicks in the real windows. This document describes the goal. What is still to
+[made-up files](try-out.md), except for clicks in the real windows and a second place. This document describes the goal. What is still to
 be built, in this order:
 
 1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
@@ -188,8 +188,6 @@ Besides those in the README:
 - If one incomplete backup misses other files than the next, the later one can still replace it.
 - While the files do not fit on the backup disk, each hourly try writes until the disk is full, and also
   downloads iCloud-only files again.
-- If the last backup has failed and the disk is then disconnected, the app only says that it is waiting for the
-  disk, until the last complete backup is too old. A last backup that was incomplete is still mentioned.
 - A backup that ends while a restore from the same place is running gets no label, so it is kept for good.
 - The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next
   clean-up.

@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+build/
+vendor/restic/
+*.xcuserstate
+xcuserdata/
+.env
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/

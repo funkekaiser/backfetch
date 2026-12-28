@@ -1,0 +1,64 @@
+/// Everything the user has decided in setup, except for the secrets.
+public struct Configuration: Codable, Equatable, Sendable {
+    /// Where the backups go.
+    public var destination: Destination
+    /// The ID that the repository got when it was created. A cloned disk has the same volume ID as
+    /// the original, and only this tells them apart.
+    public var repositoryID: String
+    /// The Mac and the user account that these settings and the repository belong to, and the host of all its
+    /// snapshots. Nobody else may use them.
+    public var host: String
+    /// What is backed up, as absolute paths.
+    public var sources: [String]
+    /// What is left out.
+    public var exclusions: [Exclusion]
+
+    /// Creates a configuration. Call ``validate()`` before using it.
+    public init(
+        destination: Destination, repositoryID: String, host: String, sources: [String],
+        exclusions: [Exclusion]
+    ) {
+        self.destination = destination
+        self.repositoryID = repositoryID
+        self.host = host
+        self.sources = sources.map { ResticPattern.cleanAbsolutePath($0) ?? $0 }
+        self.exclusions = exclusions
+    }
+
+    /// Throws if this would leave out more than the user can expect.
+    public func validate() throws {
+        guard !sources.isEmpty else {
+            throw InvalidConfiguration("There is nothing to back up. Choose at least one folder.")
+        }
+        for source in sources {
+            // restic reports the clean form, so with another one no source would seem to be saved.
+            guard ResticPattern.cleanAbsolutePath(source) == source else {
+                throw InvalidConfiguration("“\(source)” is not a plain full path.")
+            }
+            // restic would save the folder, leave out everything in it, and report success.
+            if let exclusion = exclusions.first(where: { $0.matches(source) }) {
+                throw InvalidConfiguration(
+                    "“\(source)” would be empty in the backup, because “\(exclusion.rawValue)” is "
+                        + "left out.")
+            }
+        }
+        for (index, source) in sources.enumerated() {
+            let others = sources.enumerated().filter { $0.offset != index }.map(\.element)
+            if let outer = others.first(where: { Self.contains($0, source) }) {
+                throw InvalidConfiguration("“\(source)” is already part of “\(outer)”.")
+            }
+        }
+    }
+
+    private static func contains(_ folder: String, _ path: String) -> Bool {
+        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
+    }
+}
+
+/// Why a configuration cannot be used.
+public struct InvalidConfiguration: Error, Equatable, CustomStringConvertible {
+    /// For the user.
+    public let description: String
+
+    init(_ description: String) { self.description = description }
+}

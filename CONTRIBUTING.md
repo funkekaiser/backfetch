@@ -1,0 +1,70 @@
+# Working on Backfetch
+
+Bug reports and ideas are welcome. Report security problems as described in [SECURITY.md](SECURITY.md).
+
+Outside code contributions are not accepted yet, because the project is at an early stage. Once they
+are, whoever contributes licenses the work under this project's licence (GPL-3.0 or any later version)
+and confirms that they have the right to do so.
+
+## Setup
+
+You need a Mac with macOS 15 or later, Xcode with Swift 6, and `brew install shellcheck rclone`. rclone
+plays the SFTP and S3 server in the tests; without it, those tests are skipped.
+
+```sh
+make hooks    # once per clone: checks before each commit and push
+make gate     # everything a commit on main must pass
+make help     # all targets
+```
+
+Read [docs/plan.md](docs/plan.md) for the goals and [docs/architecture.md](docs/architecture.md)
+for where code belongs.
+
+## Code
+
+- `make fmt` settles all questions of layout.
+- Put decisions in `BackfetchCore` as plain functions on values. Put side effects in
+  `BackfetchEngine`.
+- Handle every error or pass it on. No `try!` or force unwraps. `try?` only where failure is an
+  expected answer, not a problem.
+- Comments say why, not what. Public declarations get one line of documentation.
+- Write messages for users in plain words: what happened, and what to do about it.
+- No code for later. Add an option, protocol or target when something uses it.
+
+## Libraries
+
+Prefer a well-kept library to our own version of something that is easy to get wrong. Every package
+runs with access to all of the user's files, though, so it has to pass this test:
+
+- it replaces delicate or substantial code, not a few lines
+- it is actively maintained by Apple or an established project, and brings few packages with it
+- its version is pinned in `Package.resolved`, and updates are read before they are taken
+- its licence is compatible with GPL-3.0
+- the reason is in the decisions table in `docs/architecture.md`
+
+## Tests
+
+- Every rule that protects data has a test that fails when the rule is broken.
+- Tests use temporary folders and need the network only once, to download restic. Core tests start
+  no processes; engine tests run the real restic. Test parsers on real, captured output with
+  neutral paths, in `Tests/*/Fixtures/`.
+- If you change how backups are labelled or removed, also run `make stress` for a while. It prints the
+  seed and the history of what it finds; `make stress FIRST=<seed> SEEDS=1` repeats it.
+- Fix a bug by first writing the test that shows it.
+- Tests with real iCloud files use only `~/Documents/Backfetch Test/` and clean up after themselves.
+
+## Commits
+
+[Conventional commits](https://www.conventionalcommits.org): `feat(core): …`, `fix(engine): …`,
+`docs: …`. One finished step per commit, and the gate passes on each. No personal data, host names
+or secrets; `make lint` checks for the obvious ones.
+
+## Updating restic
+
+1. Download `SHA256SUMS`, `SHA256SUMS.asc` and the two `darwin` files from restic's release page.
+2. Check the signature: `gpg --verify SHA256SUMS.asc SHA256SUMS`. The key must be the one that restic
+   names in its documentation: `CF8F 18F2 8445 7597 3F79 D4E1 91A6 868B D3F7 A907`. This was done for
+   0.20.0.
+3. Put the version and the four SHA-256 values into `scripts/fetch-restic.sh`: two from
+   `SHA256SUMS`, and two computed from the unpacked files.
+4. Run `make restic`, `make gate` and `make spike`. Capture new fixtures if the output changed.

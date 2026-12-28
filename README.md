@@ -1,0 +1,81 @@
+# Backfetch
+
+A free, open-source Mac backup app, built on [restic](https://restic.net).
+
+**Not usable yet.** So far there are only two libraries and their tests: no app, no command line.
+Don't trust it with your data.
+
+macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac Storage").
+Backups can miss those files. Backfetch is meant to include them, and to tell you plainly
+whenever something could not be backed up.
+
+- [docs/plan.md](docs/plan.md): the design, and what is done
+- [docs/icloud-findings.md](docs/icloud-findings.md) and
+  [docs/restic-findings.md](docs/restic-findings.md): what was tested, and what was not
+- [docs/architecture.md](docs/architecture.md): how the code is organised
+
+## What it will back up
+
+The planned app offers two choices:
+
+- **My files** (the default): Documents, Desktop, Downloads, iCloud Drive and the other normal folders
+  in your home folder.
+- **Everything** (optional): the whole home folder, so also Mail, Messages, Safari and app data in
+  `~/Library`. This needs Full Disk Access.
+
+## What it does not cover
+
+- **It is a backup, not an archive.** Files that you delete on the Mac stay in the backups that are kept,
+  but most backups are removed over time. Don't delete the only copy of something because it is in the
+  backup.
+- **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 168 hours
+  and 30 days that have one, and of every month. It removes the others once a week, and only if a check
+  has found no damage right before. A backup that is known to be incomplete never replaces a complete one.
+  For now, months are kept for good, so the backup disk will be full one day, and Backfetch then tells you.
+- **Photos that are only in iCloud.** If Photos itself is set to "Optimize Mac Storage", the
+  originals are not files on this Mac.
+- **Other cloud services** in `~/Library/CloudStorage`, such as Dropbox, Google Drive or OneDrive.
+- **Files that change while they are being read.** The copy can then be a mixture of old and new.
+  Backfetch checks this only for disk images, encrypted containers and the disks of virtual machines,
+  because such a copy may be unusable: files of at least 10 MB whose names end in `.dmg`,
+  `.sparseimage`, `.img`, `.hc`, `.tc`, `.vmdk`, `.vdi`, `.vhd`, `.vhdx`, `.qcow2`, `.hdd`, `.hds` or
+  `.raw`. If one of them changes, the copy is kept, but the backup is incomplete and names the file.
+  The next backup reads it again, so close it before then.
+  **All other files that change while being read are not reported.** That includes databases, images made
+  of many small files (`.sparsebundle`), and containers with another ending. Logs and the databases of
+  apps change all the time, so nearly every backup would be incomplete.
+- **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,
+  it has to be downloaded for a moment. If there is no room for that, it is left out and named, and
+  everything else is backed up. The exception is a folder whose list of contents is itself only in iCloud:
+  its files are not known beforehand, so a very large one there can stop the whole backup. Files
+  downloaded from such a folder also stay on this Mac after the backup.
+- **A file that was changed without a new time and moved to iCloud before the next backup.** A few
+  programs keep the size and time of a file on purpose, as some encrypted containers can be set to do.
+  Backfetch notices such a change as long as the file is on this Mac.
+
+These places in the home folder are left out with either choice, unless you change it:
+
+| Left out | Why |
+|---|---|
+| `.Trash`<br>`Library/Mobile Documents/com~apple~CloudDocs/.Trash` | Files you have already thrown away |
+| `Library/Caches`<br>`Library/Containers/*/Data/Library/Caches`<br>`Library/Group Containers/*/Library/Caches`<br>`.cache` | Temporary copies that apps make again |
+| `Library/Containers/*/Data/tmp` | Temporary files of apps |
+| `Library/Logs`<br>`Library/Containers/*/Data/Library/Logs` | Technical records for troubleshooting |
+| `Library/CloudStorage` | Other cloud services, see above |
+| `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
+| `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
+| `.npm/_cacache`<br>`.gradle/caches` | Downloads that npm and Gradle fetch again |
+
+## Contributing
+
+Bug reports and ideas are welcome. Code contributions are not accepted yet, see
+[CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as described in
+[SECURITY.md](SECURITY.md).
+
+Built with the help of AI (Claude).
+
+## Licence
+
+Copyright © 2026 Jonathan Funke-Kaiser. Licensed under the GNU General Public License, version 3 or
+(at your option) any later version. See [LICENSE](LICENSE). restic is a separate program under the
+BSD 2-clause licence.

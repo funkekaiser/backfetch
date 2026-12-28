@@ -1,0 +1,118 @@
+# restic and macOS findings (design check for phase 2)
+
+Tested 2026-12-27 with restic 0.20.0 on macOS 27.3.1, using scratch data and localhost servers.
+Each finding was tested, then repeated separately. What was not tested is marked "Untested".
+The exceptions, tested once on 2026-12-28: `rewrite`, the time that `ls` takes, damaged snapshots
+without a cache, what `check` reads, and `repair`.
+
+## Results that look better than they are
+
+| What happens | What restic does | What we do |
+|---|---|---|
+| A source folder vanishes during the backup | exit 0, snapshot, no message | complete only if restic reported every source as finished |
+| The destination is unmounted, and its mount point is a folder the user can write to | exit 0, snapshot written to the startup disk | after the backup, read the new snapshot back from the repository |
+| A source is missing at the start | exit 3, named only as plain text: "/path does not exist, skipping" | same check as the first row |
+| A temporary file vanishes while restic counts files | error with `during: scan`, exit 0 | ignore scan errors; the backup itself reports real ones |
+| A folder inside a source vanishes | often nothing | cannot be told from a normal deletion |
+| A file changes while it is read | saved as a mixture, no message | check disk images and the like, say so for the rest in the README |
+
+A disk mounted normally under `/Volumes` is safe from the second row: restic exits with 1.
+
+## Running restic
+
+- Exit codes: 1 general, 3 incomplete, 10 no repository, 11 locked, 12 wrong password, 130 stopped.
+- Errors, also in JSON, come on stderr. Read both streams at the same time.
+- restic can ignore SIGINT and SIGTERM while a read is blocked. (Untested: a read blocked by an iCloud
+  download.) SIGKILL works, but leaves a lock: the next backup still runs, and `forget` ends with 11
+  until `restic unlock`. After a killed `forget`, `snapshots` ends with 11 too, unless it runs with
+  `--no-lock`.
+- `unlock` removes every lock with the name of this computer whose process it cannot find or signal, also
+  of another user, or another Mac with the same name. `prune` then deleted what a running backup had just
+  saved. That backup still ended with 0, and `check` found missing data.
+- Every process of the same user can read the environment of a process (`ps -Eww`), but not a password
+  given on stdin, which restic accepts.
+- An unchanged backup of 200,000 small files took 6.6 s and added 4 to 12 KB.
+- An interrupted first backup leaves no snapshot: everything is read again, and nearly all of it stored
+  again if it ran for less than about 10 minutes.
+- restic never returns to a file after reporting it as finished.
+- If an unchanged file can no longer be opened, `backup` says "incomplete metadata" and exits with 3, but
+  the snapshot has the contents from the parent.
+- A full disk makes the backup fail with "no space left on device". On APFS there may then be no room for
+  the lock that `prune` needs. The message is the same if the disk with `TMPDIR` is full, where restic
+  writes temporary files.
+- On a read-only disk, restic tries for up to 15 minutes to create its lock. `--no-lock` avoids that.
+- If the repository is inside a source, every backup saves the one before it again.
+
+## Parent and changed files
+
+- With `--ignore-ctime`, needed for iCloud-only files, restic compares only size, time to the nanosecond,
+  and inode. A file that was replaced by an identical copy is read again, but a change that keeps size
+  and time goes unnoticed. The new snapshot takes over the new ctime, so restic does not find the change
+  later either, even without the option. So we use it only while some files are only in iCloud.
+- Folders that could not be read are missing from the snapshot. If it is the parent, known iCloud-only
+  files in them are downloaded once more.
+- A file that is missing from the parent is read in full. A copy of the parent without some files
+  therefore makes restic read just these again.
+- `restic rewrite --exclude-file` makes such a copy, with `--new-time` even if the exclusions match
+  nothing. Without `--forget`, the original always stays. The copy keeps the tags, gets the tag `rewrite`
+  as well, and names the ID of its original in `original`. For 200,000 files it took 2.5 s with one
+  entry, 6 s with 2,000 and 37 s with 20,000. It fails if a part of the snapshot is damaged.
+- `restic ls --json` shows the size and times of a file, noted before restic reads it. With paths, also
+  of files, it shows only those that exist. It compares every file with every path: for 200,000 files in
+  one folder, 20 paths took 5 s, 500 took 113 s, and the whole list 2 s.
+
+## Snapshots and retention
+
+- `forget` can drop a complete snapshot and keep a later incomplete one from the same day. With
+  `--group-by host,tags`, snapshots with other tags cannot do that.
+- `--keep-…` counts only hours, days and months that have a snapshot. If there are fewer than asked for,
+  the oldest one is kept too, so always with `--keep-monthly unlimited`.
+- `forget --prune` frees nothing if it removes no snapshot, not even what failed backups left behind.
+  `prune` as a command of its own does.
+- Tagging changes the snapshot ID, and `--parent` with an ID that is gone makes the backup fail.
+- `--time` sets the time of the snapshot. `summary.backup_end` is still the real end, and `tag` keeps
+  both.
+
+## Damage
+
+- `backup` calls itself a success even if stored data is gone or damaged. Only `check` and `prune`
+  notice, and `prune` reports it as plain text.
+- `check` finds changed contents only if it reads them. `--read-data-subset=n/t` takes the files whose
+  first byte, divided by t, leaves n - 1, so always the same ones for the same n. t can be at most 256.
+  With a size, it takes others each time: 6 of 6 tries missed one damaged file out of 8.
+- `check` does not notice that the file of a snapshot is gone.
+- A `check` that is stopped with SIGINT ends with 130, whatever it was doing.
+- With its cache, restic lists a snapshot as fine although its file at the destination is damaged. With
+  `--no-cache` it notices.
+- If one snapshot is damaged and not in the cache, `snapshots` lists none, and `backup` without
+  `--parent` or `--force` fails. `list snapshots` still shows all IDs, and the others can be read by ID.
+- If the file of a snapshot gives a read error, such as error 500 from a server, `snapshots` tries again
+  for up to 15 minutes.
+- If a part of the parent is damaged and not in the cache, `backup` names the folder with "the repository
+  could be damaged", reads everything in it and exits with 3. Unchanged folders are not stored again, so
+  the new snapshot is damaged as well.
+- `repair snapshots --forget` keeps the tags of a snapshot, also if it had to empty a file in it.
+  `tag --remove` works while data is missing.
+
+## Exclusions and paths
+
+- An exclusion does not apply to a source itself, even if that is a single file.
+- Many exclusions are slow: with 200,000 empty files, 2,000 entries took 10 s, 20,000 took 43 s and
+  100,000 took 174 s, instead of 6 s.
+- `Foundation.Process` changes composed letters such as "ü" in arguments into letter plus accent. restic
+  compares patterns byte by byte, so an exclusion would do nothing.
+- Files for `--exclude-file` and `--include-file` expand `$` and trim spaces. We pass short lists of
+  patterns as arguments, with `\` before each of `\ * ? [`, and before a leading `!`.
+- An `--include` that matches nothing exits with 0.
+
+## Destinations
+
+- **SFTP:** every failure is exit 1 with the same general message. The reason is in the stderr lines that
+  start with `subprocess ssh:`, but restic often exits before it has passed them all on. `ssh -F` still
+  uses the user's SSH agent unless the config says `IdentitiesOnly yes`. restic looks for `ssh` in
+  `PATH`. ssh reads its configuration file again for every command, and a `ProxyCommand` in it can run
+  any program, so we pass all settings as arguments.
+- **S3:** without a region, wrong keys or a missing bucket are retried for up to 15 minutes. With one
+  they fail at once. Empty keys fall back to `~/.aws/credentials`. `init` creates a missing bucket.
+- **Disks:** a cloned disk has the same volume UUID. Free space "for important usage" is wrong for our
+  purpose, and 0 on external disks.

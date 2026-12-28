@@ -1,0 +1,99 @@
+import BackfetchCore
+import Foundation
+import Testing
+
+@testable import BackfetchEngine
+
+struct VolumesTests {
+    private let scratch: Scratch
+
+    init() throws { scratch = try Scratch() }
+
+    private func path(of location: Volumes.Location) throws -> String {
+        guard case .here(let path) = location else {
+            throw DestinationTestFailure("the disk was not found")
+        }
+        return path
+    }
+
+    @Test func findsTheDiskWhereverItIsMounted() throws {
+        let disk = try TestDisk(in: scratch.url)
+        let first = scratch.url.appending(path: "first")
+        try disk.attach(at: first)
+        let picked = first.appending(path: "it's my backup")
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+
+        let folder = try Volumes.destination(for: picked)
+        #expect(folder.path == "it's my backup")
+        try scratch.expectWholeBackups(
+            to: .folder(folder), folder: scratch.url.appending(path: "app"))
+        #expect(FileManager.default.fileExists(atPath: picked.appending(path: "config").path))
+
+        // The mount point stays behind as an ordinary folder on the startup disk.
+        try disk.detach()
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        #expect(try Volumes.locate(folder) == .notConnected)
+
+        let second = scratch.url.appending(path: "second place")
+        try disk.attach(at: second)
+        #expect(try self.path(of: Volumes.locate(folder)).hasSuffix("second place/it's my backup"))
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test func doesNotGuessBetweenTwoDisksWithTheSameID() throws {
+        let disk = try TestDisk(in: scratch.url)
+        let copy = try TestDisk(in: scratch.url, copyOf: disk)
+        try disk.attach(at: scratch.url.appending(path: "a"))
+        try copy.attach(at: scratch.url.appending(path: "b"))
+        let folder = try Volumes.destination(for: scratch.url.appending(path: "a"))
+        #expect(folder.path.isEmpty)
+        #expect(throws: VolumeProblem.self) { try Volumes.locate(folder) }
+        try copy.detach()
+        #expect(try path(of: Volumes.locate(folder)).hasSuffix("/a"))
+        withExtendedLifetime((disk, copy)) {}
+    }
+
+    @Test func refusesALinkThatLeavesTheDisk() throws {
+        let disk = try TestDisk(in: scratch.url)
+        let mountPoint = scratch.url.appending(path: "disk")
+        try disk.attach(at: mountPoint)
+        try FileManager.default.createSymbolicLink(
+            at: mountPoint.appending(path: "link"), withDestinationURL: scratch.url)
+        let volume = try Volumes.destination(for: mountPoint).volume
+        // Leads nowhere now, but would lead to another disk once that one is connected.
+        try FileManager.default.createSymbolicLink(
+            at: mountPoint.appending(path: "broken"),
+            withDestinationURL: scratch.url.appending(path: "away"))
+        for path in ["link", "link/not there yet", "broken", "broken/not there yet"] {
+            let folder = try Destination.Folder(volume: volume, path: path)
+            #expect(throws: VolumeProblem.self) { try Volumes.locate(folder) }
+        }
+        let missing = try Destination.Folder(volume: volume, path: "not/there yet")
+        #expect(try path(of: Volumes.locate(missing)).hasSuffix("/disk/not/there yet"))
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test func findsAFolderOnTheStartupDisk() throws {
+        let folder = try Volumes.destination(for: scratch.url)
+        let found = try path(of: Volumes.locate(folder))
+        try scratch.write("x", to: "marker")
+        #expect(FileManager.default.fileExists(atPath: found + "/marker"))
+    }
+
+    @Test func refusesAVolumeWithoutAnID() {
+        #expect(throws: VolumeProblem.self) {
+            try Volumes.destination(for: URL(filePath: "/dev"))
+        }
+    }
+
+    /// The top of the startup disk is a sealed snapshot. It could be picked, but never found again.
+    @Test func refusesADiskThatCanOnlyBeRead() {
+        #expect(throws: VolumeProblem.self) {
+            try Volumes.destination(for: URL(filePath: "/"))
+        }
+    }
+
+    @Test func anUnknownDiskIsNotConnected() throws {
+        #expect(try Volumes.locate(.init(volume: UUID(), path: "")) == .notConnected)
+    }
+}

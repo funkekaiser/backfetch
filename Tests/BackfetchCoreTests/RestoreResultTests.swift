@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+
+@testable import BackfetchCore
+
+struct RestoreResultTests {
+    private let summary = #"{"message_type":"summary","total_files":1,"files_restored":1}"#
+
+    @Test func isCompleteWhenNothingSpeaksAgainstIt() {
+        #expect(
+            RestoreResult(lines: [summary], exitCode: 0, target: "/new", absent: []) == .complete)
+    }
+
+    @Test func realOutputWithADamagedFile() throws {
+        let url = try #require(
+            Bundle.module.url(
+                forResource: "restore-damaged", withExtension: "jsonl", subdirectory: "Fixtures"))
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+        let result = RestoreResult(
+            lines: lines.map(String.init), exitCode: 1, target: "/new", absent: [])
+        guard case .incomplete(let missed, let reason) = result else {
+            Issue.record("expected incomplete, got \(result)")
+            return
+        }
+        #expect(missed.map(\.path) == ["/Users/example/big"])
+        #expect(missed.first?.reason.contains("ciphertext verification failed") == true)
+        #expect(reason == "There were 2 errors")
+    }
+
+    @Test func aRequestedPathThatIsNotThereIsMissedEvenWithExitCode0() {
+        #expect(
+            RestoreResult(lines: [summary], exitCode: 0, target: "/new", absent: ["/a"])
+                == .incomplete(
+                    missed: [.init(path: "/a", reason: "It is not in this snapshot.")], reason: nil)
+        )
+    }
+
+    /// Every one of these comes with exit code 0 or without a named file.
+    @Test(
+        arguments: [
+            (#"{"message_type":"summary","files_restored":8,"files_skipped":1}"#, 0),
+            (#"{"message_type":"summary","files_restored":8}"#, 1),
+            ("", 0),
+        ] as [(String, Int32)])
+    func isNeverCompleteWithoutAReason(line: String, exitCode: Int32) {
+        let result = RestoreResult(lines: [line], exitCode: exitCode, target: "/new", absent: [])
+        guard case .incomplete([], .some) = result else {
+            Issue.record("expected incomplete with a reason, got \(result)")
+            return
+        }
+    }
+
+    @Test func anErrorIsNeverCompleteEvenWithExitCode0() {
+        let named = #"{"message_type":"error","error":{"message":"no"},"item":"/a"}"#
+        let unnamed = #"{"message_type":"error","error":{"message":"no"}}"#
+        #expect(
+            RestoreResult(lines: [named, summary], exitCode: 0, target: "/new", absent: ["/a"])
+                == .incomplete(missed: [.init(path: "/a", reason: "no")], reason: nil))
+        #expect(
+            RestoreResult(lines: [unnamed, summary], exitCode: 0, target: "/new", absent: [])
+                == .incomplete(missed: [], reason: "no"))
+    }
+
+    /// Real output after two names that differ only in case ended up in one file.
+    @Test func namesTheOriginalPathOfAFileWithTheWrongContent() {
+        let error =
+            #"{"message_type":"error","error":{"message":"Unexpected content in /new/a/A, starting at offset 0"},"during":"restore","item":"/new/a/A"}"#
+        let result = RestoreResult(
+            lines: [summary, error], exitCode: 1, target: "/new", absent: [])
+        guard case .incomplete(let missed, _) = result else {
+            Issue.record("expected incomplete, got \(result)")
+            return
+        }
+        #expect(missed.map(\.path) == ["/a/A"])
+    }
+}

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Conventional commits: type(scope): summary
+first=$(head -n 1 "$1")
+pattern='^(feat|fix|docs|test|refactor|perf|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+'
+if [[ ! $first =~ $pattern && ! $first =~ ^(Merge|Revert|fixup!|squash!) ]]; then
+  echo "error: start the message with a type, for example 'fix(core): …'. See CONTRIBUTING.md" >&2
+  exit 1
+fi

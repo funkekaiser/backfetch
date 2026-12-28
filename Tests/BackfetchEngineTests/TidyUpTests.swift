@@ -1,0 +1,633 @@
+import BackfetchCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import BackfetchEngine
+
+/// What happens after the snapshot was made. In most of these tests, a script steps in for some of
+/// restic's commands.
+extension BackupJobTests {
+    private func job(_ script: String) throws -> BackupJob {
+        var job = job
+        job.restic = try scratch.wrappedRestic(script)
+        return job
+    }
+
+    // MARK: - Damage
+
+    /// It can be a lost connection, but also a disk that begins to fail.
+    @Test func afterDamageThatTheSecondCheckDoesNotFindNothingIsRemoved() throws {
+        let repository = try setUp()
+        for hour in [0, 0.1, 0.2] { try backUp(hour: hour) }
+        let (status, time) = try backUp(
+            hour: 0.3,
+            """
+            if [ $command = check ] && [ ! -e '\(scratch.path(of: "seen"))' ]; then
+              touch '\(scratch.path(of: "seen"))'
+              \(Scratch.reportDamage)
+            fi
+            """, tidyUp: true)
+        #expect(try scratch.calls(of: "check") == 2)
+        #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
+        #expect(try repository.snapshots().count == 4)
+        #expect(status.damage == nil && status.cleanChecks == 0)
+        #expect(status.tidyUpProblem?.contains("pack bfdec03a: does not exist") == true)
+        #expect(status.lastAttempt?.outcome == complete)
+        #expect(status.isTidyUpDue(now: time + 24 * 3600))
+    }
+
+    @Test func aConnectionThatIsLostDuringTheCheckIsNotDamage() throws {
+        try setUp()
+        let repo = scratch.path(of: "repo")
+        let status = try job(
+            """
+            if [ $command = check ]; then
+              mv '\(repo)' '\(repo)-gone'
+              \(Scratch.reportDamage)
+            fi
+            """
+        ).run()
+        #expect(status.damage == nil && status.tidyUpProblem != nil)
+        #expect(status.cleanChecks == 0)
+        #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60))
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+    }
+
+    @Test func damageTakesBackThatTheBackupWasComplete() throws {
+        let repository = try setUp()
+        let status = try job("if [ $command = check ]; then \(Scratch.reportDamage); fi").run()
+        #expect(status.damage == "pack bfdec03a: does not exist")
+        #expect(status.lastAttempt?.outcome == .incomplete(missed: []))
+        #expect(status.lastComplete == nil && status.lastSnapshot != nil)
+        #expect(try store.read(Status.self, from: FileName.status) == status)
+        // Nothing was missed, so the label is the same.
+        #expect(try repository.snapshots().map(\.isComplete) == [true])
+        #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60) && status.cleanChecks == 0)
+        #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
+    }
+
+    @Test func onceTheDamageIsGoneTheBackupIsComplete() throws {
+        let repository = try setUp()
+        try changeStatus { $0.damage = "pack x does not exist" }
+        let status = try job.run()
+        #expect(status.damage == nil)
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try repository.snapshots().map(\.isComplete) == [true])
+    }
+
+    /// The damage is gone, but the gap is not.
+    @Test func aBackupWithAGapIsNotCompleteOnceTheDamageIsGone() throws {
+        let repository = try setUp()
+        try scratch.createICloudOnlyFile("source/large")
+        #expect(truncate(scratch.path(of: "source/large"), 1000) == 0)
+        try changeStatus { $0.damage = "pack x does not exist" }
+        var job = job
+        job.iCloud = .standIn
+        job.freeSpace = { 1000 }
+        let status = try job.run()
+        #expect(status.damage == nil && status.lastComplete == nil)
+        #expect(try repository.snapshots().map(\.isComplete) == [false])
+    }
+
+    /// Removing old backups can take hours, and a shutdown then must not hide the damage.
+    @Test func whatTheCheckFoundIsSavedAtOnce() throws {
+        try setUp()
+        try changeStatus { $0.damage = "pack x does not exist" }
+        let copy = scratch.path(of: "status during forget")
+        _ = try job(
+            "if [ $command = forget ]; then cp '\(store.folder.path)/status.json' '\(copy)'; fi"
+        ).run()
+        let saved = try #require(
+            try JSONStore(folder: scratch.url).read(Status.self, from: "status during forget"))
+        #expect(saved.damage == nil && saved.cleanChecks == 1 && saved.lastComplete != nil)
+    }
+
+    /// Each of them is downloaded once, and not again by every backup until the damage is gone.
+    @Test func newICloudOnlyFilesAreReadOnlyOnceWhileThereIsDamage() throws {
+        let repository = try setUp()
+        _ = try job.run()
+        try changeStatus { $0.damage = "pack x does not exist" }
+        try scratch.createICloudOnlyFile("source/cloud.txt")
+
+        let evicted = Mutex<[String]>([])
+        var job = job
+        job.iCloud = .standIn
+        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
+        job.eviction.evict = { url in evicted.withLock { $0.append(url.path) } }
+        for _ in 1...2 {
+            #expect(try job.run().lastAttempt?.outcome == .incomplete(missed: []))
+        }
+        // Only what restic has read is evicted.
+        #expect(evicted.withLock { $0 } == [scratch.path(of: "source/cloud.txt")])
+        #expect(try repository.snapshots().count == 3)
+    }
+
+    /// Without its cache, restic notices that the parent is damaged. What has not changed is not stored
+    /// again, so the new snapshot is damaged as well, and only the older one is intact.
+    ///
+    /// - Parameter isReduced: whether the damage is found while the parent is reduced, or by the backup.
+    @Test(arguments: [true, false])
+    func aDamagedParentIsCheckedAtOnce(isReduced: Bool) throws {
+        let repository = try setUp()
+        try scratch.write("precious", to: "source/folder/precious.txt")
+        _ = try job.run()
+        let intact = try #require(try repository.snapshots().first).id
+        let before = Set(try scratch.dataFiles().keys)
+        try scratch.write("new", to: "source/folder/new.txt")
+        usleep(2_100_000)
+        _ = try job.run()
+        for file in Set(try scratch.dataFiles().keys).subtracting(before) {
+            let path = scratch.path(of: "repo/data/" + file)
+            #expect(chmod(path, 0o600) == 0)
+            try Data("junk".utf8).write(to: URL(filePath: path))
+        }
+        try FileManager.default.removeItem(atPath: scratch.path(of: "cache"))
+        if isReduced { #expect(chmod(scratch.path(of: "source/one.txt"), 0o600) == 0) }
+
+        let job = try job("")
+        let status = try job.run()
+        #expect(try scratch.calls(of: "rewrite") == (isReduced ? 1 : 0))
+        #expect(status.damage != nil)
+        guard case .incomplete = status.lastAttempt?.outcome else {
+            Issue.record("expected incomplete, got \(status)")
+            return
+        }
+        #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
+        #expect(try repository.snapshots().contains { $0.id == intact })
+    }
+
+    /// The script never ends by itself.
+    @Test func aCheckThatRunsOutOfTimeIsNotClean() throws {
+        try setUp()
+        var restic = scratch.restic()
+        restic.executable = try scratch.wrappedRestic(
+            "if [ $command = check ]; then trap 'exit 130' INT; while :; do sleep 0.1; done; fi")
+        var repository = Repository(restic: restic)
+        repository.longCommandLimit = 1
+        var wasClean = false
+        #expect(throws: RepositoryError.noAnswer(reason: nil)) {
+            try repository.tidyUp(newest: .now, part: "1/1") { wasClean = true }
+        }
+        #expect(!wasClean)
+        #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
+    }
+
+    // MARK: - Stopping and shutting down
+
+    /// The script waits in the command until it is stopped. restic could then report anything, even
+    /// damage.
+    @Test(arguments: ["check", "forget", "prune"])
+    func stoppingTheTidyUpIsNotAFailedBackup(command: String) throws {
+        let repository = try setUp()
+        let marker = scratch.path(of: "waiting")
+        let status = try job(
+            """
+            if [ $command = \(command) ]; then
+              stop() { \(Scratch.reportDamage); }
+              trap stop INT
+              touch '\(marker)'
+              i=0; while [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+            fi
+            """
+        ).run(shouldStop: {
+            FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+        })
+        #expect(FileManager.default.fileExists(atPath: marker))
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(status.tidyUpProblem == nil && status.damage == nil)
+        // All of it is still due, because nothing may be removed without a check right before.
+        #expect(status.isTidyUpDue(now: .now))
+        // Nothing else is started either.
+        #expect(try scratch.calls(of: "prune") == (command == "prune" ? 1 : 0))
+        #expect(try repository.snapshots().map(\.isComplete) == [true])
+    }
+
+    /// Keeps a copy of our files as they are during the check, and goes on from there.
+    @Test func aShutdownDuringTheTidyUpDoesNotLoseTheBackup() throws {
+        try setUp()
+        let folder = store.folder.path
+        let copy = scratch.path(of: "during check")
+        let calls = scratch.path(of: "calls")
+        _ = try job(
+            """
+            if [ $command = check ]; then
+              cp -R '\(folder)' '\(copy)'
+              cp '\(calls)' '\(calls) before'
+            fi
+            """
+        ).run()
+        let before = try String(contentsOfFile: calls + " before", encoding: .utf8)
+        #expect(before.contains("tag\n"))
+
+        let interrupted = try JSONStore(folder: URL(filePath: copy))
+        let saved = try #require(try interrupted.read(Status.self, from: FileName.status))
+        #expect(saved.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(saved.lastComplete != nil && saved.isTidyUpDue(now: .now))
+
+        #expect(
+            try interrupted.read(BackupLock.RunningRecord.self, from: BackupLock.recordFile) != nil)
+        var next = job
+        next.store = interrupted
+        var changed = try configuration()
+        changed.destination = .folder(try .init(volume: UUID(), path: "repo"))
+        try interrupted.write(changed, to: FileName.config)
+        let status = try next.run()
+        #expect(status.lastAttempt?.outcome == .waitingForDisk)
+        #expect(status.cutShort == nil && status.lastComplete == saved.lastComplete)
+    }
+
+    /// Whatever the reason, a check can take hours.
+    @Test(arguments: ["check", "forget"])
+    func aTidyUpThatNeverWorksIsNotRepeatedEachTime(command: String) throws {
+        try setUp()
+        let job = try job(
+            "if [ $command = \(command) ]; then echo 'Fatal: not allowed' >&2; exit 1; fi")
+        for _ in 1...3 {
+            let status = try job.run()
+            #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+            #expect(status.tidyUpProblem?.contains("not allowed") == true)
+            // If the check was clean, there is no hurry.
+            #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60) == (command == "check"))
+            #expect(status.cleanChecks == (command == "check" ? 0 : 1))
+        }
+        #expect(try scratch.calls(of: "check") == 1)
+        #expect(try scratch.calls(of: "prune") == 0)
+    }
+
+    // MARK: - Full disks
+
+    @Test func aFullMacIsNotReportedAsAFullBackupDisk() throws {
+        try setUp()
+        let disk = try TestDisk(in: scratch.url)
+        let temporary = scratch.url.appending(path: "temporary")
+        try disk.attach(at: temporary)
+        try scratch.writeRandomFile("source/big", megabytes: 100)
+        var job = try job("")
+        job.temporaryFolder = temporary
+        #expect(
+            try job.run().lastAttempt?.outcome == .failed(reason: FullDisk.mac.explanation))
+        #expect(try scratch.calls(of: "prune") == 0)
+        withExtendedLifetime(disk) {}
+    }
+
+    /// Then not even the list of files for restic can be written.
+    @Test func aCompletelyFullMacIsNamedToo() throws {
+        try setUp()
+        _ = try job.run()
+        #expect(chmod(scratch.path(of: "source/one.txt"), 0o600) == 0)
+        let disk = try TestDisk(in: scratch.url)
+        let temporary = scratch.url.appending(path: "temporary")
+        try disk.attach(at: temporary)
+        let file = open(temporary.path + "/big", O_WRONLY | O_CREAT, 0o644)
+        for size in [1_000_000, 1000, 1] {
+            let bytes = [UInt8](repeating: 1, count: size)
+            while write(file, bytes, size) == size {}
+        }
+        close(file)
+        var job = try job("")
+        job.temporaryFolder = temporary
+        #expect(
+            try job.run().lastAttempt?.outcome == .failed(reason: FullDisk.mac.explanation))
+        #expect(try scratch.calls(of: "backup") == 0)
+        withExtendedLifetime(disk) {}
+    }
+
+    /// A server, for example, can say the same.
+    @Test func ifNoDiskIsFullTheReasonIsRestics() throws {
+        try setUp()
+        let message = "Fatal: quota: no space left on device"
+        let status = try job(
+            """
+            if [ $command = backup ]; then
+              echo '{"message_type":"exit_error","code":1,"message":"\(message)"}' >&2; exit 1
+            fi
+            """
+        ).run()
+        guard case .failed(let reason) = status.lastAttempt?.outcome else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(reason.contains("quota: no space left on device"))
+        #expect(try scratch.calls(of: "prune") == 0)
+    }
+
+    /// The case with damage also shows that there is something to clean up.
+    @Test(arguments: [nil, "pack x does not exist"])
+    func whatAFailedBackupLeftOnAFullDiskIsRemovedUnlessThereIsDamage(damage: String?) throws {
+        let disk = try setUpOnSmallDisk()
+        // In files of 4 MB, so that some of them are finished before the disk is full.
+        let job = try job("export RESTIC_PACK_SIZE=4")
+        _ = try job.run()
+        try changeStatus { $0.damage = damage }
+        let snapshots = try Repository(restic: scratch.restic()).snapshots()
+        let before = Set(try scratch.dataFiles().keys)
+        let prunes = try scratch.calls(of: "prune")
+
+        try scratch.writeRandomFile("source/big", megabytes: 40)
+        #expect(
+            try job.run().lastAttempt?.outcome == .failed(reason: FullDisk.backupDisk.explanation))
+        let after = Set(try scratch.dataFiles().keys)
+        if damage == nil {
+            #expect(after == before)
+        } else {
+            #expect(after.isStrictSuperset(of: before))
+        }
+        #expect(try scratch.calls(of: "prune") == prunes + (damage == nil ? 1 : 0))
+        #expect(try Repository(restic: scratch.restic()).snapshots() == snapshots)
+        withExtendedLifetime(disk) {}
+    }
+
+    /// Without that, no backup would ever succeed again, although only the usual removal is missing. It
+    /// removes no more than it would have otherwise.
+    @Test func aFullBackupDiskDoesNotStopATidyUpThatIsDue() throws {
+        let disk = try setUpOnSmallDisk()
+        let repository = Repository(restic: scratch.restic())
+        let first = try backUp(hour: 0).time
+        try scratch.writeRandomFile("source/big", megabytes: 10)
+        try backUp(hour: 0.1)
+        try FileManager.default.removeItem(atPath: scratch.path(of: "source/big"))
+        let last = try backUp(hour: 0.2).time
+        try scratch.writeRandomFile("source/big", megabytes: 14)
+        #expect(try backUp(hour: 0.3).status.lastAttempt?.outcome == full)
+        #expect(try times(in: repository).count == 3)
+
+        let (status, time) = try backUp(hour: 0.4, tidyUp: true)
+        #expect(status.lastAttempt?.outcome == full && status.tidyUpProblem == nil)
+        #expect(status.nextTidyUp == time + 7 * 24 * 3600)
+        #expect(try times(in: repository) == [first, last])
+        #expect(try backUp(hour: 0.5).status.lastAttempt?.outcome == complete)
+        withExtendedLifetime(disk) {}
+    }
+
+    // MARK: - Removing old backups
+
+    private var full: Status.Outcome { .failed(reason: FullDisk.backupDisk.explanation) }
+
+    private var complete: Status.Outcome { .complete(vanished: []) }
+
+    /// Makes a backup at this hour after a fixed date in the future. The files of the tests are older than
+    /// that, as they should be.
+    @discardableResult
+    private func backUp(
+        hour: Double, _ script: String = "", tidyUp: Bool = false
+    ) throws -> (status: Status, time: Date) {
+        let time = Date(timeIntervalSince1970: 4_102_444_800 + hour * 3600)
+        var job = try job(script)
+        job.now = { time }
+        try changeStatus {
+            $0.planTidyUp(now: tidyUp ? time - 8 * 24 * 3600 : time, wasCheckClean: true)
+        }
+        return (try job.run(), time)
+    }
+
+    private func times(in repository: Repository) throws -> Set<Date> {
+        Set(try repository.snapshots().map(\.time))
+    }
+
+    /// restic keeps the oldest one as well.
+    @Test func oldBackupsAreRemovedAndTheirSpaceIsFreedOnlyOnceAWeek() throws {
+        let repository = try setUp()
+        let first = try backUp(hour: 0).time
+        try scratch.writeRandomFile("source/big", megabytes: 10)
+        let second = try backUp(hour: 0.2).time
+        try FileManager.default.removeItem(atPath: scratch.path(of: "source/big"))
+        let third = try backUp(hour: 0.4).time
+        #expect(try times(in: repository) == [first, second, third])
+        #expect(try scratch.calls(of: "check") == 0 && scratch.calls(of: "forget") == 0)
+
+        let (status, last) = try backUp(hour: 0.6, tidyUp: true)
+        #expect(status.lastAttempt?.outcome == complete && status.tidyUpProblem == nil)
+        #expect(status.nextTidyUp == last + 7 * 24 * 3600)
+        #expect(try times(in: repository) == [first, last])
+        #expect(try scratch.dataFiles().values.reduce(0, +) < 1_000_000)
+        try repository.check(part: "1/1")
+    }
+
+    /// The exact numbers, with a history that is made without Backfetch.
+    @Test func whatIsPromisedIsKept() throws {
+        let repository = try setUp()
+        let start = Date(timeIntervalSince1970: 4_102_444_800)
+        let host = try ThisMac.id()
+        func makeBackups(_ label: String, at times: [Date]) {
+            DispatchQueue.concurrentPerform(iterations: times.count) { index in
+                let arguments = ResticArguments.backup(
+                    sources: [source], host: host, time: times[index], parent: .nothing,
+                    exclusions: ["--tag", "finished", "--tag", label], ignoreCtime: false)
+                var restic = repository.restic
+                restic.environment["TZ"] = "UTC"
+                let exit = try? restic.run(arguments, onLine: { _ in })
+                #expect(exit?.code == 0)
+            }
+        }
+        // Two in every hour of the last days, and before that two a day.
+        let hours = (0..<200).flatMap {
+            [start - Double($0) * 3600, start - Double($0) * 3600 - 60]
+        }
+        let days = (9..<100).flatMap { day in
+            [0, 60].map { start - Double(day) * 24 * 3600 - Double($0) }
+        }
+        makeBackups("complete", at: hours + days)
+        // One that missed something, long before the others of its kind.
+        let gap = start - 50 * 24 * 3600 - 7200
+        makeBackups("missed-1", at: [gap, start - 600])
+
+        try repository.tidyUp(newest: start, part: "1/1") {}
+        let left = try repository.snapshots()
+        #expect(Set(left.filter { !$0.isComplete }.map(\.time)) == [gap, start - 600])
+        let expected = Self.kept(of: hours + days)
+        #expect(Set(left.filter(\.isComplete).map(\.time)) == expected)
+        #expect(expected.count > 168 + 20)
+    }
+
+    /// Written again, more simply, instead of asking the code under test.
+    static func kept(of times: [Date]) -> Set<Date> {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        var kept = Set([times.min()].compactMap { $0 })
+        let units: [(Set<Calendar.Component>, Int)] = [
+            ([.year, .month, .day, .hour], 168), ([.year, .month, .day], 30),
+            ([.year, .month], .max),
+        ]
+        for (unit, limit) in units {
+            let last = Dictionary(grouping: times) { calendar.dateComponents(unit, from: $0) }
+                .values.compactMap { $0.max() }
+            kept.formUnion(last.sorted(by: >).prefix(limit))
+        }
+        return kept
+    }
+
+    /// For example because the connection was lost at that moment, or the Mac was switched off.
+    @Test func aBackupWithoutItsLabelIsNeverRemoved() throws {
+        let repository = try setUp()
+        try backUp(hour: 0)
+        for hour in [0.1, 0.2, 0.3] {
+            let (status, time) = try backUp(hour: hour, "if [ $command = tag ]; then exit 1; fi")
+            // It is only kept for longer. That is no reason to say that nothing is removed any more.
+            #expect(status.lastAttempt?.outcome == complete && status.tidyUpProblem == nil)
+            #expect(!status.isTidyUpDue(now: time + 24 * 3600))
+        }
+        try backUp(hour: 0.4)
+        #expect(try backUp(hour: 0.5, tidyUp: true).status.tidyUpProblem == nil)
+        let tags = try repository.snapshots().map(\.tags.count).sorted()
+        #expect(tags == [1, 1, 1, 3, 3])
+    }
+
+    /// restic leaves one behind if it is killed while it removes the copy of a parent, and then refuses to
+    /// list anything unless it is told not to lock. This stands in for that lock.
+    @Test func aLeftoverLockDoesNotMakeAGoodBackupLookFailed() throws {
+        try setUp()
+        let lock = """
+            case $command in snapshots|list|ls)
+              case "$*" in *--no-lock*) ;; *) echo 'repository is already locked' >&2; exit 11 ;; esac
+            esac
+            """
+        #expect(try backUp(hour: 0, lock).status.lastAttempt?.outcome == complete)
+    }
+
+    /// Then nobody knows whether another backup has missed the same.
+    @Test func aBackupWithAGapThatCannotBeNamedIsNotLabelled() throws {
+        let repository = try setUp()
+        let (status, _) = try backUp(
+            hour: 0, "if [ $command = backup ]; then echo 'error: something odd' >&2; fi")
+        // restic said nothing else, so this is not a gap.
+        #expect(status.lastAttempt?.outcome == complete)
+        #expect(chmod(scratch.path(of: "source/one.txt"), 0) == 0)
+        let unnamed = try backUp(
+            hour: 0.1, "if [ $command = backup ]; then echo 'error: something odd' >&2; fi")
+        try backUp(hour: 0.2)
+        let tags = try repository.snapshots().sorted { $0.time < $1.time }.map(\.tags)
+        #expect(tags.map(\.count) == [3, 1, 3])
+        #expect(unnamed.status.tidyUpProblem == nil)
+    }
+
+    /// The backups without the disk are newer, but cannot replace those with it.
+    @Test func aDiskThatIsConnectedOnlySometimesKeepsItsBackups() throws {
+        let repository = try setUp()
+        var changed = try configuration()
+        let disk = scratch.path(of: "disk")
+        try scratch.write("on the disk", to: "disk/file.txt")
+        try scratch.write("never readable", to: "source/locked.txt")
+        #expect(chmod(scratch.path(of: "source/locked.txt"), 0) == 0)
+        changed.sources.append(disk)
+        try save(changed)
+        let with = try [0, 0.1, 0.2].map { try backUp(hour: $0).time }
+        try FileManager.default.moveItem(atPath: disk, toPath: disk + "-unplugged")
+        let without = try [0.3, 0.4].map { try backUp(hour: $0).time }
+        let last = try backUp(hour: 0.5, tidyUp: true).time
+        #expect(try times(in: repository) == [with[0], with[2], without[0], last])
+    }
+
+    /// While the clock is wrong, dates do not say what is old.
+    @Test func nothingIsRemovedIfAnotherBackupHasALaterDate() throws {
+        let repository = try setUp()
+        for hour in [0, 0.1, 0.2] { try backUp(hour: hour) }
+        let future = try backUp(hour: 9000).time
+        let (status, _) = try backUp(hour: 0.3, tidyUp: true)
+        #expect(status.tidyUpProblem == RepositoryError.laterBackup(future).description)
+        #expect(status.lastAttempt?.outcome == complete && status.cleanChecks == 1)
+        #expect(try repository.snapshots().count == 5)
+        #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
+    }
+
+    /// The day alone would not do: both can be from the same one.
+    @Test func theLaterBackupIsNamedWithItsTimeAndWhatToDo() {
+        let text = RepositoryError.laterBackup(.now).description
+        #expect(
+            text.contains(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d, which is later than the current one/))
+        #expect(text.contains("removed again after that date"))
+    }
+
+    /// `restic repair` keeps the labels, also of a backup in which it has emptied a file. So the guide has to
+    /// remove them first.
+    @Test func afterARepairNoOlderBackupIsReplacedOrCalledComplete() throws {
+        let repository = try setUp()
+        let restic = repository.restic
+        func run(_ arguments: String...) throws {
+            let lines = Lines()
+            let code = try restic.run(arguments, onLine: lines.add).code
+            #expect(code == 0, "\(lines.all)")
+        }
+        try scratch.write("version 1", to: "source/file.txt")
+        let intact = try backUp(hour: 0).time
+        let before = Set(try scratch.dataFiles().keys)
+        try scratch.write("version 2, which gets lost", to: "source/file.txt")
+        let emptied = try backUp(hour: 0.1).time
+        let lost = Set(try scratch.dataFiles().keys).subtracting(before)
+        try FileManager.default.removeItem(at: scratch.url.appending(path: "source/file.txt"))
+        try backUp(hour: 0.2)
+        // Only file contents. Without the list of a folder, the whole folder would be gone.
+        let sizes = try scratch.dataFiles()
+        let contents = try #require(lost.min { sizes[$0, default: 0] < sizes[$1, default: 0] })
+        try FileManager.default.removeItem(atPath: scratch.path(of: "repo/data/" + contents))
+        #expect(try backUp(hour: 0.3, tidyUp: true).status.damage != nil)
+
+        try run("tag", "--tag", "backfetch", "--remove", "finished,complete")
+        try run("repair", "index")
+        try run("repair", "snapshots", "--forget")
+        #expect(try repository.snapshots().allSatisfy { !$0.isComplete })
+
+        let (status, _) = try backUp(hour: 0.4, tidyUp: true)
+        #expect(status.damage == nil && status.lastAttempt?.outcome == complete)
+        #expect(try times(in: repository).isSuperset(of: [intact, emptied]))
+        #expect(try repository.snapshots().count == 5)
+    }
+
+    /// With real damage: the data is moved away and comes back.
+    @Test func whileThereIsDamageNothingIsRemoved() throws {
+        let repository = try setUp()
+        for hour in [0, 0.1] { try backUp(hour: hour) }
+        let away = scratch.path(of: "away")
+        try FileManager.default.moveItem(atPath: scratch.path(of: "repo/data"), toPath: away)
+        try FileManager.default.createDirectory(
+            atPath: scratch.path(of: "repo/data"), withIntermediateDirectories: false)
+        let (damaged, _) = try backUp(hour: 0.2, tidyUp: true)
+        #expect(damaged.damage != nil && damaged.lastAttempt?.outcome == .incomplete(missed: []))
+        // The next one only knows of it.
+        let (known, time) = try backUp(hour: 0.3)
+        #expect(known.lastAttempt?.outcome == .incomplete(missed: []))
+        #expect(known.lastComplete != time)
+        #expect(try repository.snapshots().count == 4)
+        #expect(try scratch.calls(of: "forget") == 0 && scratch.calls(of: "prune") == 0)
+
+        for folder in try FileManager.default.contentsOfDirectory(atPath: away) {
+            let target = scratch.path(of: "repo/data/" + folder)
+            try? FileManager.default.createDirectory(
+                atPath: target, withIntermediateDirectories: false)
+            for file in try FileManager.default.contentsOfDirectory(atPath: away + "/" + folder)
+            where !FileManager.default.fileExists(atPath: target + "/" + file) {
+                try FileManager.default.moveItem(
+                    atPath: "\(away)/\(folder)/\(file)", toPath: "\(target)/\(file)")
+            }
+        }
+        let (repaired, _) = try backUp(hour: 0.4, tidyUp: true)
+        #expect(repaired.damage == nil && repaired.lastAttempt?.outcome == complete)
+        #expect(try repository.snapshots().count == 2)
+    }
+
+    /// A second way to remove backups would not have the check and the comparison of dates in front of it.
+    /// Whoever adds one has to change this test.
+    @Test func onlyTheTidyUpCanRemoveBackups() throws {
+        let sources = URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources")
+        var found: Set<String> = []
+        for path in try FileManager.default.subpathsOfDirectory(atPath: sources.path)
+        where path.hasSuffix(".swift") {
+            let text = try String(contentsOf: sources.appending(path: path), encoding: .utf8)
+            for line in text.split(separator: "\n")
+            where line.contains(/"(forget|repair|--forget|--prune)"|forgetArguments/) {
+                found.insert(line.trimmingCharacters(in: .whitespaces))
+            }
+        }
+        #expect(
+            found == [
+                // Removes nothing but copies of a parent.
+                #"if !ids.isEmpty { try run(["forget", "--"] + ids, shortCommandLimit) }"#,
+                // In `Repository.tidyUp`.
+                "try run(Retention.forgetArguments, longCommandLimit)",
+                "public static let forgetArguments = [",
+                #""forget", "--tag", "\(tag),\(finished)", "--group-by", "host,tags","#,
+            ])
+    }
+}

@@ -1,0 +1,77 @@
+import Foundation
+
+/// Why restic failed, as far as its exit code tells.
+public enum ResticFailure: Equatable, Sendable {
+    /// There is no repository at this place.
+    case noRepository
+    /// Another restic is using the repository, or one was killed and left its lock.
+    case locked
+    /// The password does not open this repository.
+    case wrongPassword
+    /// restic was interrupted.
+    case stopped
+    /// Anything else. What code 3 means depends on the command.
+    case other(Int32)
+
+    /// Creates the failure for an exit code, or nil for 0, which is success.
+    public init?(exitCode: Int32) {
+        switch exitCode {
+        case 0: return nil
+        case 10: self = .noRepository
+        case 11: self = .locked
+        case 12: self = .wrongPassword
+        case 130: self = .stopped
+        default: self = .other(exitCode)
+        }
+    }
+
+    /// The most useful explanation in restic's output, or nil if there is none.
+    ///
+    /// If an SFTP connection fails, the final error is the same for every cause and only the output
+    /// of `ssh` helps. Otherwise that output is often just a greeting from the server. If restic was
+    /// stopped while it tried again and again, the last attempt says why.
+    public static func reason(in lines: [String]) -> String? {
+        var fromSSH: String?
+        var final: String?
+        var retry: String?
+        var other: String?
+        for line in lines {
+            if let match = line.wholeMatch(of: /subprocess [^:]+: (.+)/) {
+                let text = String(match.1)
+                // ssh also prints advice that has nothing to do with the failure.
+                if !text.hasPrefix("**"), !text.hasPrefix("Warning:") { fromSSH = text }
+            } else if let match = line.wholeMatch(of: /.* retrying after [^:]+: (.+)/) {
+                retry = String(match.1)
+            } else if case .exitError(let code, let message) = BackupMessage(line: line) {
+                if code != 130 { final = firstLine(of: message) }
+            } else if !line.hasPrefix("{"), !line.hasPrefix("signal interrupt received") {
+                let text = line.trimmingCharacters(in: .whitespaces)
+                if text.hasPrefix("Fatal: ") {
+                    final = firstLine(of: text)
+                } else if !text.isEmpty, text.prefixMatch(of: /\[[0-9:]+\]\s/) == nil {
+                    // Not one of the lines that show progress.
+                    other = text
+                }
+            }
+        }
+        if let final, !final.contains("unable to open repository"),
+            !final.contains("ssh command exited")
+        {
+            return final
+        }
+        return fromSSH ?? final ?? retry ?? other
+    }
+
+    /// Whether a line is about the connection to the destination, and not about a file that is backed up:
+    /// from `ssh`, such as the greeting of a server, or because restic tries something again.
+    static func isAboutDestination(_ line: String) -> Bool {
+        line.hasPrefix("subprocess ssh: ")
+            || line.prefixMatch(of: #/(Save|Load|Stat|List|Remove)\(.* retrying after /#) != nil
+    }
+
+    private static func firstLine(of message: String) -> String {
+        var text = message.prefix { $0 != "\n" }
+        while text.hasPrefix("Fatal: ") { text = text.dropFirst("Fatal: ".count) }
+        return String(text)
+    }
+}

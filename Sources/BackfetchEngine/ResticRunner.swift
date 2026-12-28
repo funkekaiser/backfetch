@@ -1,0 +1,139 @@
+import Darwin
+import Foundation
+import Synchronization
+
+/// Starts restic for one repository.
+public struct ResticRunner: Sendable {
+    /// The restic program.
+    public var executable: URL
+    /// Where the backup lives, as restic writes it.
+    public var repository: String
+    /// The repository password. restic reads it from stdin, because other programs of the same
+    /// user can see arguments and environment variables.
+    public var password: String
+    /// restic's cache.
+    public var cacheDirectory: URL
+    /// Storage credentials and the like. Nothing else is taken over from our own environment
+    /// except the few variables in `inheritedVariables`.
+    public var environment: [String: String] = [:]
+    /// Options that go before every command, such as `-o s3.region=…`.
+    public var options: [String] = []
+    /// Where restic runs, or nil for our own folder. For SFTP, ssh finds its settings there.
+    public var workingDirectory: URL?
+    /// How long restic may take to stop by itself before it is killed.
+    public var gracePeriod: TimeInterval = 10
+
+    private static let inheritedVariables = ["HOME", "USER", "LOGNAME", "TMPDIR"]
+    /// Not taken over from our environment. Otherwise a program named "ssh" in some other folder
+    /// could run in place of the one that belongs to macOS.
+    private static let searchPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+    /// How long the streams must be silent after the end of restic until we stop reading.
+    private static let silence: Duration = .seconds(5)
+
+    /// Creates a runner. Nothing is started yet.
+    public init(executable: URL, repository: String, password: String, cacheDirectory: URL) {
+        self.executable = executable
+        self.repository = repository
+        self.password = password
+        self.cacheDirectory = cacheDirectory
+    }
+
+    /// How restic ended.
+    public struct Exit: Equatable, Sendable {
+        /// restic's exit code, or 128 plus the signal that ended it.
+        public var code: Int32
+        /// Why we stopped it, or nil if it ended by itself.
+        public var stopReason: String?
+    }
+
+    /// Runs one command and waits until it ends. Blocks the calling thread.
+    ///
+    /// - Parameters:
+    ///   - arguments: the command and its arguments, without repository and password.
+    ///   - onLine: gets each line from stdout and stderr. Never called twice at the same time.
+    ///   - shouldStop: asked about once a second. A returned reason stops restic.
+    public func run(
+        _ arguments: [String],
+        onLine: @escaping @Sendable (String) -> Void,
+        shouldStop: () -> String? = { nil }
+    ) throws -> Exit {
+        let process = try ChildProcess(
+            executable: executable.path, arguments: ["--repo", repository] + options + arguments,
+            environment: childEnvironment(), workingDirectory: workingDirectory?.path)
+
+        // Both streams must be read at the same time, or restic blocks when one of them is full.
+        let gate = Mutex(())
+        let activity = Mutex((waitingLines: 0, last: ContinuousClock.now))
+        let deliver: @Sendable (String) -> Void = { line in
+            activity.withLock { $0.waitingLines += 1 }
+            gate.withLock { _ in onLine(line) }
+            activity.withLock { $0 = ($0.waitingLines - 1, .now) }
+        }
+        let readers = DispatchGroup()
+        Self.read(process.output, in: readers, onLine: deliver)
+        Self.read(process.errors, in: readers, onLine: deliver)
+        Self.send(password + "\n", to: process.input)
+
+        var stopReason: String?
+        var killTime: ContinuousClock.Instant?
+        while !process.waitForExit(seconds: 1) {
+            if let killTime {
+                // restic can ignore SIGINT while a read is blocked.
+                if ContinuousClock.now >= killTime { process.send(SIGKILL) }
+            } else if let reason = shouldStop() {
+                stopReason = reason
+                process.send(SIGINT)
+                killTime = .now + .seconds(gracePeriod)
+            }
+        }
+        let exitTime = ContinuousClock.now
+        // Read everything that restic wrote, however long that takes. Only then stop, because a
+        // child of restic, such as ssh, can keep the streams open.
+        while readers.wait(timeout: .now() + 0.2) == .timedOut {
+            let (waitingLines, last) = activity.withLock { $0 }
+            if waitingLines == 0, max(last, exitTime).duration(to: .now) >= Self.silence { break }
+        }
+        return Exit(code: process.exitCode, stopReason: stopReason)
+    }
+
+    private func childEnvironment() -> [String: String] {
+        let own = ProcessInfo.processInfo.environment
+        var result = own.filter { Self.inheritedVariables.contains($0.key) }
+        result["PATH"] = Self.searchPath
+        result["RESTIC_CACHE_DIR"] = cacheDirectory.path
+        return result.merging(environment) { _, new in new }
+    }
+
+    private static func send(_ text: String, to handle: FileHandle) {
+        // Without this, a restic that has already ended would take us down with SIGPIPE.
+        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+        // If restic is gone, its exit code tells the story, so an error here is not interesting.
+        try? handle.write(contentsOf: Data(text.utf8))
+        try? handle.close()
+    }
+
+    private static func read(
+        _ handle: FileHandle, in group: DispatchGroup,
+        onLine: @escaping @Sendable (String) -> Void
+    ) {
+        group.enter()
+        Thread.detachNewThread {
+            defer { group.leave() }
+            var pending = Data()
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            while true {
+                // Not `FileHandle.read(upToCount:)`, which waits until it has that much. Local
+                // copies would be removed, and a full disk noticed, seconds too late.
+                let count = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)
+                if count < 0, errno == EINTR { continue }
+                if count <= 0 { break }
+                pending.append(contentsOf: buffer[..<count])
+                while let end = pending.firstIndex(of: UInt8(ascii: "\n")) {
+                    onLine(String(decoding: pending[pending.startIndex..<end], as: UTF8.self))
+                    pending = Data(pending[(end + 1)...])
+                }
+            }
+            if !pending.isEmpty { onLine(String(decoding: pending, as: UTF8.self)) }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+{"message_type":"verbose_status","action":"scan_finished","item":"","duration":0.001277875,"data_size":90000003,"data_size_in_repo":0,"metadata_size":0,"metadata_size_in_repo":0,"total_files":61}
+{"message_type":"verbose_status","action":"new","item":"/Users/example/a/00.bin","duration":0.00509325,"data_size":1500000,"data_size_in_repo":1500201,"metadata_size":0,"metadata_size_in_repo":0,"total_files":0}
+{"message_type":"excluded_item","item":"/Users/example/a/skip.tmp"}
+{"message_type":"verbose_status","action":"new","item":"/Users/example/a/","duration":2.95280925,"data_size":0,"data_size_in_repo":0,"metadata_size":30193,"metadata_size_in_repo":4895,"total_files":0}
+{"message_type":"summary","files_new":60,"files_changed":0,"files_unmodified":0,"dirs_new":10,"dirs_changed":0,"dirs_unmodified":0,"data_blobs":100,"tree_blobs":11,"data_added":90034502,"data_added_packed":90018982,"total_files_processed":60,"total_bytes_processed":90000000,"total_duration":7.082610708,"backup_start":"2026-12-27T23:11:47.298903+01:00","backup_end":"2026-12-27T23:11:54.381542+01:00","snapshot_id":"dd81465f0af69cf7e54f739ff7f3b3ff34b2e7cfe7ed37b41dcfade0056ebc57"}

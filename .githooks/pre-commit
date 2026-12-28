@@ -1,0 +1,3 @@
+#!/bin/bash
+# Quick checks only; the full gate runs before a push.
+exec make --no-print-directory lint

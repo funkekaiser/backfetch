@@ -1,0 +1,82 @@
+# Architecture
+
+How the code is organised and why. What to build, in which order, and the rules that protect data are in
+[plan.md](plan.md).
+
+## Modules
+
+```
+backfetch (CLI)   BackfetchHelper   BackfetchApp        planned; thin: input, output
+        └────────────────┼────────────────┘
+                  BackfetchEngine                       touches the Mac: processes, files,
+                         │                              Keychain, volumes, iCloud
+                  BackfetchCore                         pure: types, parsing, decisions
+```
+
+Arrows point down only. SwiftPM enforces this, because each target lists what it may import.
+
+| Target | Contains | Must not |
+|---|---|---|
+| `BackfetchCore` | config and status types, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
+| `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, one backup from start to end | print, or know about a user interface |
+| `backfetch`, `BackfetchHelper`, `BackfetchApp` (planned) | arguments, text, windows, scheduling | contain backup logic |
+
+To evict a file means to remove its local copy. The file itself stays in iCloud.
+
+**Why two libraries:** the rules that protect data sit in Core, where every case can be tested in
+milliseconds without a disk, network or iCloud. Anything Core needs from outside (time, free
+space, restic's output) is passed in as a value.
+
+## One backup
+
+1. Take the lock, so that the helper and the command line never run at the same time. Refuse settings
+   from another Mac or account.
+2. Find the destination and open the repository. A disconnected disk ends here as "waiting".
+   Remove stale locks and choose the newest readable snapshot as the parent.
+3. Scan the sources for iCloud-only files, and for local files that may have changed without restic
+   noticing it. If there are any of the latter, make a copy of the parent without them. If some
+   iCloud-only files are too large for the free space, look them up in the parent, and leave out those
+   that restic would have to download.
+4. Allow downloads for this process, then spawn restic, which inherits that.
+5. Turn restic's output lines into `BackupMessage` values for `BackupReport`. Meanwhile evict finished
+   files that were iCloud-only before, look at disk images and similar files right after they were read,
+   and stop restic if space runs out or nothing moves for a long time. Then remove the copy of the
+   parent.
+6. `BackupReport` decides: complete, incomplete or failed. With files left out in step 3, or in use while
+   they were read, it is at most incomplete. Read the snapshot back to confirm it.
+7. Save the status, because the next steps can take hours and may be cut short.
+8. Label the snapshot, unless the backup failed or something was missed that cannot be named.
+9. If it is due, tidy up (`Repository.tidyUp`). Damage changes the status to incomplete. After a failed
+   backup, this happens only if the backup disk is full, and if it is not due, only `prune` runs.
+10. Save the status again.
+
+## Decisions
+
+| Decision | Reason |
+|---|---|
+| Unknown restic output is kept in the status, and while there is any, no missing file is excused | a format change must be noticed, not hidden |
+| Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
+| A snapshot has to be released for removal with `finished`, all tags in one call | if anything goes wrong before that, it is kept too long and not lost |
+| If a label cannot be set, that is not reported | the snapshot is only kept for longer |
+| The label contains a hash of what was missed | with one label for all incomplete backups, evening backups without a disk would replace the morning ones that have it |
+| A file with a doubtful copy in the snapshot counts as another gap than a missing one | a copy that may be unusable is better than none |
+| The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
+| What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
+| Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
+| Time limits do not count sleep | a check that takes hours would never end in time on a laptop |
+| Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
+| In the list of files to be read in full, a folder stands for its files if all of them are meant | `rewrite` compares every file with every entry, so a long list is slow |
+| Files are looked up in a list of the whole snapshot | `restic ls` compares every file with every path, so asking for many is slower than reading the whole list. We read the times only of the files that we look for |
+| restic's output is read with `read` | `FileHandle.read(upToCount:)` waits for 64 KB, so files were evicted seconds too late |
+| `--force` if there is no parent | otherwise restic chooses one itself, maybe one that is not ours |
+| `--time` with the start of the scan, and `TZ=UTC` | a change between the scan and the start of restic would be lost; local time has one hour twice in autumn |
+| Files are compared with what restic noted, not with our scan | the scan can be hours older, and a change before the reading does no harm |
+| Files that are too large are looked up in the parent by size, exact time and inode | that is what restic compares with `--ignore-ctime`; with any other rule it would download a file that we expect it to skip |
+| Downloads may use 85 % of the space above the floor, and the three largest files must fit in it together | restic reads two files at a time and a third may still be waiting for its eviction; the rest is for small files and for restic's temporary files |
+| Files are evicted on threads of their own, not on a dispatch queue | a queue starts nothing while its shared threads are all blocked, and the files would stay on a nearly full disk |
+| restic is started with `posix_spawn` | `Foundation.Process` changes the Unicode form of names such as "ü" in arguments, so exclusions would not match |
+| restic gets a fixed `PATH` with only the folders of macOS | a program named `ssh` in another folder could otherwise run with our access to files |
+| Development tools: Xcode's `swift format`, and `shellcheck` | one formatter that is also the linter, nothing to keep in sync |
+| Warnings are errors, Swift 6 language mode | the compiler finds data races |
+
+Add a row when a choice would otherwise puzzle the next reader, and for every library.

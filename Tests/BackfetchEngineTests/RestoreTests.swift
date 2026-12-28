@@ -1,0 +1,218 @@
+import BackfetchCore
+import Foundation
+import Testing
+
+@testable import BackfetchEngine
+
+struct RestoreTests {
+    /// Kept here so that the folder lives as long as the test.
+    private let scratch: Scratch
+    private let repository: Repository
+    private let source: String
+    private var target: URL { scratch.url.appending(path: "restored") }
+
+    init() throws {
+        scratch = try Scratch()
+        repository = Repository(restic: scratch.restic())
+        source = scratch.url.appending(path: "source").path
+        try scratch.write("plain", to: "source/plain")
+        #expect(try repository.output(["init"]).exit.code == 0)
+    }
+
+    private func backUp() throws -> String {
+        let arguments = ResticArguments.backup(
+            sources: [source], host: "mac", time: .now, parent: .nothing, exclusions: [],
+            ignoreCtime: true)
+        let (exit, lines) = try repository.output(arguments)
+        #expect(exit.code == 0)
+        // Not the newest in the list, because two can have the same time.
+        let ids = lines.compactMap { line in
+            if case .summary(let summary) = BackupMessage(line: line) {
+                summary.snapshotID
+            } else {
+                nil
+            }
+        }
+        return try #require(ids.first)
+    }
+
+    /// Foundation's file functions change the spelling of "ü", so this uses the system call.
+    private func writeRaw(_ name: String) throws {
+        let file = Darwin.open("\(source)/\(name)", O_WRONLY | O_CREAT | O_EXCL, 0o644)
+        guard file >= 0 else { throw POSIXFailure("open") }
+        let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+        try handle.write(contentsOf: Data("content of \(name)".utf8))
+        try handle.close()
+    }
+
+    /// Bytes, because two spellings of "ü" are equal as strings.
+    private func names(in folder: String) throws -> Set<[UInt8]> {
+        guard let stream = opendir(folder) else { throw POSIXFailure("opendir") }
+        defer { closedir(stream) }
+        var names: Set<[UInt8]> = []
+        while let entry = readdir(stream) {
+            let length = Int(entry.pointee.d_namlen)
+            names.insert(
+                withUnsafeBytes(of: entry.pointee.d_name) { Array($0.prefix(length)) })
+        }
+        return names.subtracting([Array(".".utf8), Array("..".utf8)])
+    }
+
+    /// Every odd name has a neighbour that a badly escaped pattern would match as well, or instead.
+    @Test func restoresExactlyTheRequestedFilesWhateverTheirNames() throws {
+        let odd = [
+            "a b", "end ", "[x]", "s*r", "*", "**", "q?", "back\\slash", "\\*", "$HOME", "$$",
+            "new\nline", "\u{FC}ber", "scho\u{308}n", "nb\u{A0}", "cr\r", "#h", "!n", "-dash",
+        ]
+        let neighbours = [
+            "end", "x", "star", "qu", "backslash", "$", "new line", "newline", "uber", "nb", "cr",
+        ]
+        for name in odd + neighbours { try writeRaw(name) }
+        #expect(try names(in: source).isSuperset(of: odd.map { Array($0.utf8) }))
+
+        let result = try repository.restore(
+            odd.map { "\(source)/\($0)" }, from: backUp(), into: target)
+        #expect(result == .complete)
+        #expect(try names(in: target.path + source) == Set(odd.map { Array($0.utf8) }))
+        for name in odd {
+            let content = FileManager.default.contents(atPath: "\(target.path)\(source)/\(name)")
+            #expect(content == Data("content of \(name)".utf8), "\(name)")
+        }
+    }
+
+    @Test func restoresAFolderWithEverythingInIt() throws {
+        try scratch.write("1", to: "source/Fotos [ü]* $x/deep/er/1.txt")
+        try scratch.write("2", to: "source/Fotos [ü]* $x/2.txt")
+        let folder = "\(source)/Fotos [ü]* $x"
+        // As the snapshot spells it: Foundation created the folder.
+        let stored = folder.decomposedStringWithCanonicalMapping
+        #expect(
+            try repository.restore([stored + "/", source + "/plain"], from: backUp(), into: target)
+                == .complete)
+        #expect(
+            FileManager.default.contentsEqual(atPath: folder, andPath: target.path + folder))
+        #expect(
+            FileManager.default.contentsEqual(
+                atPath: source + "/plain", andPath: target.path + source + "/plain"))
+    }
+
+    @Test func restoresAWholeSnapshot() throws {
+        #expect(try repository.restore(["/"], from: backUp(), into: target) == .complete)
+        #expect(
+            FileManager.default.contentsEqual(atPath: source, andPath: target.path + source))
+    }
+
+    @Test func restoresALinkThatPointsNowhere() throws {
+        try FileManager.default.createSymbolicLink(
+            atPath: source + "/link", withDestinationPath: "nowhere")
+        #expect(
+            try repository.restore([source + "/link"], from: backUp(), into: target) == .complete)
+    }
+
+    /// restic cannot leave a lock on a read-only disk and tries for 15 minutes.
+    @Test func restoresFromARepositoryThatCannotBeWrittenTo() throws {
+        let id = try backUp()
+        let locks = scratch.url.appending(path: "repo/locks").path
+        #expect(chmod(locks, 0o500) == 0)
+        defer { chmod(locks, 0o700) }
+        #expect(try repository.snapshots().map(\.id) == [id])
+        #expect(try repository.restore([source], from: id, into: target) == .complete)
+        try repository.check(part: "1/1")
+    }
+
+    // MARK: - Never overwriting
+
+    @Test func refusesAFolderThatExists() throws {
+        let id = try backUp()
+        try scratch.write("mine", to: "restored/mine.txt")
+        #expect(throws: RestoreError.folderExists(target.path)) {
+            try repository.restore([source], from: id, into: target)
+        }
+        #expect(try names(in: target.path) == [Array("mine.txt".utf8)])
+
+        let link = scratch.url.appending(path: "link")
+        try FileManager.default.createSymbolicLink(
+            at: link, withDestinationURL: scratch.url.appending(path: "nowhere"))
+        #expect(throws: RestoreError.folderExists(link.path)) {
+            try repository.restore([source], from: id, into: link)
+        }
+    }
+
+    // MARK: - Reporting gaps
+
+    @Test func reportsARequestedPathThatIsNotInTheSnapshot() throws {
+        let missing = source + "/missing"
+        #expect(
+            try repository.restore([source + "/plain", missing], from: backUp(), into: target)
+                == .incomplete(
+                    missed: [.init(path: missing, reason: "It is not in this snapshot.")],
+                    reason: nil))
+        #expect(try names(in: target.path + source) == [Array("plain".utf8)])
+    }
+
+    /// Most Mac disks ignore case and restic does not. "FOTOS" matches nothing, but it seems to be
+    /// there once a part of "Fotos" has been restored.
+    @Test func reportsAFolderThatIsOnlyThereInAnotherSpelling() throws {
+        try scratch.write("1", to: "source/Fotos/1")
+        try scratch.write("2", to: "source/Fotos/2")
+        let wrong = source + "/FOTOS"
+        #expect(
+            try repository.restore([wrong, source + "/Fotos/1"], from: backUp(), into: target)
+                == .incomplete(
+                    missed: [.init(path: wrong, reason: "It is not in this snapshot.")],
+                    reason: nil))
+    }
+
+    @Test func leavesNoFolderBehindWhenNothingWasRestored() throws {
+        let id = try backUp()
+        #expect(throws: RestoreError.notInSnapshot(["/missing"])) {
+            try repository.restore(["/missing"], from: id, into: target)
+        }
+        #expect(throws: RepositoryError.self) {
+            try repository.restore(
+                [source], from: String(repeating: "0", count: 64), into: target)
+        }
+        #expect(throws: RestoreError.nothingRequested) {
+            try repository.restore([], from: id, into: target)
+        }
+        #expect(throws: RestoreError.invalidPath("plain")) {
+            try repository.restore(["plain"], from: id, into: target)
+        }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
+    @Test func reportsAFileThatIsDamagedInTheRepository() throws {
+        let big = Data((0..<200_000).map { _ in UInt8.random(in: 0...255) })
+        try big.write(to: URL(filePath: source + "/big"))
+        let id = try backUp()
+        try damageTheLargestPack()
+
+        let result = try repository.restore([source], from: id, into: target)
+        guard case .incomplete(let missed, .some) = result else {
+            Issue.record("expected incomplete with a reason, got \(result)")
+            return
+        }
+        #expect(missed.map(\.path) == [source + "/big"])
+        #expect(
+            FileManager.default.contentsEqual(
+                atPath: source + "/plain", andPath: target.path + source + "/plain"))
+    }
+
+    private func damageTheLargestPack() throws {
+        let data = scratch.url.appending(path: "repo/data").path
+        let packs = try FileManager.default.subpathsOfDirectory(atPath: data).map {
+            data + "/" + $0
+        }
+        let largest = try #require(
+            try packs.max {
+                try FileManager.default.attributesOfItem(atPath: $0)[.size] as? Int ?? 0
+                    < FileManager.default.attributesOfItem(atPath: $1)[.size] as? Int ?? 0
+            })
+        #expect(chmod(largest, 0o600) == 0)
+        let handle = try #require(FileHandle(forWritingAtPath: largest))
+        // Near the end of the data, so that the other, smaller file in the pack stays intact.
+        try handle.seek(toOffset: 100_000)
+        try handle.write(contentsOf: Data(repeating: 0, count: 64))
+        try handle.close()
+    }
+}

@@ -1,0 +1,4 @@
+{"message_type":"error","error":{"message":"decrypting blob \u003cdata/9846e789\u003e from pack 1b69e45918683c8a44e5660f492ce3a3e4e9b3100b37737b70d6766378af0e08 failed: ciphertext verification failed"},"during":"restore","item":"/Users/example/big"}
+{"message_type":"error","error":{"message":"lchown /Users/example/out/Users/example/big: no such file or directory"},"during":"restore","item":"/Users/example/big"}
+{"message_type":"summary","total_files":2,"files_restored":9,"total_bytes":102402,"bytes_restored":2}
+{"message_type":"exit_error","code":1,"message":"Fatal: There were 2 errors"}

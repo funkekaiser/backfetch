@@ -1,0 +1,153 @@
+import Testing
+
+@testable import BackfetchCore
+
+/// There are 15 GB free and 5 GB of them have to stay, so downloads may use 8.5 GB.
+struct DownloadPlanTests {
+    private let modified = FileState.Timestamp(seconds: 1_790_000_000, nanoseconds: 123_456_789)
+
+    private func file(_ path: String, _ megabytes: Int64) -> ICloudFile {
+        ICloudFile(
+            path: path,
+            state: FileState(
+                size: megabytes * 1_000_000, modified: modified, changed: modified,
+                isRegularFile: true,
+                isICloudOnly: true, inode: 7))
+    }
+
+    private func plan(_ files: [ICloudFile], freeGigabytes: Int64 = 15) -> DownloadPlan {
+        DownloadPlan(files: files, freeSpace: freeGigabytes * 1_000_000_000, floor: 5_000_000_000)
+    }
+
+    /// The file as `restic ls --json` shows it.
+    private func saved(
+        _ path: String, _ megabytes: Int64, time: String = "2026-09-21T16:13:20.123456789+02:00",
+        inode: Int = 7
+    ) throws -> SnapshotFile {
+        try #require(
+            SnapshotFile(
+                line: #"{"type":"file","path":"\#(path)","size":\#(megabytes * 1_000_000),"#
+                    + #""mtime":"\#(time)","ctime":"\#(time)","inode":\#(inode)}"#))
+    }
+
+    @Test func aFileThatIsTooLargeIsLeftOutAndNamed() {
+        let plan = plan([file("/small", 10), file("/fits", 8_500), file("/large", 8_501)])
+        #expect(plan.leftOut.map(\.path) == ["/large"])
+        #expect(
+            plan.leftOut.first?.reason
+                == "It is only in iCloud and has to be downloaded for the backup, which needs 8.5 GB "
+                + "of space. This Mac has 15 GB free, and the backup may use 8.5 GB of that. Free up "
+                + "some space.")
+        #expect(plan.hasDownloads)
+    }
+
+    /// restic reads two at a time, and a third may still have to be evicted.
+    @Test func theLargestThreeMustFitTogether() {
+        #expect(plan([file("/a", 4000), file("/b", 3000), file("/c", 1500)]).leftOut.isEmpty)
+        let tooMuch = plan([
+            file("/a", 4000), file("/b", 3000), file("/c", 1501), file("/d", 1500),
+        ])
+        #expect(tooMuch.leftOut.map(\.path) == ["/a"])
+        #expect(tooMuch.leftOut.first?.reason.contains("together with the other large") == true)
+    }
+
+    /// They are evicted one by one, so any number can follow.
+    @Test func manyFilesNeedNotFitAtOnce() {
+        let plan = plan((0..<100).map { file("/\($0)", 2000) })
+        #expect(plan.leftOut.isEmpty && plan.filesToLookUp.isEmpty)
+    }
+
+    /// Otherwise a file could wait for ever for others that are not downloaded at all.
+    @Test func unchangedFilesTakeNoSpace() throws {
+        var plan = plan([file("/a", 4000), file("/b", 4000), file("/c", 8000), file("/d", 400)])
+        #expect(plan.filesToLookUp.map(\.path) == ["/c", "/a", "/b"])
+        plan.skipUnchanged(since: [try saved("/a", 4000), try saved("/b", 4000)])
+        #expect(plan.leftOut.isEmpty)
+    }
+
+    @Test func whatResticWouldReadAgainIsNotUnchanged() throws {
+        for other in [
+            try saved("/a", 9001), try saved("/b", 9000), try saved("/a", 9000, inode: 8),
+            try saved("/a", 9000, time: "2026-09-21T16:13:20.123456788+02:00"),
+            try saved("/a", 9000, time: "2026-09-21T14:13:20Z"),
+        ] {
+            var plan = plan([file("/a", 9000)])
+            plan.skipUnchanged(since: [other])
+            #expect(plan.leftOut.count == 1, "\(other)")
+        }
+        var plan = plan([file("/a", 9000)])
+        plan.skipUnchanged(since: [try saved("/a", 9000)])
+        #expect(plan.leftOut.isEmpty && !plan.hasDownloads)
+    }
+
+    @Test func theSpellingOfUmlautsCounts() throws {
+        var plan = plan([file("/\u{fc}", 9000)])
+        plan.skipUnchanged(since: [try saved("/u\u{308}", 9000)])
+        #expect(plan.leftOut.count == 1)
+        plan.skipUnchanged(since: [try saved("/\u{fc}", 9000)])
+        #expect(plan.leftOut.isEmpty)
+    }
+
+    @Test(arguments: [5, 4] as [Int64])
+    func belowTheFloorNothingIsDownloaded(freeGigabytes: Int64) {
+        let plan = plan([file("/a", 1), file("/empty", 0)], freeGigabytes: freeGigabytes)
+        #expect(plan.leftOut.map(\.path) == ["/a"])
+        // The empty file needs no space.
+        #expect(!plan.hasDownloads)
+        #expect(DownloadPlan(files: [], freeSpace: 1, floor: 2).hasDownloads == false)
+    }
+
+    /// Free space that cannot be measured counts as endless.
+    @Test func copesWithVeryLargeNumbers() {
+        let huge = ICloudFile(
+            path: "/a",
+            state: FileState(
+                size: .max, modified: modified, changed: modified, isRegularFile: true,
+                isICloudOnly: true, inode: 1))
+        let plan = DownloadPlan(
+            files: [huge, huge, huge, file("/b", 9000)], freeSpace: .max, floor: 5_000_000_000)
+        #expect(plan.leftOut.count == 3)
+    }
+
+    @Test func readsOnlyFilesFromAListing() throws {
+        #expect(
+            try saved("/a", 1, time: "1959-12-31T23:59:59.5Z").modified
+                == .init(seconds: -315_619_201, nanoseconds: 500_000_000))
+        for line in [
+            #"{"type":"dir","path":"/a","mtime":"2026-09-21T14:13:20Z","inode":7}"#,
+            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20Z","ctime":"2026-09-21T14:13:20Z"}"#,
+            #"{"type":"file","path":"/a","size":1,"mtime":"yesterday","ctime":"2026-09-21T14:13:20Z","inode":7}"#,
+            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20Z","inode":7}"#,
+            #"{"message_type":"snapshot","id":"abc"}"#, "warning",
+        ] {
+            #expect(SnapshotFile(line: line) == nil, "\(line)")
+        }
+    }
+
+    /// Every line of a large snapshot is looked at for a few files. Reading the times takes far longer
+    /// than the rest.
+    @Test func linesThatNobodyWantsAreQuick() {
+        let line =
+            #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20.123456789+02:00","ctime":"2026-09-21T14:13:20.123456789+02:00","inode":7}"#
+        func time(isWanted: Bool) -> Duration {
+            ContinuousClock().measure {
+                for _ in 0..<2000 {
+                    #expect((SnapshotFile(line: line) { _ in isWanted } != nil) == isWanted)
+                }
+            }
+        }
+        #expect(time(isWanted: false) * 2 < time(isWanted: true))
+    }
+
+    @Test func leavingOutIsNeverComplete() {
+        let items = [MissedItem(path: "/a", reason: "large")]
+        let other = MissedItem(path: "/b", reason: "locked")
+        let complete = BackupResult.complete(snapshotID: "abc", vanished: ["/c"])
+        #expect(complete.withGaps([]) == complete)
+        #expect(complete.withGaps(items) == .incomplete(snapshotID: "abc", missed: items))
+        #expect(
+            BackupResult.incomplete(snapshotID: "abc", missed: [other]).withGaps(items)
+                == .incomplete(snapshotID: "abc", missed: [other] + items))
+        #expect(BackupResult.failed(reason: "x").withGaps(items) == .failed(reason: "x"))
+    }
+}

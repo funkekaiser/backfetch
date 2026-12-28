@@ -100,7 +100,8 @@ measured. Above that margin, only restic's own words count, and any other reason
 
 After any other problem, the clean-up is tried again a day later, also if it was stopped or if something else
 used the backup, such as a restore. If the size limit was raised since then, the next backup tries it. The
-status names the problem and the time of the next try. If the user or a shutdown has stopped it once, nothing is
+status names the problem and the time of the next try. Too little space is no longer a problem as soon as a
+backup fits again. If the user or a shutdown has stopped it once, nothing is
 wrong, so that is no notification. If it happens again, it is one, because otherwise nobody would hear of a
 check that never ends. After a sign of damage, a stopped check is tried again with the next backup.
 

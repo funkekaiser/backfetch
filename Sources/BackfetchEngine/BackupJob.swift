@@ -252,6 +252,13 @@ public struct BackupJob: Sendable {
         if stop.now() != nil { return }
         // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
         let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
+        let solvable = [RepositoryError.tooLittleSpace, .noCompleteBackup].map(\.description)
+        if let problem = status.tidyUpProblem, solvable.contains(problem),
+            backup.mustBeFree == nil, let bytes = try? missing(), bytes <= 0
+        {
+            // For example because the user has deleted files. Otherwise the warning would stay until the next turn.
+            status.recordEnoughSpace()
+        }
         if status.isTidyUpDue(
             now: attempt.start, sizeLimit: configuration.sizeLimit,
             isSpaceShort: ((try? missing()) ?? 0) > 0)

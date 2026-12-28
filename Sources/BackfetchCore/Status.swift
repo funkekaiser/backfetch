@@ -128,6 +128,13 @@ extension Status {
         nextTidyUp = now + days * Self.day
     }
 
+    /// Takes note that the ``tidyUpProblem`` was too little space, and that there is enough now. The next tidy-up
+    /// stays as planned.
+    public mutating func recordEnoughSpace() {
+        tidyUpProblem = nil
+        failedSizeLimit = nil
+    }
+
     /// The ``tidyUpProblem`` if the user or a shutdown has stopped it.
     public static let stoppedTidyUp = "The last clean-up was stopped before it finished."
     /// The same if that happens again and again. Then nobody would hear of damage or a full server.

@@ -289,7 +289,11 @@ extension BackupJobTests {
         }
         #expect(try count("check") == 1 && count("backup") == 4)
         try FileManager.default.removeItem(atPath: scratch.path(of: "source/new"))
-        #expect(try backUp(4).lastAttempt?.outcome == .complete(vanished: []))
+        let status = try backUp(4)
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        // The warning goes too, and not only with the next clean-up.
+        #expect(!status.needsAttention(now: Self.start + 5 * 3600))
+        #expect(try count("check") == 1)
         withExtendedLifetime(disk) {}
     }
 
@@ -462,5 +466,20 @@ extension BackupJobTests {
         let status = try backUp(3)
         #expect(status.tidyUpProblem == nil)
         #expect(try times().first == old[1] && count("check") == 2)
+    }
+
+    /// Without another clean-up, because nothing has to go.
+    @Test func aLimitThatIsHighEnoughEndsTheWarning() throws {
+        try setUp()
+        let old = try makeHistory(old: [3, 3])
+        try scratch.writeRandomFile("source/new", megabytes: 5)
+        var changed = try configuration()
+        changed.sizeLimit = 4_000_000
+        try save(changed)
+        #expect(try backUp(0).needsAttention(now: Self.start))
+        changed.sizeLimit = nil
+        try save(changed)
+        #expect(try !backUp(1).needsAttention(now: Self.start + 3600))
+        #expect(try times().prefix(2) == old[...] && count("check") == 1)
     }
 }

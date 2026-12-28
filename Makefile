@@ -1,9 +1,9 @@
 # Entry point for everything. `make gate` is what every commit on main must pass.
 .DEFAULT_GOAL := help
-.PHONY: help build test stress fmt lint gate hooks restic spike clean
+.PHONY: help build app test stress fmt lint gate hooks restic spike clean
 
 SWIFT_DIRS := Package.swift Sources Tests
-SHELL_FILES := $(wildcard scripts/*.sh spike/*.sh) $(wildcard .githooks/*)
+SHELL_FILES := $(wildcard scripts/*.sh spike/*.sh) $(wildcard .githooks/*) packaging/backfetch
 STRICT := -Xswiftc -warnings-as-errors
 
 help:  ## list targets
@@ -11,6 +11,9 @@ help:  ## list targets
 
 build:  ## compile; warnings are errors
 	swift build $(STRICT)
+
+app:  ## build build/Backfetch.app (SIGN_ID=<name of a certificate>)
+	scripts/build-app.sh
 
 test: restic  ## run all tests (with the real restic, in temporary folders)
 	swift test $(STRICT)
@@ -38,5 +41,5 @@ restic:  ## download the pinned restic, if it is not there yet
 spike:  ## rerun the iCloud proof (needs iCloud Drive; about a minute)
 	spike/run.sh
 
-clean:  ## remove Swift build output (keeps restic and the spike helper)
+clean:  ## remove Swift build output (keeps restic, the app and the spike helper)
 	swift package clean

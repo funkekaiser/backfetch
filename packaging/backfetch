@@ -1,0 +1,4 @@
+#!/bin/sh
+# The Terminal command. It can be linked from a folder in PATH, so it first finds the app that it is in.
+self=$(/bin/realpath "$0") || exit 1
+exec "${self%/Resources/*}/MacOS/Backfetch" cli "$@"

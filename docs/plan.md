@@ -260,8 +260,8 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
 
 - **Nobody answers when macOS asks about a folder:** after 60 seconds the backup has **failed** and names it.
 - **A folder is refused,** also deep inside another one: the backup of the rest is **incomplete** and names it.
-- Both show at once, as a notification and in the menu bar, until solved. The notification comes again once
-  a day. Neither counts as a complete backup or replaces one.
+- Both show at once, as a notification and in the menu bar, until solved. The notification comes when a problem
+  starts or changes its kind, then once a day. Neither counts as a complete backup or replaces one.
 - Warn when the last *complete* backup is too old, and after 30 days without a clean check: damage could go
   unnoticed. Offer to leave out a file that can never be read. Notify only when something needs attention.
 

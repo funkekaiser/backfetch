@@ -7,18 +7,17 @@ struct Notice: Equatable {
     var text: String
 }
 
-/// Decides when to notify: at once about a new problem, then once a day until it is solved. Never about a
-/// backup that went well.
+/// Decides when to notify: at once about a new kind of problem, then once a day until it is solved. Never about
+/// a backup that went well.
 struct NoticeSchedule {
     private static let day: TimeInterval = 24 * 60 * 60
 
-    /// A reason to notify. Two failures are the same problem if they only differ in numbers.
+    /// The kinds. Which files are missed can change every hour, and that alone is no reason to notify again.
     private enum Problem: Hashable {
         case unreadable
         case noBackupYet
-        case failed(String)
+        case failed
         case incomplete
-        case missed(String)
         case damaged
         case cannotTidyUp
         case tooOld
@@ -65,9 +64,8 @@ struct NoticeSchedule {
         var problems: Set<Problem> = []
         switch status.lastAttempt?.outcome {
         case nil: problems.insert(.noBackupYet)
-        case .failed(let reason): problems.insert(.failed(reason.filter { !$0.isNumber }))
-        case .incomplete(let missed) where missed.isEmpty: problems.insert(.incomplete)
-        case .incomplete(let missed): problems.formUnion(missed.map { .missed($0.path) })
+        case .failed: problems.insert(.failed)
+        case .incomplete: problems.insert(.incomplete)
         case .complete, .waitingForDisk: break
         }
         if status.damage != nil { problems.insert(.damaged) }

@@ -40,9 +40,9 @@ struct NoticeScheduleTests {
         #expect(hours { .known(.idle(status(outcome, at: $0))) } == [0, 24, 48])
     }
 
-    @Test func atOnceAboutSomethingNew() {
+    @Test func atOnceAboutAnotherKindOfProblem() {
         let files = [MissedItem(path: "/a", reason: ""), .init(path: "/b", reason: "")]
-        // The second file from hour 5 on, a failure from hour 9 on.
+        // Another file from hour 5 on is the same kind of problem, a failure from hour 9 on is not.
         let found = hours(
             { hour in
                 let outcome: Status.Outcome =
@@ -51,7 +51,7 @@ struct NoticeScheduleTests {
                     : .failed(reason: "\(hour) GB are missing.")
                 return .known(.idle(status(outcome, at: hour)))
             }, count: 40)
-        #expect(found == [0, 5, 9, 33])
+        #expect(found == [0, 9, 33])
     }
 
     @Test func atOnceAgainAfterItWasSolved() {

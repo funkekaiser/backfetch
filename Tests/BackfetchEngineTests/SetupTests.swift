@@ -566,6 +566,42 @@ struct SetupTests {
         }
     }
 
+    /// Without intact settings, setup begins again, but there can be backups with this key.
+    @Test(arguments: ["damaged", nil])
+    func aKeyFromBeforeIsOnlyForTheOwnerInSetupToo(content: String?) async throws {
+        try await finish()
+        let file = fixture.store.folder.appending(path: FileName.config)
+        try FileManager.default.removeItem(at: file)
+        if let content { try Data(content.utf8).write(to: file) }
+        let other = scratch.url.appending(path: "other")
+        let refused = fixture.setup { throw OwnerNotConfirmed(reason: "no") }
+        try await refused.prepare(.folder(other))
+        await #expect(throws: OwnerNotConfirmed(reason: "no")) {
+            try await refused.recoverySheet(forSetup: true)
+        }
+        let asked = Mutex(0)
+        let setup = fixture.setup { asked.withLock { $0 += 1 } }
+        try await setup.prepare(.folder(other))
+        #expect(try await setup.recoverySheet(forSetup: true).key == fixture.savedKey)
+        #expect(asked.withLock { $0 } == 1)
+    }
+
+    @Test func aNewKeyIsShownWithoutAQuestionUntilSetupIsFinished() async throws {
+        let asked = Mutex(0)
+        let setup = fixture.setup { asked.withLock { $0 += 1 } }
+        // Going back to choose another place changes nothing.
+        for place in ["other", "disk"] {
+            try await setup.prepare(.folder(scratch.url.appending(path: place)))
+            _ = try await setup.recoverySheet(forSetup: true)
+        }
+        #expect(asked.withLock { $0 } == 0)
+        try await setup.finishSetup(
+            keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
+        try await setup.prepare(.folder(scratch.url.appending(path: "third")))
+        _ = try await setup.recoverySheet(forSetup: true)
+        #expect(asked.withLock { $0 } == 1)
+    }
+
     @Test func takesTheKeyAgainWhenTheOldEntryCannotBeRead() async throws {
         try await finish()
         let key = try fixture.savedKey

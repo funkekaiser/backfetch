@@ -72,8 +72,8 @@ public protocol Backend: StoredBackups {
     /// Folders that cannot be opened, and those whose list of contents is only in iCloud, are not in it.
     func filesSize(_ selection: Selection) async throws -> Int64
 
-    /// The sheet with the recovery key, to print. Once setup is finished, macOS first asks for Touch ID or the
-    /// password, and this throws if the user cancels.
+    /// The sheet with the recovery key, to print. Unless the key was made in this setup, macOS first asks for
+    /// Touch ID or the password, and this throws if the user cancels.
     ///
     /// Do not keep it, or save it anywhere.
     ///

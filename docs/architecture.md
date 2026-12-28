@@ -123,7 +123,8 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
    again. The settings do the same after a change between "My files" and "Everything".
 3. **Ask for the size limit,** only for a server or cloud storage. The scan that also comes before each backup adds up
    the files for a suggestion, which can take minutes. If it fails or is cancelled, a limit can be typed all the same.
-4. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
+4. **Show the recovery sheet.** A key that was not made in this setup is only shown
+   after Touch ID or the Mac's password, because there can be backups with it, even if there are no settings.
 5. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, save the S3 keys, remove
    an old status and save the settings. Nothing else saves the first settings, and without them no backup runs.
 6. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays

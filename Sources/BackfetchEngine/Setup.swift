@@ -29,6 +29,8 @@ public final class Setup: Sendable {
         var secrets: [String: String]
     }
     private let prepared = Mutex<Prepared?>(nil)
+    /// Whether the key was made in this setup, which is not finished yet. Only then may anybody see it.
+    private let isKeyNew = Mutex(false)
 
     /// Creates a value. Nothing is started yet.
     ///
@@ -102,7 +104,8 @@ public final class Setup: Sendable {
         guard let destination = forSetup ? prepared : settings?.destination else {
             throw SetupProblem.noDestination
         }
-        if settings != nil { try await confirmOwner() }
+        // Not only if there are settings: they can be damaged or deleted, and backups have this key all the same.
+        if !isKeyNew.withLock({ $0 }) { try await confirmOwner() }
         return try await onOwnThread { _ in
             let key = try self.savedKey()
             switch destination {
@@ -155,6 +158,7 @@ public final class Setup: Sendable {
                 try self.store.write(settings, to: FileName.config)
             }
             self.prepared.withLock { $0 = nil }
+            self.isKeyNew.withLock { $0 = false }
         }
     }
 
@@ -396,6 +400,7 @@ public final class Setup: Sendable {
         } catch is MissingSecret {
             let key = RecoveryKey.random()
             try secrets.add(key.text, for: SecretName.recoveryKey)
+            isKeyNew.withLock { $0 = true }
             return key
         } catch let failure as KeychainFailure {
             throw SetupProblem.unreadableKey(failure)

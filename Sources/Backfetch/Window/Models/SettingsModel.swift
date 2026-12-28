@@ -165,8 +165,9 @@ final class SettingsModel {
         measuring = Task {
             let size: Result<Int64, any Error>
             do {
-                size = .success(
-                    try await backend.filesSize(settings?.selection ?? Selection()))
+                // As it is saved now, because another window or the other place may have changed it.
+                let selection = try await backend.settings()?.selection
+                size = .success(try await backend.filesSize(selection ?? Selection()))
             } catch {
                 size = .failure(error)
             }

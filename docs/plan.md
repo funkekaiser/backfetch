@@ -13,20 +13,16 @@ should know about are in the [README](../README.md#what-it-does-not-cover).
 
 ## What is built, and what comes next
 
-It is proven that restic can back up iCloud-only files, and the libraries for backup, clean-up and restore
-exist. This document describes the goal. What is still to be built, in this order:
+It is proven that restic can back up iCloud-only files. The libraries, the background job, the Terminal
+commands, setup, the windows with a demo mode, and restoring from an existing backup on a new Mac work
+together, tested with stand-ins for launchd and the Keychain. This document describes the goal. What is still to
+be built, in this order:
 
-1. **Simplify the libraries** to the rules below. Until then, for example, they use one label for each list
-   of missed files, back up once a day on battery, and keep 168 hourly, 30 daily and all monthly backups.
-2. **The app bundle, the background job and the Terminal commands** `backup`, `stop`, `status`, `snapshots`
-   and `restore`.
-3. **Setup,** and typing in the recovery key again.
-4. **Menu, settings, notifications, missed files, simple restore,** and a demo mode with made-up data. From
-   here on it can be used next to an existing backup.
-5. **The clean-up when space runs out,** with the size limit for servers. Before the first tester.
-6. **Restoring from an existing backup on a new Mac,** turning Backfetch off, and a guide for repairing a
-   damaged backup. Also before the first tester.
-7. **The release pipeline.** Before the beta.
+1. **The clean-up when space runs out,** with the size limit for servers. Until then, 168 hourly, 30 daily and
+   all monthly backups are kept, and a full disk never leads to removing any.
+2. **Trying it with the real Keychain, launchd and permissions,** next to an existing backup.
+3. **Turning Backfetch off,** and a guide for repairing a damaged backup. Before the first tester.
+4. **The release pipeline.** Before the beta.
 
 **Later:** a second backup location, all versions of a file (perhaps in Finder), and a yearly reminder to
 check that the recovery sheet is still there, which can be dismissed.

@@ -13,7 +13,11 @@ public enum Volumes {
     }
 
     /// Turns a folder that the user picked into a destination.
-    public static func destination(for folder: URL) throws -> Destination.Folder {
+    ///
+    /// - Parameter isForNewBackups: false if it is enough to read it.
+    public static func destination(
+        for folder: URL, isForNewBackups: Bool = true
+    ) throws -> Destination.Folder {
         let path = try realPath(of: folder)
         let volume = try fileSystem(at: path)
         guard volume.isLocal else {
@@ -21,7 +25,7 @@ public enum Volumes {
                 "This folder is on a network drive. Choose a folder on a disk that is connected to "
                     + "this Mac, or set up the server as an SFTP destination.")
         }
-        guard !volume.isReadOnly else {
+        guard !isForNewBackups || !volume.isReadOnly else {
             throw VolumeProblem(
                 "Nothing can be saved here, because macOS can only read this disk. Choose another "
                     + "folder or disk.")
@@ -159,7 +163,7 @@ public enum Volumes {
 
     /// The path without links. On the startup disk it starts with the real mount point,
     /// `/System/Volumes/Data`, which macOS otherwise hides.
-    private static func realPath(of folder: URL) throws -> String {
+    static func realPath(of folder: URL) throws -> String {
         let file = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard file >= 0 else { throw POSIXFailure("open") }
         defer { close(file) }

@@ -14,6 +14,10 @@ public struct Repository: Sendable {
     var shortCommandLimit: TimeInterval = 5 * 60
     /// The same for commands that can take hours with a large backup.
     var longCommandLimit: TimeInterval = 12 * 60 * 60
+    /// Off for a repository that another Mac may be using. Then a restore works without a lock and removes none:
+    /// `restic unlock` takes a lock for abandoned if it has the name of this Mac and names a process that does
+    /// not run here. Two Macs can have the same name, and without its lock a running backup can lose data.
+    var mayLock = true
 
     /// Creates a value. Nothing is started yet.
     public init(restic: ResticRunner) {
@@ -267,8 +271,8 @@ public struct Repository: Sendable {
         return errno == EROFS || errno == EACCES
     }
 
-    /// For long commands that only read. Where we cannot write, we do without a lock.
-    var lockArguments: [String] { isReadOnly ? ["--no-lock"] : [] }
+    /// For long commands that only read. Where we cannot or must not write, we do without a lock.
+    var lockArguments: [String] { !mayLock || isReadOnly ? ["--no-lock"] : [] }
 
     func output(
         _ arguments: [String], timeLimit: TimeInterval? = nil

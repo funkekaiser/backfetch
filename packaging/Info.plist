@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>Backfetch</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.backfetch.Backfetch</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Backfetch</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppDataUsageDescription</key>
+	<string>Backfetch backs up the files that other apps keep in your home folder.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Backfetch backs up your music folder.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Backfetch backs up the files on your desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Backfetch backs up your documents.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Backfetch backs up your downloads.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Backfetch backs up your files in iCloud Drive.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Free software under the GNU General Public License, version 3 or later.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Backfetch saves your backups to a server in your network, if you choose one.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Backfetch backs up your photo library.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Backfetch saves your backups to a disk that you connect.</string>
+</dict>
+</plist>

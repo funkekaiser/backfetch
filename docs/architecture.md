@@ -6,8 +6,8 @@ How the code is organised and why. What to build, in which order, and the rules 
 ## Modules
 
 ```
-                  Backfetch.app                         planned; thin: windows, text,
-                         │                              arguments, launchd
+                  Backfetch.app                         thin: windows, text, arguments,
+                         │                              start of the job
                   BackfetchEngine                       touches the Mac: processes, files,
                          │                              Keychain, volumes, iCloud
                   BackfetchCore                         pure: types, parsing, decisions
@@ -17,9 +17,9 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 
 | Target | Contains | Must not |
 |---|---|---|
-| `BackfetchCore` | config and status types, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
-| `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, one backup from start to end | print, or know about a user interface |
-| `Backfetch` (planned) | windows, menu, Terminal commands, the launchd job | contain backup logic |
+| `BackfetchCore` | config and status types, the `Backend` protocol, the `Situation` and its words, what is backed up, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
+| `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, setup, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
+| `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. | contain backup logic |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -27,13 +27,18 @@ To evict a file means to remove its local copy. The file itself stays in iCloud.
 milliseconds without a disk, network or iCloud. Anything Core needs from outside (time, free
 space, restic's output) is passed in as a value.
 
-## One program (planned)
+## One program
 
 `Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` as the
-background job, and with `cli` from Terminal, through a small script named `backfetch`.
+background job, and with `cli` from Terminal, through a small script named `backfetch`. Only `Program.swift` tells
+them apart.
 
 **Only the job makes backups, and only launchd starts it,** also for "Back up now". "Stop" is a signal that
-launchd passes on.
+launchd passes on. A test fails if a second place starts a backup.
+
+The job starts every hour, at login and when a disk is connected. It backs up if there is a request or if
+`Schedule` says that it is time, and otherwise ends at once. On mains power it keeps the Mac awake
+meanwhile. After a stop it ends within 60 seconds, whatever hangs.
 
 **The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the
 app and Terminal read them: the lasting status, and the progress about once a second. Only a
@@ -42,12 +47,27 @@ backup is running is decided by the lock alone, which readers ask about but neve
 
 | Part | Task |
 |---|---|
-| `Backend` | the one new protocol: state, back up now, stop, setup, list, restore, recovery sheet. `Live` does it, `Demo` has made-up data and exists only in development builds |
+| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. `DemoBackend` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
-| `LaunchJob` | the only place that calls `launchctl` |
+| `LaunchJob` | installs, starts, stops and repairs the job. The only place that calls `launchctl`. While a backup runs, it repairs nothing. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
 
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
-seconds while a backup runs or the menu is open, otherwise every 10.
+seconds while a backup runs or the menu is open, otherwise every 10. Each time the app is opened, it repairs the
+job. If that fails, the menu and a notification say so until it is solved.
+
+**The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
+in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
+contains the texts for the questions of macOS and the entitlement for the photo library. Tests run the real program in a temporary folder,
+with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
+for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, and their windows
+only have the made-up data of `--demo`, so none can touch the real settings.
+
+One function in Core, `shown`, turns full paths into "iCloud Drive/…" or "~/…", in the windows, notifications and
+Terminal. It is applied last, to the finished text. Saved paths and those given to restic stay as they are.
+
+In `Window/`, `Models/` decides what is shown and is tested with a made-up `Backend` and a made-up `Mac`, the
+protocol for panels, printing and notifications. `Views/` only draws. `make screenshots` draws every
+window with made-up data, light and dark, without opening one.
 
 ## One backup
 
@@ -56,8 +76,9 @@ This is built.
 1. Take the lock, so that two backups never run at the same time. Refuse settings from another Mac or
    account. A status that cannot be read is renamed and kept, and the backup goes on with an empty one,
    which takes over known damage if that part can be read. Settings that cannot be read are an error.
-2. Find the destination and open the repository. A disconnected disk ends here as "waiting". Remove stale
-   locks and choose the newest readable snapshot as the parent.
+2. Turn the choice of the user into sources and exclusions, with the names that are in `~/Library` now. If it
+   cannot be listed, the backup has failed. Find the destination and open the repository. A disconnected disk
+   ends here as "waiting". Remove stale locks and choose the newest readable snapshot as the parent.
 3. Scan the sources for iCloud-only files, and for local files that may have changed without restic noticing
    it. If a folder does not answer within 60 seconds, for example because macOS is asking the user about it,
    the backup has failed and names it. A refusal is an answer: the backup goes on, is incomplete and names
@@ -84,6 +105,48 @@ restic's counters. It is only for showing, and removed at the end. Whether a bac
 A stop works during every step. The scan and restic end at once. The short steps that finish a backup get up to
 20 more seconds, so that a good backup does not count as failed.
 
+## Setup
+
+The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads through them:
+
+1. **Prepare the destination.** On a disk, the window suggests a new folder named `Backfetch`, which is created
+   here. Refuse one that no backup should use: any folder on the disk of the home folder, a read-only disk, the
+   empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
+   take the one that is there, then create the repository. S3 keys are saved once they have worked.
+2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
+   again. The settings do the same after a change between "My files" and "Everything".
+3. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
+4. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, remove an old status
+   and save the settings. Nothing else saves the first settings, and without them no backup runs.
+5. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
+   finished, and `Backend.repairBackgroundJob` tries again when the app opens.
+
+If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
+its own and is used again. Any other stays untouched and is refused.
+
+**Restoring from an existing backup** is the second choice on the first page, for a new Mac or damaged settings.
+The user names the place and types the recovery key, and the restore window shows those backups until it is
+closed. The key stays in memory, nothing is written to the backup, and setup can begin again afterwards.
+
+**Setup can be done again** in two cases. Settings from another Mac or account count as none. Damaged settings are
+shown as a problem until the new setup is finished, and are then kept under another name. In both cases the
+existing backup stays as it is, and the new one needs a folder of its own.
+
+**Typing the keys in again** replaces the saved ones only after the new ones have opened the repository of the
+settings. Entries that macOS no longer lets us read are removed and added again.
+
+## Restoring from an existing backup
+
+`Backend.openExisting` is for a new Mac: it takes the place and the recovery key, before or without setup, and
+returns `StoredBackups`. That is also the part of `Backend` that lists, shows and restores the backups of this Mac,
+so both use the same code (`OpenedBackups`) and the same window can show either.
+
+- **Nothing is written there and nothing removed,** not even a lock: the other Mac may still be using the repository.
+  If it removes old backups during a restore, files can be missing. The restore then is incomplete and names them.
+- **Nothing is saved here.** The keys stay in memory. For a server, a folder of its own holds the host key and a link
+  to our SSH key, because the backups of this Mac may go to another server.
+- A damaged backup is reported, and the others can still be restored.
+
 ## Decisions
 
 | Decision | Reason |
@@ -93,15 +156,36 @@ A stop works during every step. The scan and restic end at once. The short steps
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |
 | The parts that the check reads take turns, and are not restic's random choice | the second check would not find again what the first one has found, and call it a lost connection |
-| One program for app, job and Terminal (planned) | macOS ties Keychain items and folder permissions to a program |
-| State in files instead of messages between programs (planned) | a backup must not depend on the app, and a file can still be read after a crash |
+| One program for app, job and Terminal | macOS ties Keychain items and folder permissions to a program |
+| `main` is not `async` | the window app would run inside a task of the main actor and hold up everything else there |
+| [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
+| "My files" excludes the other folders in `~/Library` one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
+| The home folder is the source, not each folder in it | restic reports a source that disappears as missing, and files directly in the home folder come and go |
+| State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
+| Readers ask for the lock with `F_GETLK` | trying to take it, even for a moment, could make a backup that starts just then give up |
+| The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |
+| At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
+| The job waits for SIGTERM on a thread of its own | a dispatch queue starts nothing while its shared threads are all blocked |
+| `launchctl` and the SSH tools are not started with `Foundation.Process` | its `waitUntilExit` sometimes misses the end and then waits for ever |
+| Whether the app opens at login is in the settings, not only in the file for launchd | a repair could not tell a file that was lost from one that is not wanted |
+| Only exit codes of `launchctl` count | Apple does not promise that its text stays the same |
+| The job is not installed while macOS runs the app from a temporary place | launchd would keep a path that is soon gone, and backups would end without a word |
+| The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |
+| The dog is drawn from paths in the code | sharp in every size, in the colour of the menu bar, and no image files to keep in sync |
+| When the last notification came is not saved | after a restart of the app, a problem that is still there is worth another one |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
 | An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |
 | Folders are scanned on a thread of its own | while macOS waits for an answer from the user, the thread that opened the folder is held up and cannot be ended |
 | The scan counts every entry as movement, and only a standstill has a limit | a very large folder can take longer than 60 seconds |
 | `progress.json` is not flushed to the disk, and problems with it are ignored | it is written about once a second and worth nothing after the run |
-| A restore first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
+| Backups of another Mac are read and restored without a lock, and `restic unlock` never runs there | restic takes a lock for abandoned if it has the name of this Mac and names a process that does not run here. Two Macs can have the same name, and a running backup that loses its lock can lose data |
+| A restore of our own backups first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
+| Setup saves the recovery key before it creates the repository | broken off in between, it would leave a repository that nobody can open |
+| A setup that was broken off leaves no file with its state | the Keychain and the repository itself say enough, and a file could contradict them |
+| A recovery key that cannot be read is not replaced, not even in setup | a backup may need it, so the user has to delete it |
+| Half a repository without its `config` file is refused | it can be left over from setup, or be a damaged backup |
+| Setup opens all folders at the top of the home folder, and one level more in `Library`, `Mobile Documents`, `Movies`, `Music` and `Pictures` | which folders macOS protects is not documented completely |
 | Time limits do not count sleep | a check that takes hours would never end in time on a laptop |
 | Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
 | In the list of files to be read in full, a folder stands for its files if all of them are meant | `rewrite` compares every file with every entry, so a long list is slow |

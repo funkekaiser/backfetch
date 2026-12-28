@@ -1,0 +1,105 @@
+import ArgumentParser
+import BackfetchCore
+import BackfetchEngine
+import Foundation
+
+struct SnapshotsCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "snapshots", abstract: "List your backups, newest first.")
+
+    func run() async throws {
+        let snapshots = try await Live.backend().readableSnapshots()
+        if snapshots.isEmpty { print("There are no backups yet.") }
+        for snapshot in snapshots { print(snapshot.line) }
+    }
+}
+
+struct RestoreCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "restore", abstract: "Get files and folders back from a backup.",
+        discussion: "They are put into a new folder, so nothing on your Mac is overwritten.")
+
+    @Argument(help: "The files and folders, with the path that they had.") var paths: [String]
+    @Option(help: "A new folder for the restored files. It must not exist yet.") var into: String
+    @Option(
+        help:
+            "The backup, by the start of its ID in “backfetch snapshots”. Otherwise the newest one."
+    )
+    var backup: String?
+
+    func run() async throws {
+        let backend = try Live.backend()
+        let snapshot = try Self.choose(backup, from: try await backend.readableSnapshots())
+        print("Restoring from this backup: \(snapshot.line)")
+        let result = try await backend.restore(
+            paths.map(Self.fullPath), from: snapshot.id, into: URL(filePath: Self.fullPath(into)),
+            onProgress: Self.show)
+        let folder = shown(Self.fullPath(into), home: Live.home)
+        switch result {
+        case .complete:
+            print("Everything is restored: \(folder)")
+            if !snapshot.isComplete {
+                print(
+                    "But this backup may have gaps. If something is missing, look in another one.")
+            }
+        case .incomplete(let missed, let reason):
+            print("Not everything could be restored. What there is: \(folder)")
+            for item in missed {
+                print(
+                    shown("Missing or damaged: \(item.path) (\(item.reason))", home: Live.home))
+            }
+            if let reason { print(shown(reason, home: Live.home)) }
+            throw ExitCode.failure
+        }
+    }
+
+    /// - Parameter start: of the ID, or nil for the newest backup.
+    static func choose(_ start: String?, from newestFirst: [Snapshot]) throws -> Snapshot {
+        guard let start else {
+            guard let newest = newestFirst.first else {
+                throw ValidationError("There are no backups yet.")
+            }
+            return newest
+        }
+        let found = newestFirst.filter { !start.isEmpty && $0.id.hasPrefix(start) }
+        guard let snapshot = found.first, found.count == 1 else {
+            throw ValidationError(
+                found.isEmpty
+                    ? "There is no backup “\(start)”. See “backfetch snapshots”."
+                    : "Several backups begin with “\(start)”. Enter more of the ID.")
+        }
+        return snapshot
+    }
+
+    private static func fullPath(_ path: String) -> String {
+        path.hasPrefix("/") ? path : FileManager.default.currentDirectoryPath + "/" + path
+    }
+
+    /// Only for somebody who is watching, not in a file.
+    private static func show(_ progress: RestoreProgress) {
+        guard isatty(STDERR_FILENO) == 1 else { return }
+        fputs("\(progress.filesDone) of \(progress.totalFiles) files\r", stderr)
+    }
+}
+
+extension LiveBackend {
+    /// Those that can be read. Says so if there are others.
+    fileprivate func readableSnapshots() async throws -> [Snapshot] {
+        do {
+            return try await snapshots()
+        } catch let problem as UnreadableBackups where !problem.others.isEmpty {
+            fputs("\(problem)\n", stderr)
+            return problem.others
+        }
+    }
+}
+
+extension Snapshot {
+    /// One line for a list, in local time.
+    fileprivate var line: String {
+        let time = time.formatted(
+            Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+                .dateTimeSeparator(.space).time(includingFractionalSeconds: false))
+        return "\(id.prefix(8))  \(time)  \(isComplete ? "complete" : "may have gaps")"
+    }
+}

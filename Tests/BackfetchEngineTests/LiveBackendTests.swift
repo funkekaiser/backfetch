@@ -1,0 +1,313 @@
+import BackfetchCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import BackfetchEngine
+
+struct LiveBackendTests {
+    private let test: BackupJobTests
+    private let backend: LiveBackend
+
+    init() throws {
+        test = try BackupJobTests()
+        let scratch = test.scratch
+        // Notes what it is asked for, and does nothing.
+        let launchctl = try scratch.fakeRestic("echo $1 >>'\(scratch.path(of: "calls"))'")
+            .executable
+        backend = LiveBackend(
+            store: test.store, secrets: test.secrets, restic: test.job.restic,
+            cacheDirectory: test.job.cacheDirectory,
+            launchJob: LaunchJob(
+                program: URL(filePath: "/Applications/Backfetch.app/Contents/MacOS/Backfetch"),
+                folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
+            home: test.source)
+    }
+
+    private var isRequested: Bool {
+        FileManager.default.fileExists(
+            atPath: test.store.folder.appending(path: BackupRequest.file).path)
+    }
+
+    // MARK: - The situation
+
+    @Test func theSituationComesFromTheFilesAndTheLock() async throws {
+        #expect(try await backend.situation() == .notSetUp)
+        try test.setUp()
+        #expect(try await backend.situation() == .idle(Status()))
+        let status = try test.job.run()
+        #expect(try await backend.situation() == .idle(status))
+        // Left behind by a crash.
+        let progress = BackupProgress(phase: .checking)
+        try test.store.write(progress, to: FileName.progress)
+        #expect(try await backend.situation() == .idle(status))
+
+        let descriptor = open(
+            test.store.folder.appending(path: BackupLock.lockFile).path, O_RDWR | O_CLOEXEC)
+        defer { close(descriptor) }
+        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        #expect(try await backend.situation() == .running(progress, status))
+        try Data("damaged".utf8).write(
+            to: test.store.folder.appending(path: FileName.progress))
+        #expect(try await backend.situation() == .running(nil, status))
+    }
+
+    @Test func aDamagedFileIsAnErrorAndNotAnEmptyOne() async throws {
+        try test.setUp()
+        try Data("damaged".utf8).write(to: test.store.folder.appending(path: FileName.status))
+        await #expect(throws: UnreadableFile.self) { try await backend.situation() }
+        try Data("damaged".utf8).write(to: test.store.folder.appending(path: FileName.config))
+        await #expect(throws: DamagedSettings()) { try await backend.situation() }
+        await #expect(throws: DamagedSettings()) { try await backend.backUpNow() }
+    }
+
+    /// Migration Assistant copies them. The Mac has no backup of its own then.
+    @Test func settingsFromAnotherMacCountAsNotSetUp() async throws {
+        try test.setUp()
+        var copied = try test.configuration()
+        copied.host = "another Mac"
+        try test.save(copied)
+        #expect(try await backend.situation() == .notSetUp)
+        #expect(try await backend.settings() == nil)
+        await #expect(throws: NotSetUp.self) { try await backend.backUpNow() }
+        await #expect(throws: NotSetUp.self) { try await backend.change(Selection()) }
+        await #expect(throws: NotSetUp.self) { try await backend.snapshots() }
+        try await backend.repairBackgroundJob()
+        #expect(!FileManager.default.fileExists(atPath: backend.launchJob.folder.path))
+    }
+
+    // MARK: - Setup
+
+    /// The settings are saved by then, so setup cannot be done again.
+    @Test func ifTheJobCannotBeInstalledTheNextStartOfTheAppRepairsIt() async throws {
+        let fixture = try SetupFixture()
+        let scratch = fixture.scratch
+        let isBroken = scratch.path(of: "broken")
+        // Knows the job once it was installed.
+        let launchctl = try scratch.fakeRestic(
+            """
+            cd '\(scratch.url.path)'; echo $1 >>calls
+            case $1 in
+              print) [ -f loaded ] || exit 113 ;;
+              bootstrap) [ ! -f broken ] || exit 5; touch loaded ;;
+            esac
+            """
+        ).executable
+        try scratch.write("", to: "broken")
+        func openApp() -> LiveBackend {
+            LiveBackend(
+                store: fixture.store, secrets: fixture.secrets, restic: scratch.restic().executable,
+                cacheDirectory: scratch.url.appending(path: "cache"),
+                launchJob: LaunchJob(
+                    program: URL(filePath: "/Applications/Backfetch.app/Contents/MacOS/Backfetch"),
+                    folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
+                home: scratch.path(of: "home"), setup: fixture.setup())
+        }
+        let backend = openApp()
+        try await backend.prepare(.folder(fixture.disk))
+        #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "calls")))
+        await #expect(
+            throws: HourlyBackupsOff(reason: LaunchProblem.notTurnedOn(5).description)
+        ) {
+            try await backend.finishSetup(keyGroups: fixture.groups(), selection: Selection())
+        }
+        #expect(try await backend.situation() == .idle(Status()))
+
+        await #expect(throws: LaunchProblem.notTurnedOn(5)) {
+            try await openApp().repairBackgroundJob()
+        }
+        try FileManager.default.removeItem(atPath: isBroken)
+        try await openApp().repairBackgroundJob()
+        #expect(try scratch.calls(of: "bootstrap") == 3)
+        // Nothing left to repair.
+        try await openApp().repairBackgroundJob()
+        #expect(try scratch.calls(of: "bootstrap") == 3)
+
+        // Opening at login stays off, whatever else is repaired, and the job stays on.
+        let login = scratch.path(of: "LaunchAgents/app.backfetch.login.plist")
+        #expect(FileManager.default.fileExists(atPath: login))
+        try await openApp().setOpensAtLogin(false)
+        try await openApp().change(Selection(scope: .everything))
+        try FileManager.default.removeItem(atPath: scratch.path(of: "loaded"))
+        try await openApp().repairBackgroundJob()
+        #expect(try scratch.calls(of: "bootstrap") == 4)
+        #expect(!FileManager.default.fileExists(atPath: login))
+        #expect(try await openApp().settings()?.opensAtLogin == false)
+        // Turned on, it is put back if it is lost.
+        try await openApp().setOpensAtLogin(true)
+        try FileManager.default.removeItem(atPath: login)
+        try await openApp().repairBackgroundJob()
+        #expect(FileManager.default.fileExists(atPath: login))
+        #expect(try scratch.calls(of: "bootstrap") == 4)
+
+        // If that does not work, the backups are repaired all the same.
+        try FileManager.default.removeItem(atPath: login)
+        try scratch.write("", to: "LaunchAgents/app.backfetch.login.plist/in the way")
+        try FileManager.default.removeItem(atPath: scratch.path(of: "loaded"))
+        await #expect(throws: LaunchProblem.self) { try await openApp().repairBackgroundJob() }
+        #expect(try scratch.calls(of: "bootstrap") == 5)
+    }
+
+    /// A backup that starts while somebody asks must get the lock.
+    @Test func askingForTheLockNeverTakesIt() throws {
+        #expect(try !BackupLock.isHeld(in: test.store))
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: test.store.folder.appending(path: BackupLock.lockFile).path))
+        let isOver = Mutex(false)
+        let store = test.store
+        let asked = DispatchGroup()
+        for _ in 0..<4 {
+            asked.enter()
+            Thread.detachNewThread {
+                while !isOver.withLock({ $0 }) { _ = try? BackupLock.isHeld(in: store) }
+                asked.leave()
+            }
+        }
+        for _ in 0..<200 {
+            let isHeld = try BackupLock.run(in: store) {
+                try BackupLock.isHeld(in: store)
+            }
+            #expect(isHeld)
+        }
+        isOver.withLock { $0 = true }
+        asked.wait()
+        #expect(try !BackupLock.isHeld(in: store))
+    }
+
+    // MARK: - Settings
+
+    @Test func aNewSelectionKeepsAllOtherSettings() async throws {
+        await #expect(throws: NotSetUp.self) { try await backend.change(Selection()) }
+        #expect(try await backend.settings() == nil)
+        try test.setUp()
+        let old = try test.configuration()
+        var selection = Selection(scope: .everything)
+        try selection.leaveOut("/home/Movies", home: "/home")
+        try await backend.change(selection)
+        #expect(
+            try await backend.settings()
+                == Configuration(
+                    destination: old.destination, repositoryID: old.repositoryID, host: old.host,
+                    selection: selection))
+    }
+
+    // MARK: - Starting
+
+    @Test func backUpNowLeavesARequestAndStartsTheJob() async throws {
+        await #expect(throws: NotSetUp.self) { try await backend.backUpNow() }
+        #expect(!isRequested)
+        try test.setUp()
+        try backend.launchJob.jobPlist()
+            .write(to: folder().appending(path: "app.backfetch.job.plist"))
+        try await backend.backUpNow()
+        #expect(isRequested)
+        #expect(try test.scratch.calls(of: "kickstart") == 1)
+        #expect(try BackupRequest.take(from: test.store))
+        #expect(try !BackupRequest.take(from: test.store))
+
+        try await BackupLock.running(in: test.store) { try await backend.backUpNow() }
+        #expect(!isRequested)
+        #expect(try test.scratch.calls(of: "kickstart") == 1)
+    }
+
+    private func folder() throws -> URL {
+        let folder = backend.launchJob.folder
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// A later start would otherwise back up although it is not time.
+    @Test func aRequestDoesNotStayIfTheJobCannotBeStarted() async throws {
+        try test.setUp()
+        var backend = backend
+        backend.launchJob.launchctl = try test.scratch.fakeRestic("exit 113").executable
+        await #expect(throws: LaunchProblem.notTurnedOn(113)) { try await backend.backUpNow() }
+        #expect(!isRequested)
+    }
+
+    // MARK: - Restoring
+
+    @Test func showsWhatIsInABackup() async throws {
+        try test.setUp()
+        for name in ["10", "9", "ü [a]*?/deep/file", "\\/x"] {
+            try test.scratch.write("text", to: "source/b/\(name)")
+        }
+        _ = try test.job.run()
+        let id = try #require(try await backend.snapshots().first).id
+        let folder = "\(test.source)/b"
+        let items = try await backend.files(in: id, folder: folder)
+        #expect(items.map(\.path) == ["\\", "9", "10", "ü [a]*?"].map { "\(folder)/\($0)" })
+        #expect(items.map(\.kind) == [.folder, .file, .file, .folder])
+        #expect(items.map(\.size) == [nil, 4, 4, nil])
+        #expect(
+            try await backend.files(in: id, folder: items[3].path + "/").map(\.path)
+                == ["\(folder)/ü [a]*?/deep"])
+        #expect(try await backend.files(in: id, folder: "/").count == 1)
+        await #expect(throws: RestoreError.notInSnapshot(["/nowhere"])) {
+            try await backend.files(in: id, folder: "/nowhere")
+        }
+    }
+
+    @Test func restoresAndSaysHowFarItHasGot() async throws {
+        try test.setUp()
+        try test.scratch.writeRandomFile("source/large", megabytes: 100)
+        _ = try test.job.run()
+        var backend = backend
+        // Slow enough to be seen.
+        backend.restic = try test.scratch.wrappedRestic(#"set -- --limit-download 30000 "$@""#)
+        let id = try #require(try await backend.snapshots().first).id
+        let seen = Mutex<[RestoreProgress]>([])
+        let target = test.scratch.url.appending(path: "restored")
+        #expect(
+            try await backend.restore([test.source], from: id, into: target) { progress in
+                seen.withLock { $0.append(progress) }
+            } == .complete)
+        #expect(
+            FileManager.default.contentsEqual(
+                atPath: test.source, andPath: target.path + test.source))
+        let progress = seen.withLock { $0 }
+        #expect(!progress.isEmpty && progress.count < 60)
+        #expect(progress.allSatisfy { $0.bytesDone <= $0.totalBytes && $0.totalFiles > 0 })
+    }
+
+    @Test func cancellingEndsACall() async throws {
+        try test.setUp()
+        var backend = backend
+        let marker = test.scratch.path(of: "waiting")
+        backend.restic = try test.scratch.wrappedRestic(
+            """
+            if [ $command = snapshots ]; then
+              trap 'exit 130' INT
+              touch '\(marker)'
+              while :; do sleep 0.1; done
+            fi
+            """)
+        let call = Task { [backend] in try await backend.snapshots() }
+        while !FileManager.default.fileExists(atPath: marker) { usleep(20_000) }
+        let start = ContinuousClock.now
+        call.cancel()
+        await #expect(throws: CancellationError.self) { try await call.value }
+        // Without a cancellation, it would wait for 5 minutes. Other tests can hold up this one for a while.
+        #expect(start.duration(to: .now) < .seconds(240))
+    }
+
+    @Test func aDiskThatIsNotConnectedIsSaid() async throws {
+        try test.setUp()
+        var changed = try test.configuration()
+        changed.destination = .folder(try .init(volume: UUID(), path: "repo"))
+        try test.save(changed)
+        await #expect(throws: DestinationNotConnected()) { try await backend.snapshots() }
+    }
+}
+
+extension BackupLock {
+    /// Holds the lock as another program would.
+    static func running(in store: JSONStore, _ body: () async throws -> Void) async throws {
+        let descriptor = open(
+            store.folder.appending(path: lockFile).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        defer { close(descriptor) }
+        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        try await body()
+    }
+}

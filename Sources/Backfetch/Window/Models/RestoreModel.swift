@@ -1,0 +1,188 @@
+import BackfetchCore
+import Foundation
+import Observation
+
+/// The restore window: choose a backup, look around in it, and get things back into a new folder.
+@MainActor @Observable
+final class RestoreModel {
+    /// What has become of a restore.
+    enum Work: Equatable {
+        case none
+        case running(RestoreProgress?)
+        case done(RestoreResult, URL)
+        case stopped(URL)
+        /// Nothing was restored, and why.
+        case failed(String)
+    }
+
+    /// Newest first, or nil until they are there.
+    private(set) var snapshots: [Snapshot]?
+    private(set) var snapshot: Snapshot?
+    /// The folder on the screen, as a full path.
+    private(set) var folder = "/"
+    /// What is in it, or nil until that is there.
+    private(set) var items: [BackedUpItem]?
+    /// Full paths.
+    var selected: Set<String> = []
+    private(set) var work: Work
+    private(set) var problem: String?
+    /// Why some backups are missing from the list.
+    private(set) var listProblem: String?
+
+    @ObservationIgnored let mac: any Mac
+    @ObservationIgnored private let backups: any StoredBackups
+    @ObservationIgnored private let clock: () -> Date
+    @ObservationIgnored private var restoring: Task<Void, Never>?
+
+    /// - Parameter work: only for pictures of the window.
+    init(
+        backups: any StoredBackups, mac: any Mac, work: Work = .none,
+        clock: @escaping () -> Date = Date.init
+    ) {
+        self.work = work
+        self.backups = backups
+        self.mac = mac
+        self.clock = clock
+    }
+
+    // MARK: Looking around
+
+    /// Reads the list of backups and opens the newest one.
+    func load() async {
+        problem = nil
+        listProblem = nil
+        do {
+            snapshots = try await backups.snapshots()
+        } catch let error as UnreadableBackups where !error.others.isEmpty {
+            // One damaged backup does not keep the user from restoring the others.
+            snapshots = error.others
+            listProblem = "\(error)"
+        } catch {
+            if !Task.isCancelled { problem = mac.words(for: error) }
+            return
+        }
+        if let newest = snapshots?.first { await open(newest) }
+    }
+
+    /// Opens a backup, in the same folder as the one before.
+    func open(_ snapshot: Snapshot) async {
+        self.snapshot = snapshot
+        let isInside = top.map { folder == $0 || folder.hasPrefix($0 + "/") } ?? false
+        await open(folder: isInside ? folder : top ?? "/")
+    }
+
+    func open(folder: String) async {
+        guard let snapshot else { return }
+        self.folder = folder
+        items = nil
+        selected = []
+        problem = nil
+        do {
+            let items = try await backups.files(in: snapshot.id, folder: folder)
+            // The user may have gone on meanwhile.
+            guard self.snapshot?.id == snapshot.id, self.folder == folder else { return }
+            self.items = items
+        } catch {
+            guard self.snapshot?.id == snapshot.id, self.folder == folder else { return }
+            if !Task.isCancelled { problem = short(mac.words(for: error)) }
+        }
+    }
+
+    /// The home folder of the Mac that was backed up, which can be another one.
+    private var home: String { top ?? mac.home }
+
+    /// A path, or a message with paths in it, as people know them.
+    func short(_ text: String) -> String { shown(text, home: home) }
+
+    /// The backed up folder that everything is in.
+    private var top: String? {
+        snapshot.flatMap { $0.paths.count == 1 ? $0.paths.first : nil }
+    }
+
+    /// The folders from the top to the one on the screen.
+    var trail: [String] {
+        let top = top ?? "/"
+        var trail = [folder]
+        while let last = trail.last, last != top, last != "/" {
+            trail.append((last as NSString).deletingLastPathComponent)
+        }
+        return trail.reversed()
+    }
+
+    /// The name of a file or folder as Finder shows it.
+    func name(of path: String) -> String {
+        if path == home { return "Home folder" }
+        if path == "/" { return "Everything" }
+        if path == home + "/Library/Mobile Documents" { return "iCloud Drive and apps" }
+        if path == home + "/Library/Mobile Documents/com~apple~CloudDocs" {
+            return "iCloud Drive"
+        }
+        return (path as NSString).lastPathComponent
+    }
+
+    // MARK: Restoring
+
+    /// What would be restored: the selected items, or the whole folder on the screen.
+    var toRestore: [String] { selected.isEmpty ? [folder] : selected.sorted() }
+
+    var canRestore: Bool {
+        !isRunning && snapshot != nil && items != nil
+    }
+
+    /// Asks where to, and begins.
+    func pickPlaceAndRestore() {
+        guard canRestore, let snapshot,
+            let place = mac.pickFolder(
+                message: "Backfetch makes a new folder there. It never changes files that exist.",
+                button: "Restore Here")
+        else { return }
+        let paths = toRestore
+        restoring = Task { await restore(paths, from: snapshot, into: place) }
+    }
+
+    func restore(_ paths: [String], from snapshot: Snapshot, into place: URL) async {
+        let folder = place.appending(path: newFolderName(), directoryHint: .isDirectory)
+        work = .running(nil)
+        problem = nil
+        do {
+            let result = try await backups.restore(paths, from: snapshot.id, into: folder) {
+                progress in
+                Task { @MainActor in
+                    // The last report can arrive after the end.
+                    if self.isRunning { self.work = .running(progress) }
+                }
+            }
+            work = .done(result, folder)
+        } catch {
+            work = Task.isCancelled ? .stopped(folder) : .failed(short(mac.words(for: error)))
+        }
+    }
+
+    /// Ends the restore. What is already there stays.
+    func stop() { restoring?.cancel() }
+
+    var isRunning: Bool {
+        guard case .running = work else { return false }
+        return true
+    }
+
+    /// Whether files can be missing although everything in the backup was restored. No other backup can be
+    /// opened before the result is closed.
+    var isFromIncompleteBackup: Bool { snapshot?.isComplete == false }
+
+    /// Goes back to the list.
+    func closeResult() {
+        if !isRunning { work = .none }
+    }
+
+    /// With the seconds, so that two restores do not want the same folder.
+    private func newFolderName() -> String {
+        let format = Date.VerbatimFormatStyle(
+            format: """
+                \(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \
+                \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\
+                \(second: .twoDigits)
+                """, timeZone: .current, calendar: Calendar(identifier: .gregorian))
+        return "Restored by Backfetch \(clock().formatted(format))"
+    }
+}

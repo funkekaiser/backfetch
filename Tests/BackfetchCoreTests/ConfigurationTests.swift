@@ -55,4 +55,36 @@ struct ConfigurationTests {
         let data = try JSONEncoder().encode(original)
         #expect(try JSONDecoder().decode(Configuration.self, from: data) == original)
     }
+
+    /// A file from the first version. Never change it: every later version has to understand it.
+    @Test func readsAConfigurationOfTheFirstVersion() throws {
+        let url = try #require(
+            Bundle.module.url(
+                forResource: "config-1", withExtension: "json", subdirectory: "Fixtures"))
+        let saved = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: url))
+        #expect(saved.sources == ["/Users/example/Documents"] && saved.selection == nil)
+        let excluded = ["/Users/example/Documents/a", "/Users/example/*/b"]
+        #expect(saved.exclusions.map(\.rawValue) == excluded)
+        #expect(saved.repositoryID == "abc" && saved.host == "mac")
+        // It goes on with what it has.
+        #expect(try saved.applyingSelection(home: "/Users/example", library: ["Mail"]) == saved)
+    }
+
+    @Test func aSelectionHasToBeAppliedAndIsKept() throws {
+        var selection = Selection(scope: .everything)
+        try selection.leaveOut("/Users/example/Movies", home: "/Users/example")
+        let saved = try JSONDecoder().decode(
+            Configuration.self,
+            from: JSONEncoder().encode(
+                Configuration(
+                    destination: .folder(try .init(volume: UUID(), path: "backup")),
+                    repositoryID: "id", host: "mac", selection: selection)))
+        #expect(saved.selection == selection)
+        #expect(throws: InvalidConfiguration.self) { try saved.validate() }
+
+        let applied = try saved.applyingSelection(home: "/Users/example", library: [])
+        try applied.validate()
+        #expect(applied.sources == ["/Users/example"])
+        #expect(applied.exclusions.contains { $0.rawValue == "/Users/example/Movies" })
+    }
 }

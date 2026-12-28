@@ -1,0 +1,306 @@
+import BackfetchCore
+import Foundation
+import Testing
+
+@testable import Backfetch
+@testable import BackfetchEngine
+
+/// The job and the Terminal commands together, as a user has them.
+struct RealProgramTests {
+    private let program: RealProgram
+
+    init() throws { program = try RealProgram() }
+
+    @Test func backUpChangeBackUpAndRestore() throws {
+        #expect(try program.run("cli", "status").output.contains("No backup yet."))
+        try program.write("first", to: "Fotos/Köln [1].txt")
+        #expect(try program.backUp() == .complete(vanished: []))
+        try program.write("second, and longer", to: "Fotos/Köln [1].txt")
+        // Not due yet, but asked for.
+        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try program.run("cli", "status").output.contains("was complete (just now)"))
+
+        let list = try program.run("cli", "snapshots").output.split(separator: "\n")
+        #expect(list.count == 2 && list.allSatisfy { $0.hasSuffix("complete") })
+        // By default the newest one.
+        let restore = try program.run(
+            "cli", "restore", program.source.path, "--into", "restored")
+        #expect(restore.code == 0 && restore.output.contains("Everything is restored"))
+        let restored = program.folder.appending(path: "restored" + program.source.path).path
+        #expect(
+            FileManager.default.contentsEqual(atPath: program.source.path, andPath: restored))
+
+        let oldest = try #require(list.last?.prefix(8))
+        #expect(
+            try program.run(
+                "cli", "restore", program.source.path, "--backup", String(oldest), "--into", "old"
+            ).code == 0)
+        let old = program.folder.appending(path: "old\(program.source.path)/Fotos/Köln [1].txt")
+        #expect(try String(contentsOf: old, encoding: .utf8) == "first")
+
+        // Never over something that is there.
+        let again = try program.run("cli", "restore", program.source.path, "--into", "old")
+        #expect(again.code != 0 && again.output.contains("already exists"))
+        let absent = try program.run("cli", "restore", "/nowhere", "--into", "absent")
+        #expect(absent.code != 0 && absent.output.contains("Not in this snapshot"))
+    }
+
+    @Test func aRestoreNamesGapsAndDamagedBackups() throws {
+        try program.write("text", to: "readable")
+        try program.write("text", to: "secret")
+        let secret = program.source.appending(path: "secret").path
+        #expect(chmod(secret, 0) == 0)
+        _ = try program.backUp()
+        let incomplete = try #require(try program.repository.snapshots().first)
+        #expect(!incomplete.isComplete)
+        #expect(chmod(secret, 0o600) == 0)
+        _ = try program.backUp()
+        let newest = try #require(
+            try program.repository.snapshots().first { $0.id != incomplete.id })
+        let file = URL(filePath: program.repository.restic.repository.replacing("local:", with: ""))
+            .appending(path: "snapshots/\(newest.id)")
+        try FileManager.default.removeItem(at: file)
+        try Data("damaged".utf8).write(to: file)
+
+        let restore = try program.run("cli", "restore", program.source.path, "--into", "restored")
+        #expect(restore.code == 0)
+        #expect(restore.output.contains("Some backups in this place are damaged"))
+        #expect(restore.output.contains("this backup may have gaps"))
+    }
+
+    /// From nothing to restored files, through the windows.
+    @Test @MainActor func setUpBackUpAndRestore() async throws {
+        let program = try RealProgram(isSetUp: false)
+        let home = program.folder.appending(path: "home")
+        let files = [
+            "Documents/Köln [1].txt", ".ssh/config",
+            "Library/Mobile Documents/com~apple~CloudDocs/a.txt",
+            "Library/Mobile Documents/iCloud~md~obsidian/b.txt", "Library/Mail/left out",
+        ]
+        for file in files { try program.write("content of \(file)", to: "../home/\(file)") }
+        let disk = try DiskImage(in: program.folder)
+        defer { withExtendedLifetime(disk) {} }
+        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
+
+        let backend = try program.backend()
+        let mac = TestMac(home: home.path)
+        mac.folder = disk.mountPoint
+        let app = AppModel(backend: backend, mac: mac)
+        await app.repairJob()
+        #expect(app.needsSetup && app.jobProblem == nil)
+        #expect(!FileManager.default.fileExists(atPath: backend.launchJob.folder.path))
+
+        let setup = SetupModel(
+            backend: backend, mac: mac, onFinish: { await app.setupFinished(jobProblem: $0) })
+        setup.pickFolder()
+        for _ in 0..<2 { await setup.next() }
+        await setup.askForFolders()
+        #expect(setup.access?.isEmpty == false && setup.blocked.isEmpty)
+        await setup.next()
+        let groups = try #require(setup.sheet).key.text.split(separator: "-").map(String.init)
+        await setup.next()
+        for number in setup.groups { setup.typed[number] = groups[number - 1] }
+        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
+        await setup.next()
+        #expect(setup.step == .done && setup.problem == nil)
+
+        // Nobody asked for the first backup.
+        try program.waitForJob()
+        #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try await backend.situation() == .idle(#require(try program.status())))
+        #expect(try program.run("cli", "status").output.contains("was complete"))
+        await app.repairJob()
+        #expect(app.title == "Backed up" && !app.needsAttention && mac.notices.isEmpty)
+
+        let restore = app.restore
+        await restore.load()
+        #expect(restore.snapshots?.map(\.isComplete) == [true])
+        #expect(restore.trail == [home.path] && restore.items?.count == 3)
+        await restore.restore(
+            restore.toRestore, from: try #require(restore.snapshot), into: program.folder)
+        guard case .done(.complete, let restored) = restore.work else {
+            Issue.record("\(restore.work)")
+            return
+        }
+        // Everything else has to be the same.
+        try FileManager.default.removeItem(at: home.appending(path: "Library/Mail"))
+        #expect(
+            FileManager.default.contentsEqual(
+                atPath: home.path, andPath: restored.path + home.path))
+
+        // The other choice counts from the next backup on.
+        try program.write("mail", to: "../home/Library/Mail/new")
+        let settings = SettingsModel(backend: backend, mac: mac)
+        await settings.load()
+        #expect(settings.opensAtLogin && settings.scope == .myFiles)
+        await settings.setScope(.everything)
+        await settings.setOpensAtLogin(false)
+        #expect(settings.problem == nil)
+        let first = try program.status()?.lastSnapshot
+        await app.backUpNow()
+        #expect(app.problem == nil)
+        try program.wait { try program.status()?.lastSnapshot != first }
+        try program.waitForJob()
+        let newest = try #require(try await backend.snapshots().first)
+        #expect(
+            try await backend.files(in: newest.id, folder: "\(home.path)/Library/Mail").count == 1)
+        await app.repairJob()
+        #expect(app.jobProblem == nil)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: backend.launchJob.folder.path)
+                == ["app.backfetch.job.plist"])
+    }
+
+    @Test func theJobOnlyBacksUpIfItIsTime() throws {
+        #expect(try program.run("run").code == 0)
+        #expect(try program.run("run").code == 0)
+        #expect(try program.repository.snapshots().count == 1)
+        // An unreadable status must not stop all later backups.
+        try Data("damaged".utf8).write(
+            to: program.store.folder.appending(path: FileName.status))
+        #expect(try program.run("run").code == 0)
+        #expect(try program.repository.snapshots().count == 2)
+        #expect(try program.status()?.lastComplete != nil)
+    }
+
+    /// Only a new backup puts the status aside, so it must be possible to ask for one.
+    @Test func anUnreadableStatusStopsNeitherBackupNorStop() throws {
+        #expect(try program.backUp() == .complete(vanished: []))
+        try Data("damaged".utf8).write(
+            to: program.store.folder.appending(path: FileName.status))
+        #expect(try program.run("cli", "status").code != 0)
+        #expect(try program.run("cli", "stop").output == "No backup is running.\n")
+        #expect(try program.backUp() == .complete(vanished: []))
+        #expect(try program.repository.snapshots().count == 2)
+    }
+
+    @Test func withoutSetupNothingIsBackedUp() throws {
+        try program.store.remove(FileName.config)
+        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
+        for arguments in [["run"], ["cli", "backup"], ["cli", "snapshots"]] {
+            let (process, output) = try program.start(arguments)
+            process.waitUntilExit()
+            #expect(process.terminationStatus != 0)
+            #expect(try String(contentsOf: output, encoding: .utf8).contains("not set up"))
+        }
+        #expect(try program.repository.snapshots().isEmpty)
+    }
+
+    @Test func stopEndsTheBackupAndTheNextOneWorks() throws {
+        #expect(try program.run("cli", "stop").output == "No backup is running.\n")
+        try program.createSlowFile()
+        #expect(try program.run("cli", "backup").code == 0)
+        try program.wait {
+            try program.run("cli", "status").output.contains(" files, ")
+        }
+        #expect(try program.run("cli", "backup").output == "A backup is already running.\n")
+        #expect(try program.run("cli", "stop").output.contains("being stopped"))
+        try program.waitForJob()
+        #expect(try !program.isBackupRunning())
+        #expect(
+            try program.status()?.lastAttempt?.outcome
+                == .failed(reason: "It was stopped before it was finished."))
+
+        try program.removeSlowFile()
+        #expect(try program.backUp() == .complete(vanished: []))
+    }
+
+    /// Something can always hang in a way that nobody has thought of.
+    @Test func aJobThatDoesNotStopEndsAnyway() throws {
+        let marker = program.folder.appending(path: "waiting").path
+        try program.writeScript(
+            "trap '' INT; touch '\(marker)'; while :; do sleep 0.1; done", to: "restic")
+        #expect(
+            try program.run(
+                "cli", "backup", environment: ["BACKFETCH_TEST_STOP_LIMIT": "1"]
+            ).code == 0)
+        try program.wait { FileManager.default.fileExists(atPath: marker) }
+        #expect(try program.isBackupRunning())
+        #expect(try program.run("cli", "stop").code == 0)
+        try program.waitForJob()
+        #expect(try !program.isBackupRunning())
+        // It had no time to say how it went. The next one is made as usual.
+        #expect(try program.status() == nil)
+        program.killJob()
+        try program.writeScript("exit 1", to: "restic")
+        #expect(try program.run("run").code == 0)
+        #expect(try program.status()?.lastAttempt != nil)
+    }
+
+    /// The lock says whether a backup is running, also right after the job was killed.
+    @Test func aKilledJobIsNotTakenForARunningOne() throws {
+        try program.createSlowFile()
+        #expect(try program.run("cli", "backup").code == 0)
+        try program.wait { try program.run("cli", "status").output.contains(" files, ") }
+        #expect(try program.isBackupRunning())
+        program.killJob()
+        try program.waitForJob()
+        #expect(try !program.isBackupRunning())
+        // Left behind, and means nothing now.
+        #expect(try program.store.read(BackupProgress.self, from: FileName.progress) != nil)
+        #expect(try program.run("cli", "status").output.contains("No backup yet."))
+    }
+
+    @Test func killedAtAnyMomentItLosesNothingThatWasStored() throws {
+        for round in 0..<8 {
+            try program.write("round \(round)", to: "\(round).txt")
+            #expect(try program.run("cli", "backup").code == 0)
+            let milliseconds = UInt32.random(in: 0..<2500)
+            usleep(milliseconds * 1000)
+            program.killJob()
+            try program.waitForJob()
+            #expect(try !program.isBackupRunning(), "killed after \(milliseconds) ms")
+            #expect(try program.run("cli", "status").code == 0, "killed after \(milliseconds) ms")
+        }
+        #expect(try program.backUp() == .complete(vanished: []))
+        try program.repository.check(part: "1/1")
+        for snapshot in try program.repository.snapshots() where snapshot.isOurs {
+            #expect(!(try program.repository.files(in: snapshot.id, folder: "/")).isEmpty)
+        }
+        #expect(
+            try program.run("cli", "restore", program.source.path, "--into", "restored").code == 0)
+        #expect(
+            FileManager.default.contentsEqual(
+                atPath: program.source.path,
+                andPath: program.folder.appending(path: "restored" + program.source.path).path))
+    }
+
+    @Test func ofTwoStartsAtOnceOneBacksUp() throws {
+        try program.writeRandomFile(megabytes: 50)
+        let jobs = try [program.start(["run"]), program.start(["run"])]
+        for job in jobs { job.process.waitUntilExit() }
+        #expect(try program.repository.snapshots().count == 1)
+        #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(jobs.contains { $0.process.terminationStatus == 0 })
+        // The other one either came to the lock too late, or was so late that a backup was no longer due.
+        let outputs = try jobs.map { try String(contentsOf: $0.output, encoding: .utf8) }
+        #expect(outputs.contains(""))
+        #expect(outputs.allSatisfy { ["", "Another backup is already running.\n"].contains($0) })
+    }
+
+    @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {
+        for arguments in [["run"], ["cli", "status"], []] {
+            let (process, output) = try program.start(arguments, hasTestFolder: false)
+            process.waitUntilExit()
+            #expect(process.terminationStatus != 0)
+            #expect(
+                try String(contentsOf: output, encoding: .utf8).contains("development build"))
+        }
+    }
+
+    /// Any other way would do without the time limit after a stop, and would need permissions of its own.
+    @Test func onlyTheJobStartsBackupsAndOnlyOnePlaceCallsLaunchctl() throws {
+        let sources = URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources")
+        var (starts, calls): (Set<String>, Set<String>) = ([], [])
+        for path in try FileManager.default.subpathsOfDirectory(atPath: sources.path)
+        where path.hasSuffix(".swift") {
+            let text = try String(contentsOf: sources.appending(path: path), encoding: .utf8)
+            if text.contains(/BackupJob(\.init)?\(/) { starts.insert(path) }
+            if text.contains("/bin/launchctl") { calls.insert(path) }
+        }
+        #expect(starts == ["Backfetch/Job/JobStart.swift"])
+        #expect(calls == ["BackfetchEngine/LaunchJob.swift"])
+    }
+}

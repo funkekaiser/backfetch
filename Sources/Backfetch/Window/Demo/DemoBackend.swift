@@ -1,0 +1,148 @@
+#if DEBUG
+    import BackfetchCore
+    import BackfetchEngine
+    import Foundation
+
+    /// Made-up data for demo mode and the pictures. Touches no folder, no Keychain and no launchd.
+    actor DemoBackend: Backend {
+        private var scene: DemoScene
+        /// When the made-up backup began, if one runs by itself.
+        private var start: Date?
+        private var configuration: Configuration?
+        private var destination: Destination?
+        private let key = RecoveryKey.random()
+        private let clock: @Sendable () -> Date
+        /// How long the slow calls take.
+        private let delay: Duration
+
+        init(
+            scene: DemoScene, delay: Duration = .seconds(1),
+            clock: @escaping @Sendable () -> Date = { Date() }
+        ) {
+            self.delay = delay
+            self.scene = scene
+            self.clock = clock
+        }
+
+        // MARK: Backups
+
+        private static let length: TimeInterval = 40
+
+        func situation() throws -> Situation {
+            let now = clock()
+            if let start {
+                let done = now.timeIntervalSince(start) / Self.length
+                if done < 0.9 {
+                    return .running(DemoData.progress(done / 0.9), DemoData.before(scene, now: now))
+                }
+                if done < 1 {
+                    return .running(.init(phase: .checking), DemoData.before(scene, now: now))
+                }
+                self.start = nil
+                scene = .complete
+            }
+            return try DemoData.situation(scene, now: now)
+        }
+
+        func backUpNow() { if start == nil { start = clock() } }
+
+        func stop() {
+            start = nil
+            if scene == .running || scene == .checking { scene = .complete }
+        }
+
+        func repairBackgroundJob() throws {
+            if scene == .backupsOff { throw LaunchProblem.notTurnedOn(5) }
+        }
+
+        // MARK: Setup
+
+        func sshKeys(host: String, port: Int) async throws -> SSHKeys {
+            try await Task.sleep(for: delay)
+            return SSHKeys(ours: DemoData.publicKey, server: try DemoData.hostKey())
+        }
+
+        func prepare(_ destination: NewDestination) async throws {
+            try await Task.sleep(for: delay)
+            self.destination =
+                switch destination {
+                case .folder(let url):
+                    .folder(try .init(volume: DemoData.volume, path: url.lastPathComponent))
+                case .sftp(let server): .sftp(server)
+                case .s3(let storage, _): .s3(storage)
+                }
+        }
+
+        func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
+            try await Task.sleep(for: delay)
+            return DemoData.access
+        }
+
+        func recoverySheet() -> RecoverySheet {
+            RecoverySheet(repository: DemoData.repository, region: nil, key: key)
+        }
+
+        func finishSetup(keyGroups: [Int: String], selection: Selection) async throws {
+            try key.confirm(keyGroups)
+            configuration = Configuration(
+                destination: try destination ?? DemoData.destination(),
+                repositoryID: "demo", host: "demo", selection: selection)
+            scene = .firstBackup
+            start = clock()
+        }
+
+        func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) async throws {
+            try await Task.sleep(for: delay)
+        }
+
+        // MARK: Settings
+
+        func settings() throws -> Configuration? {
+            if scene == .notSetUp { return nil }
+            if scene == .damagedSettings { throw DamagedSettings() }
+            if configuration == nil { configuration = try DemoData.configuration() }
+            return configuration
+        }
+
+        func change(_ selection: Selection) throws {
+            _ = try settings()
+            configuration?.selection = selection
+        }
+
+        func setOpensAtLogin(_ isOn: Bool) throws {
+            _ = try settings()
+            configuration?.opensAtLogin = isOn
+        }
+
+        // MARK: Restoring
+
+        func openExisting(
+            _ place: NewDestination, key: RecoveryKey
+        ) async throws -> any StoredBackups {
+            try await Task.sleep(for: delay)
+            return DemoBackend(scene: .complete, delay: delay, clock: clock)
+        }
+
+        func snapshots() throws -> [Snapshot] {
+            if scene == .diskMissing { throw DestinationNotConnected() }
+            let snapshots = DemoData.snapshots(now: clock())
+            if scene == .damaged { throw UnreadableBackups(others: snapshots) }
+            return snapshots
+        }
+
+        func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
+            DemoData.files(in: folder, now: clock())
+        }
+
+        func restore(
+            _ paths: [String], from snapshotID: String, into folder: URL,
+            onProgress: @escaping @Sendable (RestoreProgress) -> Void
+        ) async throws -> RestoreResult {
+            for step in 0...8 {
+                onProgress(DemoData.restoreProgress(Double(step) / 8))
+                try await Task.sleep(for: delay)
+            }
+            return .complete
+        }
+    }
+#endif

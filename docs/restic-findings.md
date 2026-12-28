@@ -42,6 +42,11 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   the lock that `prune` needs. The message is the same if the disk with `TMPDIR` is full, where restic
   writes temporary files.
 - On a read-only disk, restic tries for up to 15 minutes to create its lock. `--no-lock` avoids that.
+- `ls`, `snapshots` and `restore` with `--no-lock` work while another restic holds an exclusive lock, and change nothing
+  in the repository. Without the option, `restore` tries for many minutes to create its lock on a server that only
+  allows reading.
+- If the disk is pulled out during a restore, restic finishes the data files that are open, then reports each file that
+  it cannot restore and exits with 1.
 - If the repository is inside a source, every backup saves the one before it again.
 
 ## Parent and changed files
@@ -124,6 +129,11 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - Files for `--exclude-file` and `--include-file` expand `$` and trim spaces. We pass short lists of
   patterns as arguments, with `\` before each of `\ * ? [`, and before a leading `!`.
 - An `--include` that matches nothing exits with 0.
+- `ls` with a folder lists the folder itself and what is directly in it. If it is not there, `ls` lists nothing and
+  exits with 0. `find` takes patterns, so a path has to be escaped.
+- `find` exits with 0 even if it could not read a snapshot. It only writes "Unable to load tree", sometimes in the
+  middle of its JSON.
+- Without a terminal, `restore --json` reports progress several times a second unless `RESTIC_PROGRESS_FPS` is set.
 
 ## Destinations
 

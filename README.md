@@ -2,8 +2,8 @@
 
 A free, open-source Mac backup app, built on [restic](https://restic.net).
 
-**Not usable yet.** So far there are only two libraries and their tests: no app, no command line.
-Don't trust it with your data.
+**Not ready yet.** The app, its background job and a few Terminal commands exist, but were only tested with
+generated files. Don't trust it with your data.
 
 macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac Storage").
 Backups can miss those files. Backfetch is meant to include them, and to tell you plainly
@@ -16,14 +16,14 @@ whenever something could not be backed up.
 
 ## What it will back up
 
-The planned app offers two choices:
+The app offers two choices:
 
 - **My files** (the default): your home folder with hidden files, but without `~/Library`. The exception is
   iCloud Drive and the iCloud folders of apps, which are in there and are included.
 - **Everything** (optional): also the rest of `~/Library`, with Mail, Messages, Safari and app data. This
   needs Full Disk Access.
 
-You will be able to leave out folders. Other disks and folders outside your home folder are not included.
+You can leave out files and folders. Other disks and folders outside your home folder are not included.
 
 ## What it does not cover
 
@@ -69,7 +69,7 @@ These places in the home folder are left out with either choice:
 | `Library/CloudStorage` | Other cloud services, see above |
 | `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
 | `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
-| `.npm/_cacache`<br>`.gradle/caches` | Downloads that npm and Gradle fetch again |
+| `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |
 
 ## Contributing
 

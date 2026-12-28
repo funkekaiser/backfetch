@@ -1,0 +1,307 @@
+import Foundation
+
+/// Everything that the windows and the Terminal commands can ask for. They use nothing else of Backfetch.
+///
+/// Errors have a description for the user. Cancelling the task of a call ends it, and what it had begun does no
+/// harm.
+public protocol Backend: StoredBackups {
+    // MARK: Backups
+
+    /// How things are right now. Only reads small files of ours, so it can be asked every few seconds.
+    ///
+    /// Throws ``DamagedSettings``, or another error if the status cannot be read. Show that like a problem,
+    /// never as "not set up".
+    func situation() async throws -> Situation
+
+    /// Asks launchd for a backup and returns without waiting for it. If one is running already, nothing happens.
+    func backUpNow() async throws
+
+    /// Asks the running backup to stop, and returns without waiting for its end. If none is running, nothing
+    /// happens. Backups that are stored already stay.
+    func stop() async throws
+
+    /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved,
+    /// and applies the setting for opening at login. The app calls this each time it opens. Does nothing before
+    /// setup is finished.
+    func repairBackgroundJob() async throws
+
+    // MARK: Setup
+    // In this order. It can be broken off after every step and begun again. No backup starts before
+    // `finishSetup`. After `DamagedSettings`, setup can be done again.
+
+    /// Makes the SSH key of Backfetch if there is none, and asks the server for its own key.
+    ///
+    /// The user has to add the first to the server and compare the fingerprint of the second. Only then put it
+    /// into the ``Destination/SFTP``: whoever is in between could have answered.
+    func sshKeys(host: String, port: Int) async throws -> SSHKeys
+
+    /// Checks that the destination can be used, makes the recovery key and creates an empty repository. If the
+    /// folder does not exist, but the one around it does, this creates it.
+    ///
+    /// Never changes a backup that is there already, but refuses that place. The one exception is the empty
+    /// repository of a setup that was broken off, which is used again with its key. Throws if setup is
+    /// finished, because the key in use must never be replaced.
+    func prepare(_ destination: NewDestination) async throws
+
+    /// Opens the folders that macOS protects, so that it asks its questions now and not during a backup.
+    ///
+    /// Reads and downloads no files. Can take minutes, because the user has to answer. Call it again to look at
+    /// what has changed in System Settings.
+    ///
+    /// - Returns: every folder that was tried, also those that cannot be opened.
+    func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess]
+
+    /// The sheet with the recovery key, to print. Once setup is finished, macOS first asks for Touch ID or the
+    /// password, and this throws if the user cancels.
+    ///
+    /// Do not keep it, or save it anywhere.
+    func recoverySheet() async throws -> RecoverySheet
+
+    /// Checks three groups of the recovery key, saves the settings, turns on the hourly backups and starts the
+    /// first one.
+    ///
+    /// Throws ``HourlyBackupsOff`` if only the last part failed. Setup is finished then and must not be done again.
+    ///
+    /// - Parameters:
+    ///   - keyGroups: what the user has typed from the printed sheet, by the numbers that
+    ///     ``RecoveryKey/randomGroups()`` gave. If one is wrong, this throws ``RecoveryKey/WrongGroups``, and
+    ///     nothing is saved.
+    ///   - selection: what to back up.
+    func finishSetup(keyGroups: [Int: String], selection: Selection) async throws
+
+    /// Saves the keys again if macOS no longer lets Backfetch read them, for example after an update.
+    ///
+    /// First opens the backup with them. If that fails, this throws and the saved keys stay as they are.
+    ///
+    /// - Parameter s3Keys: needed for S3 storage, otherwise nil.
+    func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) async throws
+
+    // MARK: Settings
+
+    /// The settings, or nil if Backfetch is not set up on this Mac and in this account. Throws
+    /// ``DamagedSettings``.
+    func settings() async throws -> Configuration?
+
+    /// Changes what is backed up, from the next backup on. What is left out now stays in older backups.
+    func change(_ selection: Selection) async throws
+
+    /// Turns on or off that the app opens at login. The backups run in either case.
+    func setOpensAtLogin(_ isOn: Bool) async throws
+
+    // MARK: Restoring
+    // The backups of this Mac are in `StoredBackups`.
+
+    /// Opens the backups of another Mac, or of this one before it was set up anew, to restore from them.
+    ///
+    /// Works before and without setup. Writes nothing there, not even a lock, and removes nothing. Saves no
+    /// settings and no keys: they are gone once the result is.
+    ///
+    /// - Parameters:
+    ///   - place: for a server, call ``sshKeys(host:port:)`` first, as in setup.
+    ///   - key: from the recovery sheet.
+    func openExisting(
+        _ place: NewDestination, key: RecoveryKey
+    ) async throws -> any StoredBackups
+}
+
+/// Backups that can be looked at and restored: the ones of this Mac, or others that were opened with their key.
+///
+/// All calls throw ``DestinationNotConnected`` if the backup disk is not there.
+public protocol StoredBackups: Sendable {
+    /// All backups that can be restored, newest first, also incomplete ones.
+    ///
+    /// Throws ``UnreadableBackups``, which has the others, if some cannot be read.
+    func snapshots() async throws -> [Snapshot]
+
+    /// What is directly in a folder of one backup, sorted by name.
+    ///
+    /// - Parameters:
+    ///   - snapshotID: from ``snapshots()``.
+    ///   - folder: a full path as in the backup, `/` for the top.
+    func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem]
+
+    /// Restores files and folders into a new folder, and never changes anything that exists.
+    ///
+    /// They keep their full path in it. Throws if nothing was restored. If something is missing, the result
+    /// says so. When cancelled, what was already restored stays.
+    ///
+    /// - Parameters:
+    ///   - paths: full paths as in the backup. A folder includes its contents.
+    ///   - snapshotID: from ``snapshots()``.
+    ///   - folder: must not exist yet, but the folder it is in must.
+    ///   - onProgress: called about once a second, never twice at the same time.
+    func restore(
+        _ paths: [String], from snapshotID: String, into folder: URL,
+        onProgress: @escaping @Sendable (RestoreProgress) -> Void
+    ) async throws -> RestoreResult
+}
+
+/// The keys of both sides of an SSH connection.
+public struct SSHKeys: Equatable, Sendable {
+    /// The public key of Backfetch, one line for the file `authorized_keys` on the server.
+    public var ours: String
+    /// What the server has shown. Not to be trusted before the user has compared the fingerprint.
+    public var server: SSHHostKey
+
+    /// Creates a value.
+    public init(ours: String, server: SSHHostKey) {
+        self.ours = ours
+        self.server = server
+    }
+}
+
+/// Where the user wants the backups to go, with what is needed to get there for the first time.
+public enum NewDestination: Equatable, Sendable {
+    /// A folder on a disk, as picked by the user.
+    case folder(URL)
+    /// A server, with the host key that the user has confirmed.
+    case sftp(Destination.SFTP)
+    /// S3-compatible storage.
+    case s3(Destination.S3, S3Keys)
+}
+
+/// The access keys for S3 storage.
+///
+/// Deliberately not `Codable`, and it prints as a placeholder, to keep them out of files and logs.
+public struct S3Keys: Equatable, Sendable, CustomStringConvertible {
+    /// The public part.
+    public let id: String
+    /// The secret part.
+    public let secret: String
+
+    /// Creates a value.
+    public init(id: String, secret: String) {
+        self.id = id
+        self.secret = secret
+    }
+
+    /// A placeholder.
+    public var description: String { "(S3 keys)" }
+}
+
+/// Whether Backfetch may open a folder.
+public struct FolderAccess: Equatable, Sendable {
+    /// What macOS said.
+    public enum Answer: Equatable, Sendable {
+        /// It can be opened.
+        case allowed
+        /// It cannot, so every backup would be incomplete.
+        case refused
+        /// Nobody has answered the question of macOS in time, so every backup would fail.
+        case unanswered
+    }
+
+    /// The full path.
+    public var path: String
+    /// What macOS said.
+    public var answer: Answer
+
+    /// Creates a value.
+    public init(path: String, answer: Answer) {
+        self.path = path
+        self.answer = answer
+    }
+}
+
+/// The settings cannot be read, so there are no backups until setup is done again.
+public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
+    /// Creates the error.
+    public init() {}
+
+    /// For the user.
+    public var description: String {
+        "The settings of Backfetch are damaged, so nothing is being backed up. Set up Backfetch again and choose "
+            + "a new folder for the backups. Those you have already are not changed, and your recovery "
+            + "sheet still opens them."
+    }
+}
+
+/// Setup is finished, but macOS does not start the backups.
+public struct HourlyBackupsOff: Error, Equatable, CustomStringConvertible {
+    /// Why, for the user.
+    public var reason: String
+
+    /// Creates the error.
+    public init(reason: String) { self.reason = reason }
+
+    /// For the user.
+    public var description: String {
+        "Backfetch is set up, but nothing is being backed up yet. \(reason) Backfetch tries again each time it "
+            + "is opened."
+    }
+}
+
+/// The backup disk is not connected.
+public struct DestinationNotConnected: Error, Equatable, CustomStringConvertible {
+    /// Creates the error.
+    public init() {}
+
+    /// For the user.
+    public var description: String { "The backup disk is not connected. Connect it and try again." }
+}
+
+/// Some backups are damaged, so they are missing from the list.
+public struct UnreadableBackups: Error, Equatable, CustomStringConvertible {
+    /// Those that can be restored, newest first.
+    public var others: [Snapshot]
+
+    /// Creates the error.
+    public init(others: [Snapshot]) { self.others = others }
+
+    /// For the user.
+    public var description: String {
+        others.isEmpty
+            ? "None of the backups in this place can be read. They are damaged."
+            : "Some backups in this place are damaged and missing from this list. The others can be restored."
+    }
+}
+
+/// A file or folder in a backup.
+public struct BackedUpItem: Equatable, Sendable {
+    /// What it is.
+    public enum Kind: Equatable, Sendable {
+        /// An ordinary file.
+        case file
+        /// A folder.
+        case folder
+        /// Anything else, such as a symbolic link.
+        case other
+    }
+
+    /// The full path.
+    public var path: String
+    /// What it is.
+    public var kind: Kind
+    /// In bytes. Nil for anything but a file.
+    public var size: Int64?
+    /// When it last changed.
+    public var modified: Date
+
+    /// Creates a value.
+    public init(path: String, kind: Kind, size: Int64?, modified: Date) {
+        self.path = path
+        self.kind = kind
+        self.size = size
+        self.modified = modified
+    }
+}
+
+/// How far a restore has got.
+public struct RestoreProgress: Equatable, Sendable {
+    /// Files and folders finished so far.
+    public var filesDone: Int
+    /// All that will be restored.
+    public var totalFiles: Int
+    /// Bytes finished so far.
+    public var bytesDone: Int64
+    /// All bytes that will be restored.
+    public var totalBytes: Int64
+
+    /// Creates a value.
+    public init(filesDone: Int, totalFiles: Int, bytesDone: Int64, totalBytes: Int64) {
+        self.filesDone = filesDone
+        self.totalFiles = totalFiles
+        self.bytesDone = bytesDone
+        self.totalBytes = totalBytes
+    }
+}

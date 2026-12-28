@@ -71,7 +71,7 @@ extension Scratch {
                 sources: [source], exclusions: []), to: FileName.config)
         let job = BackupJob(
             store: store, secrets: secrets, restic: restic().executable,
-            cacheDirectory: url.appending(path: "cache"))
+            cacheDirectory: url.appending(path: "cache"), home: path(of: "home"))
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
         try write("second, and longer", to: "source/ü.txt")
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
@@ -116,7 +116,9 @@ final class DestinationTestServer {
 
     deinit {
         process.terminate()
-        process.waitUntilExit()
+        // Not `waitUntilExit`, which sometimes misses the end and then waits for ever.
+        let limit = ContinuousClock.now + .seconds(10)
+        while process.isRunning, ContinuousClock.now < limit { usleep(20_000) }
     }
 
     /// Waits until the program has written something that matches, and returns the first group.
@@ -170,10 +172,11 @@ final class TestDisk {
 
     deinit { try? detach() }
 
-    func attach(at folder: URL) throws {
+    func attach(at folder: URL, isReadOnly: Bool = false) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Self.hdiutil(
-            ["attach", "-nobrowse", "-noautoopen", "-mountpoint", folder.path, image.path])
+            ["attach", "-nobrowse", "-noautoopen", "-mountpoint", folder.path, image.path]
+                + (isReadOnly ? ["-readonly"] : []))
         mountPoint = folder
     }
 

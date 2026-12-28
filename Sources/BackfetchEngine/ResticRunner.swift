@@ -22,6 +22,8 @@ public struct ResticRunner: Sendable {
     public var workingDirectory: URL?
     /// How long restic may take to stop by itself before it is killed.
     public var gracePeriod: TimeInterval = 10
+    /// Also gets each line, before whoever runs the command, for showing how far it has got.
+    var onOutput: @Sendable (String) -> Void = { _ in }
 
     private static let inheritedVariables = ["HOME", "USER", "LOGNAME", "TMPDIR"]
     /// Not taken over from our environment. Otherwise a program named "ssh" in some other folder
@@ -66,7 +68,10 @@ public struct ResticRunner: Sendable {
         let activity = Mutex((waitingLines: 0, last: ContinuousClock.now))
         let deliver: @Sendable (String) -> Void = { line in
             activity.withLock { $0.waitingLines += 1 }
-            gate.withLock { _ in onLine(line) }
+            gate.withLock { _ in
+                onOutput(line)
+                onLine(line)
+            }
             activity.withLock { $0 = ($0.waitingLines - 1, .now) }
         }
         let readers = DispatchGroup()

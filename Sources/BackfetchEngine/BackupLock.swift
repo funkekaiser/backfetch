@@ -30,4 +30,22 @@ public enum BackupLock {
         defer { flock(descriptor, LOCK_UN) }
         return try body()
     }
+
+    /// Whether a backup is running. Only asks and never takes the lock, not even for a moment: a backup that
+    /// starts in that moment would give up.
+    public static func isHeld(in store: JSONStore) throws -> Bool {
+        let descriptor = open(
+            store.folder.appending(path: lockFile).path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            // There has never been a backup.
+            if errno == ENOENT { return false }
+            throw POSIXFailure("open")
+        }
+        defer { close(descriptor) }
+        // All zero means the whole file.
+        var lock = flock()
+        lock.l_type = Int16(F_WRLCK)
+        guard fcntl(descriptor, F_GETLK, &lock) == 0 else { throw POSIXFailure("fcntl") }
+        return lock.l_type != Int16(F_UNLCK)
+    }
 }

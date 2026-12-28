@@ -10,7 +10,8 @@ public struct RecoveryKey: Equatable, Sendable, CustomStringConvertible {
     /// Without i, l, o, 0 and 1, which are easy to mix up.
     static let alphabet = Array("abcdefghjkmnpqrstuvwxyz23456789")
     private static let length = 32
-    private static let groupLength = 4
+    /// How many characters are between two dashes.
+    public static let groupLength = 4
 
     /// Makes a new random key, worth about 158 bits.
     public static func random() -> RecoveryKey {

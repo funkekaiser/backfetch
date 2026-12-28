@@ -20,7 +20,7 @@ struct SizeLimitFields: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else if let size = form.filesSize {
             Text(
-                "Your files take up \(size.formatted(.byteCount(style: .file))), including those that are only in iCloud. Twice as much is a good limit."
+                "Your files take up at least \(size.formatted(.byteCount(style: .file))), including those that are only in iCloud. Twice as much is a good limit."
             )
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
@@ -35,7 +35,8 @@ struct SizeLimitFields: View {
         }
         Point(
             "clock.arrow.circlepath",
-            "When the limit is reached, Backfetch removes the oldest backups.")
+            "When the limit is reached, Backfetch removes the oldest backups, but none from the last 30 days."
+        )
         Point(
             "externaldrive.badge.icloud",
             "Choose no more than your server or your storage plan has room for.")

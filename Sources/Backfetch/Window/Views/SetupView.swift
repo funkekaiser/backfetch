@@ -63,7 +63,7 @@ struct SetupView: View {
         case .files: FilesStep(model: model)
         case .folders: FoldersStep(model: model)
         case .space:
-            SizeLimitFields(form: $model.sizeLimit, isMeasuring: model.isBusy) {
+            SizeLimitFields(form: $model.sizeLimit, isMeasuring: model.isMeasuring) {
                 model.start { await $0.suggestSizeLimit() }
             }
             Point("gearshape", "You can change this later, in Settings.")
@@ -293,7 +293,7 @@ private struct FoldersStep: View {
         if model.access == nil || !model.blocked.isEmpty {
             if model.scope == .everything { fullDiskAccess } else { explanation }
         }
-        if model.isBusy {
+        if model.isAskingForFolders {
             Text(
                 "Please answer the questions of macOS. They appear one after the other. If you cancel, you can start again here."
             )
@@ -433,7 +433,7 @@ private struct CheckStep: View {
 
     var body: some View {
         Text(
-            "The recovery key on your sheet has \(RecoveryKey.groupCount) groups of four characters. Type in these three. This makes sure that the sheet is there and can be read."
+            "The recovery key on your sheet has \(RecoveryKey.groupCount) groups of \(RecoveryKey.groupLength) characters. Type in these three. This makes sure that the sheet is there and can be read."
         )
         .fixedSize(horizontal: false, vertical: true)
         Grid(alignment: .leadingFirstTextBaseline, verticalSpacing: 12) {

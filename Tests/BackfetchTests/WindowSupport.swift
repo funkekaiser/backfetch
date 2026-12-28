@@ -41,6 +41,8 @@ actor TestBackend: Backend {
     var filesSize: Int64? = 2_500_000_000
     /// Whether adding up the sizes takes for ever.
     var isMeasuringForEver = false
+    /// Whether macOS asks for Touch ID and nobody answers.
+    var isWaitingForOwner = false
     let key = RecoveryKey.random()
 
     func set(_ situation: Situation) { state = .success(situation) }
@@ -51,6 +53,7 @@ actor TestBackend: Backend {
     func set(isWaitingForAnswer: Bool) { self.isWaitingForAnswer = isWaitingForAnswer }
     func set(filesSize: Int64?) { self.filesSize = filesSize }
     func set(isMeasuringForEver: Bool) { self.isMeasuringForEver = isMeasuringForEver }
+    func set(isWaitingForOwner: Bool) { self.isWaitingForOwner = isWaitingForOwner }
     func damageSettings() { hasDamagedSettings = true }
     func damageABackup() { hasDamagedBackup = true }
     func set(_ configuration: Configuration) { self.configuration = configuration }
@@ -81,8 +84,9 @@ actor TestBackend: Backend {
         if isWaitingForAnswer { try await Task.sleep(for: .seconds(600)) }
         return access
     }
-    func recoverySheet(forSetup: Bool) throws -> RecoverySheet {
+    func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
         try note(.recoverySheet(forSetup: forSetup))
+        if isWaitingForOwner { try await Task.sleep(for: .seconds(600)) }
         return RecoverySheet(folder: "/Volumes/Disk/Backup", key: key)
     }
     func filesSize(_ selection: Selection) async throws -> Int64 {

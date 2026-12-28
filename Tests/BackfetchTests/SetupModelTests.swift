@@ -162,9 +162,10 @@ struct SetupModelTests {
         #expect(!model.canStop)
         model.start { await $0.askForFolders() }
         while await !backend.calls.contains(.askForFolders) { await Task.yield() }
-        #expect(model.canStop)
+        #expect(model.canStop && model.isAskingForFolders)
         model.stop()
         while model.isBusy { await Task.yield() }
+        #expect(!model.isAskingForFolders)
         #expect(model.step == .folders && model.problem == nil && !model.canContinue)
         await backend.set(isWaitingForAnswer: false)
         await model.askForFolders()
@@ -253,6 +254,27 @@ struct SetupModelTests {
                 == .finishSetup(typed, Selection(), sizeLimit: 7_000_000_000))
     }
 
+    /// macOS can ask for Touch ID before the sheet is shown, and that is nothing else.
+    @Test func whileTheSheetIsFetchedNothingIsMeasuredOrAsked() async {
+        for step in [SetupModel.Step.space, .folders] {
+            let backend = TestBackend()
+            let model = SetupModel(backend: backend, mac: mac)
+            if step == .space { fillInStorage(model) } else { model.pickFolder() }
+            for _ in 0..<2 { await model.next() }
+            await model.askForFolders()
+            if step == .space { await model.next() }
+            #expect(model.step == step)
+            await backend.set(isWaitingForOwner: true)
+            model.start { await $0.next() }
+            while await !backend.calls.contains(.recoverySheet(forSetup: true)) {
+                await Task.yield()
+            }
+            #expect(model.isBusy && !model.isMeasuring && !model.isAskingForFolders)
+            model.stop()
+            while model.isBusy { await Task.yield() }
+        }
+    }
+
     @Test func otherFilesOrAnotherPlaceGetANewSuggestion() async {
         let model = await modelAtSizeLimit()
         model.sizeLimit.gigabytes = "7"
@@ -304,9 +326,10 @@ struct SetupModelTests {
         while await backend.calls.count(where: { $0 == .filesSize(Selection()) }) < 2 {
             await Task.yield()
         }
-        #expect(model.canStop)
+        #expect(model.canStop && model.isMeasuring)
         model.stop()
         while model.isBusy { await Task.yield() }
+        #expect(!model.isMeasuring)
         #expect(model.step == .space && model.problem == nil && !model.canContinue)
         model.sizeLimit.gigabytes = "500"
         #expect(model.canContinue)

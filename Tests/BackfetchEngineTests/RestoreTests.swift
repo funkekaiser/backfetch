@@ -198,7 +198,7 @@ struct RestoreTests {
         #expect(
             try repository.restore([source + "/plain", missing], from: backUp(), into: target)
                 == .incomplete(
-                    missed: [.init(path: missing, reason: "It is not in this snapshot.")],
+                    missed: [.init(path: missing, reason: "It is not in this backup.")],
                     reason: nil))
         #expect(try names(in: target.path + source) == [Array("plain".utf8)])
     }
@@ -212,7 +212,7 @@ struct RestoreTests {
         #expect(
             try repository.restore([wrong, source + "/Fotos/1"], from: backUp(), into: target)
                 == .incomplete(
-                    missed: [.init(path: wrong, reason: "It is not in this snapshot.")],
+                    missed: [.init(path: wrong, reason: "It is not in this backup.")],
                     reason: nil))
     }
 

@@ -40,6 +40,10 @@ final class SetupModel {
     }
     /// Whether something is going on that takes a moment.
     private(set) var isBusy = false
+    /// Whether that is macOS asking about the folders.
+    private(set) var isAskingForFolders = false
+    /// Whether that is adding up the size of the files.
+    private(set) var isMeasuring = false
     private(set) var problem: String?
 
     // MARK: What the user enters
@@ -306,6 +310,8 @@ final class SetupModel {
 
     /// Lets macOS ask about every folder, or looks again.
     func askForFolders() async {
+        isAskingForFolders = true
+        defer { isAskingForFolders = false }
         await perform { self.access = try await self.backend.askForFolders(self.scope) }
     }
 
@@ -330,6 +336,8 @@ final class SetupModel {
 
     /// Adds up the size of the files. If that fails or is cancelled, the user can type a limit all the same.
     func suggestSizeLimit() async {
+        isMeasuring = true
+        defer { isMeasuring = false }
         await perform {
             var selection = self.selection
             // What is backed up is not asked again then.

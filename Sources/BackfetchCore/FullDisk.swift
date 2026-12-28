@@ -72,9 +72,8 @@ public enum FullDisk: Equatable, Sendable {
     public var explanation: String {
         switch self {
         case .backupDisk:
-            "The backup disk is full. 2% of it, but no more than 20 GB, have to stay free. Backfetch removes "
-                + "old backups if that helps, and tries again. You can also delete other files on the disk, but "
-                + "nothing in the backup folder, or choose a larger disk in Settings."
+            "The backup disk is full: 2% of it, but no more than 20 GB, have to stay free. Backfetch makes room if "
+                + "it can, and the next backup tries again."
         case .mac:
             "This Mac is running out of space, and a backup needs some for temporary files. Free up "
                 + "some space on this Mac and try again."

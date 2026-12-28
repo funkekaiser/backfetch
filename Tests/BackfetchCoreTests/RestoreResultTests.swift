@@ -31,7 +31,7 @@ struct RestoreResultTests {
         #expect(
             RestoreResult(lines: [summary], exitCode: 0, target: "/new", absent: ["/a"])
                 == .incomplete(
-                    missed: [.init(path: "/a", reason: "It is not in this snapshot.")], reason: nil)
+                    missed: [.init(path: "/a", reason: "It is not in this backup.")], reason: nil)
         )
     }
 

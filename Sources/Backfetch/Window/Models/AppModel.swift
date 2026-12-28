@@ -334,7 +334,8 @@ final class AppModel {
     /// What stands above the list of missed files.
     var missedFilesText: String {
         // With damage, no backup can be relied on.
-        let others = isDamaged ? "\(details)\n\n" : "Everything else is backed up. "
+        // It says nothing about all other files: restic does not name everything that goes wrong.
+        let others = isDamaged ? "\(details)\n\n" : ""
         return """
             \(others)Backfetch tries these again with the next backup. If one can never be backed up, you can \
             leave it out, and Backfetch no longer warns you about it.
@@ -389,12 +390,8 @@ final class AppModel {
 extension AppModel.State {
     /// The lasting status, if it is known.
     var status: Status? {
-        switch self {
-        case .known(.idle(let status)), .known(.running(_, let status)),
-            .known(.stopped(let status)):
-            status
-        case .loading, .unreadable, .damagedSettings, .known(.notSetUp): nil
-        }
+        guard case .known(let situation) = self else { return nil }
+        return situation.status
     }
 
     func needsAttention(now: Date) -> Bool {

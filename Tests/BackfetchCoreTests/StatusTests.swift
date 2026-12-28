@@ -153,9 +153,39 @@ struct StatusTests {
             + "The next try is in 24 hours."
         #expect(!status.needsAttention(now: now) && status.summary(now: now).hasSuffix(words))
         #expect(Situation.idle(status).dog(now: now) == .asleep)
-        #expect(Situation.stopped(status).words(now: now).hasSuffix("an hour. " + words))
+        #expect(Situation.stopped(status).words(now: now).hasSuffix("by itself. " + words))
         status.planTidyUp(now: now, problem: "no answer", inDays: 1)
         #expect(status.needsAttention(now: now))
+    }
+
+    /// Otherwise nobody would hear of a clean-up that never gets to its end.
+    @Test func aCleanUpThatIsStoppedAgainAndAgainIsAnAlarm() {
+        var status = status((1, .complete(vanished: [])))
+        status.recordStoppedTidyUp(now: now)
+        #expect(!status.needsAttention(now: now) && !status.isTidyUpDue(now: now))
+        for _ in 1...2 {
+            status.recordStoppedTidyUp(now: now)
+            #expect(status.needsAttention(now: now))
+            #expect(status.summary(now: now).contains("was stopped several times"))
+        }
+        status.recordStoppedTidyUp(now: now, isDamageSuspected: true)
+        #expect(status.isTidyUpDue(now: now))
+        // A higher size limit still counts at once.
+        status.recordStoppedTidyUp(now: now, sizeLimit: 100)
+        #expect(status.isTidyUpDue(now: now, sizeLimit: 101))
+        #expect(!status.isTidyUpDue(now: now, sizeLimit: 100))
+    }
+
+    @Test func withoutTheDiskTheLastGapIsStillNamed() {
+        let gap = Status.Outcome.incomplete(missed: [missed])
+        let words = "The last backup was incomplete."
+        #expect(
+            status((5, .complete(vanished: [])), (2, gap), (1, .waitingForDisk)).summary(now: now)
+                == "Connect the backup disk to go on. \(words) Last complete backup: 5 hours ago.")
+        #expect(status((2, gap), (1, .waitingForDisk)).summary(now: now).contains(words))
+        #expect(
+            !status((5, gap), (2, .complete(vanished: [])), (1, .waitingForDisk))
+                .summary(now: now).contains(words))
     }
 
     private func due(daysAgo: Double, problem: String? = nil) -> Status {

@@ -84,6 +84,10 @@ public struct BackupJob: Sendable {
                 backup = nil
                 attempt.outcome = .failed(reason: "\(error)")
             }
+            if case .failed(let reason) = attempt.outcome, stop.now() == nil {
+                attempt.outcome = .failed(
+                    reason: Self.explanation(reason, at: configuration.destination))
+            }
             attempt.end = now()
             // Now, because the tidy-up can take hours, and this run could be cut short in it.
             try save(status, with: attempt)
@@ -94,6 +98,15 @@ public struct BackupJob: Sendable {
             }
             return try save(status, with: attempt)
         }
+    }
+
+    /// The reason for the user. If the disk was pulled out, that is the reason, and restic only complains about
+    /// some file on it.
+    private static func explanation(_ reason: String, at destination: Destination) -> String {
+        guard case .folder(let folder) = destination,
+            case .notConnected? = try? Volumes.locate(folder)
+        else { return reason }
+        return "The backup disk was disconnected too early. Connect it again for the next backup."
     }
 
     /// If the file cannot be used, it is kept under another name, and we begin with an empty status, or there
@@ -136,6 +149,8 @@ public struct BackupJob: Sendable {
         var folder: String?
         /// If the backup disk is full, how many bytes have to be free before the next try.
         var mustBeFree: Int64?
+        /// Whether there was a sign that stored data is damaged. Only a check can tell.
+        var suggestsDamage = false
 
         var result: BackupResult { resticResult.withGaps(gaps) }
     }
@@ -167,7 +182,6 @@ public struct BackupJob: Sendable {
         stoppable.shouldStop = stop.now
         try stoppable.unlockStale()
         let (snapshots, areSomeUnreadable) = try stoppable.readableSnapshots()
-        if areSomeUnreadable { status.suspectDamage(now: start) }
         let parent = Snapshot.parent(from: snapshots, host: configuration.host, now: start)
 
         // The real time, because it is compared with the dates of files.
@@ -181,9 +195,11 @@ public struct BackupJob: Sendable {
             } else {
                 try runRestic(
                     repository, configuration, parent: parent, backupDisk: backupDisk,
-                    status: &status, progress: progress, stop: stop)
+                    progress: progress, stop: stop)
             }
         backup.folder = folder
+        if areSomeUnreadable { backup.suggestsDamage = true }
+        if backup.suggestsDamage { status.suspectDamage(now: start) }
         switch backup.resticResult {
         case .failed(let reason):
             let space = backupDisk()
@@ -243,6 +259,12 @@ public struct BackupJob: Sendable {
             tidyUp(
                 stoppable, after: backup, configuration, missing: missing, status: &status,
                 attempt: &attempt, progress: progress)
+        } else if backup.mustBeFree != nil, status.damage == nil, !backup.suggestsDamage {
+            // What failed backups have written could be all that fills the disk, and block every backup until the
+            // next tidy-up. No backup is removed. If it fails, the next one tries again.
+            progress.enter(.makingRoom)
+            try? stoppable.prune(
+                freeSpace: { backup.folder.flatMap(diskSpace)?.free }, isSpaceShort: false)
         }
     }
 
@@ -277,9 +299,9 @@ public struct BackupJob: Sendable {
                 })
             status.planTidyUp(now: now, inDays: 7)
         } catch RepositoryError.restic(.stopped, _) {
-            // That solves nothing, so a problem that was there before stays.
-            status.planTidyUp(
-                now: now, problem: status.tidyUpProblem ?? Status.stoppedTidyUp, inDays: 1)
+            status.recordStoppedTidyUp(
+                now: now, isDamageSuspected: backup.suggestsDamage,
+                sizeLimit: configuration.sizeLimit)
         } catch RepositoryError.damaged(let detail) {
             status.damage = detail
             status.planTidyUp(now: now, inDays: 1)
@@ -289,7 +311,9 @@ public struct BackupJob: Sendable {
             status.planTidyUp(now: now, problem: "\(error)", inDays: 7)
         } catch {
             status.planTidyUp(
-                now: now, problem: "\(error)", inDays: 1, sizeLimit: configuration.sizeLimit)
+                now: now,
+                problem: Self.explanation("\(error)", at: configuration.destination), inDays: 1,
+                sizeLimit: configuration.sizeLimit)
         }
     }
 
@@ -297,8 +321,8 @@ public struct BackupJob: Sendable {
 
     private func runRestic(
         _ repository: Repository, _ configuration: Configuration, parent: Snapshot?,
-        backupDisk: @escaping @Sendable () -> FullDisk.Space?, status: inout Status,
-        progress: ProgressReport, stop: StopRequest
+        backupDisk: @escaping @Sendable () -> FullDisk.Space?, progress: ProgressReport,
+        stop: StopRequest
     ) throws -> FinishedBackup {
         let start = now()
         // What this scan cannot read, restic usually cannot read either, and reports it. In case it can
@@ -314,6 +338,7 @@ public struct BackupJob: Sendable {
         var stoppable = repository
         stoppable.shouldStop = stop.now
         var usedParent = parent?.id
+        var suggestsDamage = false
         var reducedParent: Snapshot?
         // If this fails, a later tidy-up removes it. Until then it does no harm.
         defer { if let reducedParent { try? repository.remove(reducedParents: [reducedParent]) } }
@@ -334,7 +359,7 @@ public struct BackupJob: Sendable {
                 // but misses nothing. It does not notice, though, if what it does not store again is
                 // damaged.
                 usedParent = nil
-                status.suspectDamage(now: start)
+                suggestsDamage = true
             }
         }
         let (tooLarge, isDownloading) = try planDownloads(
@@ -349,10 +374,10 @@ public struct BackupJob: Sendable {
             onProgress: progress.count, shouldStop: stop.now)
         progress.enter(.backingUp)
         let outcome = try pass.run(parent: usedParent.map { .snapshot($0) } ?? .nothing)
-        if outcome.suggestsDamage { status.suspectDamage(now: start) }
         return FinishedBackup(
             repository: repository, time: start, resticResult: outcome.result,
-            gaps: tooLarge + outcome.inUse.map(FragileFile.inUse))
+            gaps: tooLarge + outcome.inUse.map(FragileFile.inUse),
+            suggestsDamage: suggestsDamage || outcome.suggestsDamage)
     }
 
     /// Finds the iCloud-only files for which there is no space, and says whether anything else may be

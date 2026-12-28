@@ -11,6 +11,14 @@ public enum Situation: Equatable, Sendable {
     /// The same, but the only problem is that the user has stopped the last backup. Only the app knows that.
     case stopped(Status)
 
+    /// The lasting status, if there is one.
+    public var status: Status? {
+        switch self {
+        case .notSetUp: nil
+        case .running(_, let status), .idle(let status), .stopped(let status): status
+        }
+    }
+
     /// The states of the dog in the menu bar.
     public enum Dog: Equatable, Sendable, CaseIterable {
         /// Nothing is wrong.
@@ -82,7 +90,8 @@ public enum Situation: Equatable, Sendable {
                 ? "\(Self.words(for: progress)) \(status(before))" : Self.words(for: progress)
         case .idle(let current): status(current)
         case .stopped(let status):
-            "You stopped the last backup. The next one starts within an hour."
+            "You stopped the last backup. Backfetch starts the next one by itself."
+                + (status.lastComplete == nil ? " There is no complete backup yet." : "")
                 + (status.tidyUpSummary(now: now).map { " " + $0 } ?? "")
         }
     }
@@ -112,15 +121,17 @@ extension Status {
     /// Whether something is wrong that the user should know about at once. A disk that is not connected is
     /// not, until the last complete backup is too old.
     public func needsAttention(now: Date) -> Bool {
-        if hasLastingProblem(now: now) { return true }
+        if hasLastingProblem(now: now) || lastComplete == nil { return true }
         switch lastAttempt?.outcome {
         case .incomplete, .failed: return true
         case .complete, .waitingForDisk, nil: return false
         }
     }
 
-    /// The same, whatever came of the last attempt.
+    /// Whether something is wrong that has nothing to do with the last attempt. That there is no complete backup yet
+    /// does not count: whoever stops the first one knows that.
     public func hasLastingProblem(now: Date) -> Bool {
-        damage != nil || isTidyUpFailing || isCompleteBackupTooOld(now: now)
+        damage != nil || isTidyUpFailing
+            || (lastComplete != nil && isCompleteBackupTooOld(now: now))
     }
 }

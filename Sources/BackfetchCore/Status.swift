@@ -130,6 +130,25 @@ extension Status {
 
     /// The ``tidyUpProblem`` if the user or a shutdown has stopped it.
     public static let stoppedTidyUp = "The last clean-up was stopped before it finished."
+    /// The same if that happens again and again. Then nobody would hear of damage or a full server.
+    static let stoppedAgain =
+        "The clean-up was stopped several times. Leave this Mac on until a backup has ended."
+
+    /// Takes note that the user or a shutdown has stopped the tidy-up. That solves nothing, so a problem that was
+    /// there before stays.
+    ///
+    /// - Parameters:
+    ///   - isDamageSuspected: then the next backup tries it again, and not only the one a day later.
+    ///   - sizeLimit: the current one.
+    public mutating func recordStoppedTidyUp(
+        now: Date, isDamageSuspected: Bool = false, sizeLimit: Int64? = nil
+    ) {
+        let problem =
+            tidyUpProblem == Self.stoppedTidyUp
+            ? Self.stoppedAgain : tidyUpProblem ?? Self.stoppedTidyUp
+        planTidyUp(
+            now: now, problem: problem, inDays: isDamageSuspected ? 0 : 1, sizeLimit: sizeLimit)
+    }
 
     /// Whether the tidy-up needs the user's attention. Not if it was only stopped, because nothing is wrong then.
     public var isTidyUpFailing: Bool {
@@ -158,6 +177,12 @@ extension Status {
             sentences.append("You can choose another place for new backups in Settings.")
         }
         sentences.append(lastAttempt.map { Self.text(for: $0, now: now) } ?? "No backup yet.")
+        // Without the disk, that would not be said any more.
+        if case .waitingForDisk = lastAttempt?.outcome, let lastSnapshot,
+            lastSnapshot != lastComplete
+        {
+            sentences.append("The last backup was incomplete.")
+        }
         if let lastComplete {
             if lastComplete != lastAttempt?.start {
                 sentences.append("Last complete backup: \(Self.age(of: lastComplete, now: now)).")
@@ -179,7 +204,7 @@ extension Status {
     }
 
     /// What matters most while there is ``damage``.
-    static let damageWarning =
+    public static let damageWarning =
         "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
 
     private static func text(for attempt: Attempt, now: Date) -> String {

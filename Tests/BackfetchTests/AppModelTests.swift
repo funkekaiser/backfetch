@@ -171,12 +171,27 @@ struct AppModelTests {
         await model.refresh()
         #expect(model.needsAttention && model.text.contains("damaged"))
 
-        // Without a complete backup, a stopped one is no reason to be calm.
-        let first = await self.model(.running(nil, Status()))
-        await first.stop()
-        await backend.set(.idle(.after((now - 60, .failed(reason: "It was stopped.")))))
-        await first.refresh()
-        #expect(first.needsAttention && first.title == "Needs your attention")
+        // Too old is a problem too.
+        let old = (now - 80 * 3600, Status.Outcome.complete(vanished: []))
+        let late = await self.model(.running(nil, .after(old)))
+        await late.stop()
+        await backend.set(.idle(.after(old, (now - 60, .failed(reason: "It was stopped.")))))
+        await late.refresh()
+        #expect(late.needsAttention && late.title == "Needs your attention")
+    }
+
+    /// Whoever stops it knows that there is none yet. It is still said.
+    @Test func stoppingTheVeryFirstBackupIsNoAlarm() async {
+        let model = await model(.running(nil, Status()))
+        await model.stop()
+        let stopped = Status.after((now - 60, .failed(reason: "It was stopped.")))
+        await backend.set(.idle(stopped))
+        await model.refresh()
+        #expect(model.title == "Stopped" && !model.needsAttention && model.dog == .asleep)
+        #expect(model.text.contains("There is no complete backup yet."))
+        #expect(mac.notices.isEmpty)
+        // If the next one fails by itself, or the app no longer knows who stopped it, it is one.
+        #expect(await self.model(.idle(stopped)).needsAttention)
     }
 
     /// If the disk of this Mac is full, the job can say nothing.
@@ -240,11 +255,11 @@ struct AppModelTests {
     @Test func withDamageNothingCountsAsBackedUp() async {
         let missed = Status.Outcome.incomplete(missed: [.init(path: "/a", reason: "b")])
         var status = Status.after((now, missed))
-        #expect(
-            await model(.idle(status)).missedFilesText.contains("Everything else is backed up."))
+        // restic can also report a problem without naming a file.
+        #expect(await !model(.idle(status)).missedFilesText.contains("Everything else"))
         status.damage = "Data is gone."
         let damaged = await model(.idle(status))
-        #expect(!damaged.missedFilesText.contains("Everything else is backed up."))
+        #expect(damaged.missedFilesText.contains("Your backups are damaged."))
         #expect(!damaged.missedFilesText.contains("Data is gone."))
         // The menu only has the most important, and what is copied has everything.
         #expect(damaged.isDamaged && damaged.needsAttention)

@@ -1,13 +1,13 @@
 # Entry point for everything. `make gate` is what every commit on main must pass.
 .DEFAULT_GOAL := help
-.PHONY: help build test stress fmt lint gate hooks restic spike clean
+.PHONY: help build test stress fmt lint gate screenshots icon hooks restic spike clean
 
 SWIFT_DIRS := Package.swift Sources Tests
 SHELL_FILES := $(wildcard scripts/*.sh spike/*.sh) $(wildcard .githooks/*)
 STRICT := -Xswiftc -warnings-as-errors
 
 help:  ## list targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 build:  ## compile; warnings are errors
 	swift build $(STRICT)
@@ -28,6 +28,16 @@ lint:  ## check formatting, Swift rules, shell scripts and private data
 	scripts/check-private.sh
 
 gate: lint test  ## everything a commit must pass
+
+screenshots:  ## draw every window with made-up data into build/screenshots
+	rm -rf build/screenshots
+	swift run $(STRICT) Backfetch --screenshots build/screenshots
+
+icon:  ## make art/AppIcon.icns again after a change to the drawing
+	swift run $(STRICT) Backfetch --icon build/AppIcon.iconset
+	mkdir -p art
+	iconutil --convert icns --output art/AppIcon.icns build/AppIcon.iconset
+	rm -rf build/AppIcon.iconset
 
 hooks:  ## turn on the git hooks for this clone
 	git config core.hooksPath .githooks

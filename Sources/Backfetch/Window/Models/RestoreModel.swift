@@ -1,0 +1,174 @@
+import BackfetchCore
+import Foundation
+import Observation
+
+/// The restore window: choose a backup, look around in it, and get things back into a new folder.
+@MainActor @Observable
+final class RestoreModel {
+    /// What has become of a restore.
+    enum Work: Equatable {
+        case none
+        case running(RestoreProgress?)
+        case done(RestoreResult, URL)
+        case stopped(URL)
+    }
+
+    /// Newest first, or nil until they are there.
+    private(set) var snapshots: [Snapshot]?
+    private(set) var snapshot: Snapshot?
+    /// The folder on the screen, as a full path.
+    private(set) var folder = "/"
+    /// What is in it, or nil until that is there.
+    private(set) var items: [BackedUpItem]?
+    /// Full paths.
+    var selected: Set<String> = []
+    private(set) var work: Work
+    private(set) var problem: String?
+
+    @ObservationIgnored let mac: any Mac
+    @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private let clock: () -> Date
+    @ObservationIgnored private var restoring: Task<Void, Never>?
+
+    /// - Parameter work: only for pictures of the window.
+    init(
+        backend: any Backend, mac: any Mac, work: Work = .none,
+        clock: @escaping () -> Date = Date.init
+    ) {
+        self.work = work
+        self.backend = backend
+        self.mac = mac
+        self.clock = clock
+    }
+
+    /// Reads the list anew, except while a restore is running or its result has not been seen yet.
+    func windowOpened() {
+        if work == .none { snapshots = nil }
+    }
+
+    // MARK: Looking around
+
+    /// Reads the list of backups and opens the newest one.
+    func load() async {
+        problem = nil
+        do {
+            let snapshots = try await backend.snapshots()
+            self.snapshots = snapshots
+            if let newest = snapshots.first(where: { $0.id == snapshot?.id }) ?? snapshots.first {
+                await open(newest)
+            }
+        } catch {
+            if !Task.isCancelled { problem = words(for: error) }
+        }
+    }
+
+    /// Opens a backup, in the same folder as the one before if it has that.
+    func open(_ snapshot: Snapshot) async {
+        self.snapshot = snapshot
+        let isInside = top.map { folder == $0 || folder.hasPrefix($0 + "/") } ?? false
+        await open(folder: isInside ? folder : top ?? "/")
+    }
+
+    func open(folder: String) async {
+        guard let snapshot else { return }
+        self.folder = folder
+        items = nil
+        selected = []
+        problem = nil
+        do {
+            let items = try await backend.files(in: snapshot.id, folder: folder)
+            // The user may have gone on meanwhile.
+            guard self.snapshot?.id == snapshot.id, self.folder == folder else { return }
+            self.items = items
+        } catch {
+            guard self.snapshot?.id == snapshot.id, self.folder == folder else { return }
+            if !Task.isCancelled { problem = words(for: error) }
+        }
+    }
+
+    /// The backed up folder that everything is in.
+    private var top: String? {
+        snapshot.flatMap { $0.paths.count == 1 ? $0.paths.first : nil }
+    }
+
+    /// The folders from the top to the one on the screen.
+    var trail: [String] {
+        let top = top ?? "/"
+        var trail = [folder]
+        while let last = trail.last, last != top, last != "/" {
+            trail.append((last as NSString).deletingLastPathComponent)
+        }
+        return trail.reversed()
+    }
+
+    /// The name of a file or folder as Finder shows it.
+    func name(of path: String) -> String {
+        if path == mac.home { return "Home folder" }
+        if path == "/" { return "Everything" }
+        if path == mac.home + "/Library/Mobile Documents" { return "iCloud Drive and apps" }
+        if path == mac.home + "/Library/Mobile Documents/com~apple~CloudDocs" {
+            return "iCloud Drive"
+        }
+        return (path as NSString).lastPathComponent
+    }
+
+    // MARK: Restoring
+
+    /// What would be restored: the selected items, or the whole folder on the screen.
+    var toRestore: [String] { selected.isEmpty ? [folder] : selected.sorted() }
+
+    var canRestore: Bool {
+        if case .running = work { return false }
+        return snapshot != nil && items != nil
+    }
+
+    /// Asks where to, and begins.
+    func pickPlaceAndRestore() {
+        guard canRestore, let snapshot,
+            let place = mac.pickFolder(
+                message: "Backfetch makes a new folder there. It never changes files that exist.",
+                button: "Restore Here")
+        else { return }
+        let paths = toRestore
+        restoring = Task { await restore(paths, from: snapshot, into: place) }
+    }
+
+    func restore(_ paths: [String], from snapshot: Snapshot, into place: URL) async {
+        let folder = place.appending(path: newFolderName(), directoryHint: .isDirectory)
+        work = .running(nil)
+        problem = nil
+        do {
+            let result = try await backend.restore(paths, from: snapshot.id, into: folder) {
+                progress in
+                Task { @MainActor in
+                    // The last report can arrive after the end.
+                    if case .running = self.work { self.work = .running(progress) }
+                }
+            }
+            work = .done(result, folder)
+        } catch {
+            work = Task.isCancelled ? .stopped(folder) : .none
+            if !Task.isCancelled { problem = words(for: error) }
+        }
+    }
+
+    /// Ends the restore. What is already there stays.
+    func stop() { restoring?.cancel() }
+
+    /// Goes back to the list.
+    func closeResult() {
+        if case .running = work { return }
+        work = .none
+    }
+
+    /// With the seconds, so that two restores do not want the same folder.
+    private func newFolderName() -> String {
+        let format = Date.VerbatimFormatStyle(
+            format: """
+                \(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \
+                \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\
+                \(second: .twoDigits)
+                """, timeZone: .current, calendar: Calendar(identifier: .gregorian))
+        return "Restored by Backfetch \(clock().formatted(format))"
+    }
+}

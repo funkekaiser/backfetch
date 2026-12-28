@@ -1,0 +1,180 @@
+import AppKit
+import BackfetchCore
+import SwiftUI
+
+/// The menu bar app: the dog, the menu below it, and the windows.
+@MainActor
+final class AppController: NSObject, NSApplicationDelegate {
+    private let model: AppModel
+    private let mac: any Mac
+    private let backend: any Backend
+    private let restore: RestoreModel
+    private let popover = NSPopover()
+    private var statusItem: NSStatusItem?
+    private var dog: DogPlayer?
+    private var windows: [AppWindow: NSWindow] = [:]
+    private var setup: SetupModel?
+
+    init(backend: any Backend, mac: any Mac) {
+        self.backend = backend
+        self.mac = mac
+        model = AppModel(backend: backend, mac: mac)
+        // Lives as long as the app, because a restore goes on when its window is closed.
+        restore = RestoreModel(backend: backend, mac: mac)
+    }
+
+    // MARK: Start
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = mainMenu()
+        let item = NSStatusBar.system.statusItem(withLength: DogPose.size.width + 8)
+        item.button?.target = self
+        item.button?.action = #selector(toggleMenu)
+        statusItem = item
+        dog = DogPlayer(
+            reducesMotion: { [mac] in mac.reducesMotion },
+            show: { [weak item] image in item?.button?.image = image })
+        let content = NSHostingController(
+            rootView: MenuView(
+                model: model, open: { [weak self] in self?.open($0) },
+                quit: { NSApp.terminate(nil) }))
+        content.sizingOptions = .preferredContentSize
+        popover.contentViewController = content
+        popover.behavior = .transient
+        popover.delegate = self
+
+        Task {
+            await model.refresh()
+            followModel()
+            model.watch()
+            if model.state == .known(.notSetUp) { open(.setup) }
+        }
+    }
+
+    /// Opening the app again, for example in Finder, shows the menu.
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if model.state == .known(.notSetUp) { open(.setup) } else { showMenu() }
+        return false
+    }
+
+    /// Shows in the menu bar what the model says, now and after each change.
+    private func followModel() {
+        withObservationTracking {
+            dog?.play(model.dog)
+            statusItem?.button?.setAccessibilityLabel(model.iconLabel)
+            statusItem?.button?.toolTip = model.iconLabel
+        } onChange: { [weak self] in
+            // Called before the change, so look again right after it.
+            Task { @MainActor in self?.followModel() }
+        }
+    }
+
+    // MARK: Menu
+
+    @objc private func toggleMenu() {
+        if popover.isShown { popover.close() } else { showMenu() }
+    }
+
+    private func showMenu() {
+        guard let button = statusItem?.button else { return }
+        model.menuChanged(isOpen: true)
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    @objc private func askToQuit() {
+        if !popover.isShown { showMenu() }
+        model.isAskingToQuit = true
+    }
+
+    /// Not visible in a menu bar app, but copying, pasting and closing windows with the keyboard need it.
+    private func mainMenu() -> NSMenu {
+        let app = NSMenu()
+        app.addItem(withTitle: "Quit Backfetch", action: #selector(askToQuit), keyEquivalent: "q")
+            .target = self
+        let edit = NSMenu(title: "Edit")
+        for (title, action, key) in [
+            ("Undo", Selector(("undo:")), "z"), ("Cut", #selector(NSText.cut), "x"),
+            ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste), "v"),
+            ("Select All", #selector(NSText.selectAll), "a"),
+        ] {
+            edit.addItem(withTitle: title, action: action, keyEquivalent: key)
+        }
+        let window = NSMenu(title: "Window")
+        window.addItem(
+            withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+        let main = NSMenu()
+        for menu in [app, edit, window] {
+            main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu
+        }
+        return main
+    }
+
+    // MARK: Windows
+
+    private func open(_ kind: AppWindow) {
+        popover.close()
+        NSApp.activate()
+        if let window = windows[kind] {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(
+            contentViewController: NSHostingController(rootView: view(for: kind)))
+        window.title = kind.title
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        windows[kind] = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func view(for kind: AppWindow) -> AnyView {
+        switch kind {
+        case .setup:
+            let setup = SetupModel(backend: backend, mac: mac) { [model] in
+                await model.refresh()
+                model.watch()
+            }
+            self.setup = setup
+            return AnyView(
+                SetupView(model: setup) { [weak self] in self?.windows[.setup]?.performClose(nil) })
+        case .missedFiles:
+            return AnyView(
+                MissedFilesView(model: model, settings: SettingsModel(backend: backend, mac: mac)))
+        case .restore:
+            restore.windowOpened()
+            return AnyView(RestoreView(model: restore))
+        case .settings:
+            return AnyView(SettingsView(model: SettingsModel(backend: backend, mac: mac)))
+        }
+    }
+}
+
+extension AppController: NSWindowDelegate, NSPopoverDelegate {
+    /// The next time, the window begins afresh. That also forgets a key that was on the screen.
+    func windowWillClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSWindow else { return }
+        if closed === windows[.setup] {
+            setup?.cancel()
+            setup = nil
+        }
+        closed.contentViewController = nil
+        windows = windows.filter { $0.value !== closed }
+    }
+
+    func popoverDidClose(_ notification: Notification) { model.menuChanged(isOpen: false) }
+}
+
+extension AppWindow {
+    /// For the title bar.
+    var title: String {
+        switch self {
+        case .setup: "Set Up Backfetch"
+        case .missedFiles: "Missed Files"
+        case .restore: "Restore"
+        case .settings: "Backfetch Settings"
+        }
+    }
+}

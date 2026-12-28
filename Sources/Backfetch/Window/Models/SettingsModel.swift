@@ -1,0 +1,161 @@
+import BackfetchCore
+import Foundation
+import Observation
+
+/// The settings window, and leaving out files that were missed.
+@MainActor @Observable
+final class SettingsModel {
+    private(set) var settings: Configuration?
+    private(set) var opensAtLogin: Bool
+    private(set) var problem: String?
+    private(set) var isBusy = false
+    /// The sheet with the key. Only here while it is on the screen.
+    private(set) var sheet: RecoverySheet?
+    /// Whether the keys are being typed in again.
+    var isEnteringKeys = false
+    var typedKey = ""
+    var s3KeyID = ""
+    var s3Secret = ""
+
+    @ObservationIgnored let mac: any Mac
+    @ObservationIgnored private let backend: any Backend
+
+    init(backend: any Backend, mac: any Mac) {
+        self.backend = backend
+        self.mac = mac
+        opensAtLogin = mac.opensAtLogin
+    }
+
+    func load() async {
+        opensAtLogin = mac.opensAtLogin
+        await perform { self.settings = try await self.backend.settings() }
+    }
+
+    private func perform(_ action: () async throws -> Void) async {
+        isBusy = true
+        problem = nil
+        defer { isBusy = false }
+        do {
+            try await action()
+        } catch {
+            if !Task.isCancelled { problem = words(for: error) }
+        }
+    }
+
+    // MARK: Leaving out
+
+    var leftOut: [String] { settings?.selection?.leftOut ?? [] }
+
+    func pickItemsToLeaveOut() async {
+        await leaveOut(
+            mac.pickItems(
+                message: "Choose files and folders that are not backed up from now on.",
+                button: "Leave Out"))
+    }
+
+    func leaveOut(_ urls: [URL]) async {
+        await leaveOut(paths: urls.map { $0.path(percentEncoded: false) })
+    }
+
+    func leaveOut(paths: [String]) async {
+        guard !paths.isEmpty else { return }
+        await change { selection in
+            for path in paths { try selection.leaveOut(path, home: self.mac.home) }
+        }
+    }
+
+    func include(_ paths: Set<String>) async {
+        guard !paths.isEmpty else { return }
+        await change { selection in for path in paths { selection.include(path) } }
+    }
+
+    /// Changes what is saved now, because another window may have changed it too. All or nothing.
+    private func change(_ edit: (inout Selection) throws -> Void) async {
+        await perform {
+            guard var settings = try await self.backend.settings(),
+                var selection = settings.selection
+            else { throw CannotChange() }
+            try edit(&selection)
+            try await self.backend.change(selection)
+            settings.selection = selection
+            self.settings = settings
+        }
+    }
+
+    private struct CannotChange: Error, CustomStringConvertible {
+        var description: String { "Backfetch is not set up, so there is nothing to change." }
+    }
+
+    /// What Backfetch leaves out by itself, with each reason once.
+    var builtIn: [(reason: String, paths: [String])] {
+        var groups: [(reason: String, paths: [String])] = []
+        for item in DefaultExclusion.all(home: mac.home) {
+            let path = mac.short(item.exclusion.rawValue)
+            if let index = groups.firstIndex(where: { $0.reason == item.reason }) {
+                groups[index].paths.append(path)
+            } else {
+                groups.append((item.reason, [path]))
+            }
+        }
+        return groups
+    }
+
+    // MARK: Other settings
+
+    func setOpensAtLogin(_ isOn: Bool) {
+        problem = nil
+        do {
+            try mac.setOpensAtLogin(isOn)
+        } catch {
+            problem = words(for: error)
+        }
+        opensAtLogin = mac.opensAtLogin
+    }
+
+    /// macOS asks for Touch ID or the password first.
+    func showSheet() async {
+        await perform { self.sheet = try await self.backend.recoverySheet() }
+    }
+
+    func hideSheet() { sheet = nil }
+
+    func printSheet() {
+        guard let sheet, mac.print(sheet) else { return }
+        hideSheet()
+    }
+
+    var needsS3Keys: Bool {
+        guard case .s3 = settings?.destination else { return false }
+        return true
+    }
+
+    var canSaveKeys: Bool {
+        !isBusy && !typedKey.isEmpty && (!needsS3Keys || !(s3KeyID.isEmpty || s3Secret.isEmpty))
+    }
+
+    func saveKeys() async {
+        guard canSaveKeys else { return }
+        await perform {
+            let keys = self.needsS3Keys ? S3Keys(id: self.s3KeyID, secret: self.s3Secret) : nil
+            try await self.backend.enterKeysAgain(RecoveryKey(typed: self.typedKey), s3Keys: keys)
+            self.forgetKeys()
+        }
+    }
+
+    /// Closes the page for typing in the keys, and keeps none.
+    func forgetKeys() {
+        guard isEnteringKeys else { return }
+        isEnteringKeys = false
+        typedKey = ""
+        s3KeyID = ""
+        s3Secret = ""
+        problem = nil
+    }
+}
+
+extension Mac {
+    /// A path as people know it, with `~` for the home folder.
+    func short(_ path: String) -> String {
+        path == home || path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+}

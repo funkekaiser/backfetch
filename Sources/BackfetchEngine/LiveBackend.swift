@@ -156,11 +156,6 @@ public struct LiveBackend: Backend {
         try await setup.openExisting(place, key: key)
     }
 
-    /// See ``Backend/versions(of:)``.
-    public func versions(of path: String) async throws -> [FileVersion] {
-        try await ownBackups.withRepository { try $0.versions(of: path) }
-    }
-
     /// See ``StoredBackups/snapshots()``.
     public func snapshots() async throws -> [Snapshot] { try await ownBackups.snapshots() }
 

@@ -132,8 +132,6 @@
             DemoData.files(in: folder, now: clock())
         }
 
-        func versions(of path: String) -> [FileVersion] { [] }
-
         func restore(
             _ paths: [String], from snapshotID: String, into folder: URL,
             onProgress: @escaping @Sendable (RestoreProgress) -> Void

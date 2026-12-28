@@ -50,7 +50,7 @@ backup is running is decided by the lock alone, which readers ask about but neve
 |---|---|
 | `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. `DemoBackend` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
-| `LaunchJob` | installs, starts, stops, repairs and removes the job. The only place that calls `launchctl`. While a backup runs, it repairs nothing. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
+| `LaunchJob` | installs, starts, stops and repairs the job. The only place that calls `launchctl`. While a backup runs, it repairs nothing. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
 
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
 seconds while a backup runs or the menu is open, otherwise every 10. Each time the app is opened, it repairs the

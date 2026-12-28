@@ -43,39 +43,6 @@ struct SnapshotListingTests {
         #expect(item.isDirectly(in: folder) == isIn)
     }
 
-    private func version(_ day: Int, size: Int64, tags: [String] = ["complete"]) -> FileVersion {
-        FileVersion(
-            snapshot: Snapshot(
-                id: "\(day)", time: time + Double(day) * 86400, host: "", paths: [],
-                tags: ["backfetch"] + tags), size: size, modified: time)
-    }
-
-    @Test func equalVersionsAreThereOnceIfPossibleFromACompleteBackup() {
-        let versions = [
-            version(1, size: 1), version(2, size: 1), version(3, size: 1, tags: []),
-            version(4, size: 2, tags: []), version(5, size: 2, tags: []), version(6, size: 3),
-        ]
-        #expect(FileVersion.distinct(versions).map(\.snapshot.id) == ["6", "5", "2"])
-        #expect(FileVersion.distinct([]).isEmpty)
-    }
-
-    @Test func findsOnlyThisFileInKnownSnapshots() throws {
-        let known = version(1, size: 0).snapshot
-        func found(_ path: String, _ snapshot: String, type: String = "file") -> String {
-            #"{"matches":[{"path":"\#(path)","type":"\#(type)","size":5,"mtime":"2026-01-02T03:04:05Z"}],"#
-                + #""hits":1,"snapshot":"\#(snapshot)"}"#
-        }
-        let json =
-            "["
-            + [
-                found("/a", "1"), found("/a", "unknown"), found("/b", "1"),
-                found("/a", "1", type: "dir"),
-            ].joined(separator: ",") + "]"
-        #expect(
-            try FileVersion.list(fromJSON: json, path: "/a", snapshots: [known])
-                == [FileVersion(snapshot: known, size: 5, modified: time)])
-    }
-
     @Test func readsHowFarARestoreHasGot() {
         let line =
             #"{"message_type":"status","percent_done":0.5,"total_files":14,"files_restored":3,"#

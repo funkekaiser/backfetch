@@ -132,16 +132,6 @@ struct LaunchJobTests {
         }
     }
 
-    @Test func removingLeavesNothingBehind() throws {
-        try job.install()
-        try job.setOpensAtLogin(true)
-        try job.remove()
-        #expect(try FileManager.default.contentsOfDirectory(atPath: job.folder.path).isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "loaded")))
-        // It is fine if there is nothing.
-        try job.remove()
-    }
-
     @Test func refusalsOfLaunchdAreErrors() throws {
         try answer("kickstart", 113)
         #expect(throws: LaunchProblem.notStarted(113)) { try job.start() }
@@ -150,7 +140,7 @@ struct LaunchJobTests {
         try answer("bootstrap", 119)
         #expect(throws: LaunchProblem.notTurnedOn(119)) { try job.install() }
         try answer("bootout", 1)
-        #expect(throws: LaunchProblem.notTurnedOff(1)) { try job.remove() }
+        #expect(throws: LaunchProblem.notTurnedOff(1)) { try job.install() }
     }
 
     /// macOS would not find the program any more, and there would be no backups.

@@ -25,33 +25,4 @@ extension Repository {
         return items.filter { $0.isDirectly(in: folder) }
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
-
-    /// The versions of one file, as described for ``Backend/versions(of:)``.
-    func versions(of path: String) throws -> [FileVersion] {
-        guard let path = ResticPattern.cleanAbsolutePath(path) else {
-            throw RestoreError.invalidPath(path)
-        }
-        let snapshots = try snapshots().filter(\.isOurs)
-        let (exit, lines) = try output(
-            ["find", "--json", "--no-lock", "--", ResticPattern.escape(path)],
-            timeLimit: Self.browsingLimit)
-        try Self.throwIfFailed(exit, lines)
-        // restic goes on without a backup that it cannot read, and still exits with 0. The list would have a gap
-        // that nobody is told about.
-        guard !lines.contains(where: { $0.contains("Unable to load tree") }) else {
-            throw RepositoryError.restic(
-                .other(exit.code),
-                reason: "A backup cannot be read, so versions could be missing from the list.")
-        }
-        // Warnings can come before or after the one line with the list.
-        guard let list = lines.first(where: { $0.hasPrefix("[") }) else {
-            throw RepositoryError.unexpectedOutput(lines.last ?? "")
-        }
-        do {
-            return FileVersion.distinct(
-                try FileVersion.list(fromJSON: list, path: path, snapshots: snapshots))
-        } catch {
-            throw RepositoryError.unexpectedOutput("\(error)")
-        }
-    }
 }

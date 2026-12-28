@@ -100,7 +100,6 @@ actor TestBackend: Backend {
     func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
         DemoData.files(in: folder, now: Date())
     }
-    func versions(of path: String) -> [FileVersion] { [] }
     func restore(
         _ paths: [String], from snapshotID: String, into folder: URL,
         onProgress: @escaping @Sendable (RestoreProgress) -> Void

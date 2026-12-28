@@ -53,49 +53,6 @@ extension BackedUpItem {
     }
 }
 
-extension FileVersion {
-    /// Reads the output of `restic find --json`.
-    ///
-    /// - Parameters:
-    ///   - path: only this file counts.
-    ///   - snapshots: what is found in others is left out.
-    public static func list(
-        fromJSON json: String, path: String, snapshots: [Snapshot]
-    ) throws -> [FileVersion] {
-        let known = Dictionary(snapshots.map { ($0.id, $0) }) { first, _ in first }
-        return try JSONDecoder().decode([Found].self, from: Data(json.utf8)).flatMap { found in
-            guard let snapshot = known[found.snapshot] else { return [FileVersion]() }
-            return try found.matches.map(BackedUpItem.init)
-                .filter { $0.kind == .file && $0.path.utf8.elementsEqual(path.utf8) }
-                .map { FileVersion(snapshot: snapshot, size: $0.size ?? 0, modified: $0.modified) }
-        }
-    }
-
-    /// Equal versions only once, newest first. Each comes from the newest complete backup that has it, or from
-    /// the newest one if none of them is complete.
-    public static func distinct(_ versions: [FileVersion]) -> [FileVersion] {
-        var result: [FileVersion] = []
-        for version in versions.sorted(by: { $0.snapshot.time > $1.snapshot.time }) {
-            let known = result.firstIndex {
-                $0.size == version.size && $0.modified == version.modified
-            }
-            guard let known else {
-                result.append(version)
-                continue
-            }
-            if version.snapshot.isComplete, !result[known].snapshot.isComplete {
-                result[known] = version
-            }
-        }
-        return result
-    }
-
-    private struct Found: Decodable {
-        var snapshot: String
-        var matches: [BackedUpItem.Node]
-    }
-}
-
 extension RestoreProgress {
     /// Reads one line of `restic restore --json`. Nil if it does not say how far the restore has got.
     public init?(line: String) {

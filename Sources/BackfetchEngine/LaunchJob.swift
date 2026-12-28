@@ -80,15 +80,6 @@ public struct LaunchJob: Sendable {
         }
     }
 
-    /// Turns off the hourly backups and no longer opens the app at login. Stops a running backup.
-    public func remove() throws {
-        for label in [Self.jobLabel, Self.loginLabel] {
-            // First the file. If the rest fails, it is off at the latest after the next login.
-            try removeFile(label)
-            try unload(label)
-        }
-    }
-
     private func isIntact() throws -> Bool {
         // A file that cannot be read is not what it should be either.
         guard try (try? Data(contentsOf: file(Self.jobLabel))) == jobPlist() else { return false }

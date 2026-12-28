@@ -249,46 +249,6 @@ struct LiveBackendTests {
         }
     }
 
-    @Test func listsTheVersionsOfAFile() async throws {
-        try test.setUp()
-        let name = "ü [a]*?\\.txt"
-        // Nil means that it stays as it is.
-        for text in ["", nil, "second"] {
-            if let text { try test.scratch.write(text, to: "source/\(name)") }
-            // Another file with the same name.
-            try test.scratch.write("other", to: "source/sub/\(name)")
-            _ = try test.job.run()
-        }
-        let snapshots = try await backend.snapshots()
-        #expect(snapshots.count == 3 && snapshots[0].time > snapshots[2].time)
-        // Spelled as in the backup. The disk may have the umlaut in its other form.
-        let path = try #require(
-            try await backend.files(in: snapshots[0].id, folder: test.source)
-                .first { $0.path == "\(test.source)/\(name)" }
-        ).path
-        let versions = try await backend.versions(of: path)
-        #expect(versions.map(\.size) == [6, 0])
-        #expect(versions.map(\.snapshot) == [snapshots[0], snapshots[1]])
-        #expect(try await backend.versions(of: "/nowhere").isEmpty)
-    }
-
-    /// restic only warns about a backup that it cannot read, and exits with 0.
-    @Test func aDamagedBackupIsNotSilentlyMissingFromTheVersions() async throws {
-        try test.setUp()
-        try test.scratch.write("first", to: "source/changing")
-        _ = try test.job.run()
-        for file in try test.scratch.dataFiles().keys {
-            try FileManager.default.removeItem(
-                at: test.scratch.url.appending(path: "repo/data/\(file)"))
-        }
-        try FileManager.default.removeItem(at: backend.cacheDirectory)
-        await #expect {
-            try await backend.versions(of: "\(test.source)/changing")
-        } throws: {
-            "\($0)".contains("versions could be missing")
-        }
-    }
-
     @Test func restoresAndSaysHowFarItHasGot() async throws {
         try test.setUp()
         try test.scratch.writeRandomFile("source/large", megabytes: 100)

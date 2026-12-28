@@ -102,12 +102,6 @@ public protocol Backend: StoredBackups {
     func openExisting(
         _ place: NewDestination, key: RecoveryKey
     ) async throws -> any StoredBackups
-
-    /// The versions of one file in all backups, newest first. Equal ones are there once, from the newest backup
-    /// that has them, if possible a complete one. Empty if no backup has the file.
-    ///
-    /// - Parameter path: the full path as in the backup.
-    func versions(of path: String) async throws -> [FileVersion]
 }
 
 /// Backups that can be looked at and restored: the ones of this Mac, or others that were opened with their key.
@@ -287,23 +281,6 @@ public struct BackedUpItem: Equatable, Sendable {
     public init(path: String, kind: Kind, size: Int64?, modified: Date) {
         self.path = path
         self.kind = kind
-        self.size = size
-        self.modified = modified
-    }
-}
-
-/// One version of a file.
-public struct FileVersion: Equatable, Sendable {
-    /// The backup to restore it from.
-    public var snapshot: Snapshot
-    /// In bytes.
-    public var size: Int64
-    /// When the file last changed.
-    public var modified: Date
-
-    /// Creates a value.
-    public init(snapshot: Snapshot, size: Int64, modified: Date) {
-        self.snapshot = snapshot
         self.size = size
         self.modified = modified
     }

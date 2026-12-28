@@ -250,8 +250,7 @@ one needs the key and the folder permissions ([architecture.md](architecture.md#
 
 - **macOS (launchd) starts every backup:** hourly, at login, when a disk is connected, and for "Back up
   now". None depends on the app being open. The app itself opens at login.
-- On battery, once a day is enough. An incomplete backup counts like a complete one. After a failed one, the
-  next try follows an hour later, on battery only if the last snapshot is a day old.
+- An incomplete backup counts like a complete one. After a failed one, the next try follows an hour later.
 - "Stop" ends the job within 60 seconds. There is no second try within one run.
 
 ### No gap is silent

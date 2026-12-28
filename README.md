@@ -9,7 +9,7 @@ macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac
 Backups can miss those files. Backfetch is meant to include them, and to tell you plainly
 whenever something could not be backed up.
 
-- [docs/plan.md](docs/plan.md): the design, and what is done
+- [docs/plan.md](docs/plan.md): the design, what is built and what comes next
 - [docs/icloud-findings.md](docs/icloud-findings.md) and
   [docs/restic-findings.md](docs/restic-findings.md): what was tested, and what was not
 - [docs/architecture.md](docs/architecture.md): how the code is organised
@@ -30,13 +30,16 @@ You will be able to leave out folders. Other disks and folders outside your home
 - **It is a backup, not an archive.** Files that you delete on the Mac stay in the backups that are kept,
   but most backups are removed over time. Don't delete the only copy of something because it is in the
   backup.
-- **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 168 hours
-  and 30 days that have one, and of every month. It removes the others once a week, and only if a check
-  has found no damage right before. A backup that is known to be incomplete never replaces a complete one.
-  For now, months are kept for good, so the backup disk will be full one day, and Backfetch then tells you.
+- **Versions between two kept backups.** Backfetch will keep the last backup of each of the last 24
+  hours and 30 days that have one, and then one per week. When the backup disk is full, or the backup
+  reaches its size limit on a server, the oldest of these go, but never those of the newest 30 days
+  with a backup or the newest complete one. Old backups are only removed if a check has found no
+  damage right before, and an incomplete backup never replaces a complete one.
+- **Someone who takes over your Mac.** A person or a harmful program with access to your account may
+  also be able to delete the backup.
 - **Photos that are only in iCloud.** If Photos itself is set to "Optimize Mac Storage", the
   originals are not files on this Mac.
-- **Other cloud services** in `~/Library/CloudStorage`, such as Dropbox, Google Drive or OneDrive.
+- **Other cloud services** such as Dropbox, Google Drive or OneDrive (`~/Library/CloudStorage`).
 - **Files that change while they are being read.** The copy can then be a mixture of old and new.
   Backfetch checks this only for disk images, encrypted containers and the disks of virtual machines,
   because such a copy may be unusable: files of at least 10 MB whose names end in `.dmg`,

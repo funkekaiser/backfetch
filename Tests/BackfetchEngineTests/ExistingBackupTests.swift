@@ -37,9 +37,11 @@ struct ExistingBackupTests {
         try scratch.write("plain", to: "source/plain")
         try scratch.write("deep", to: "source/Fotos [ü]/deep")
         let known = Set(try other.snapshots().map(\.id))
+        // restic only knows full seconds. Two backups in the same one would have no order.
+        let time = Date.now - 3600 + 60 * Double(known.count)
         let (exit, _) = try other.output(
             ResticArguments.backup(
-                sources: [source], host: "another-mac", time: .now, parent: .nothing,
+                sources: [source], host: "another-mac", time: time, parent: .nothing,
                 exclusions: [], ignoreCtime: false))
         #expect(exit.code == 0)
         let new = try #require(try other.snapshots().first { !known.contains($0.id) })

@@ -251,11 +251,7 @@ public struct LiveBackend: Backend {
         try await setup.enterKeysAgain(key, s3Keys: s3Keys)
     }
 
-    /// Stops the backups to the second place and forgets it. Stops a running one and waits for its end. The backups
-    /// that are stored there stay as they are, and so does their recovery key in the keychain.
-    ///
-    /// If this throws, the place is either still set up, and ``repairBackgroundJob()`` turns its backups on again,
-    /// or it is gone, and only small leftovers remain, which the next setup replaces.
+    /// See ``Backend/removeSecondPlace()``.
     public func removeSecondPlace() async throws {
         try await onOwnThread { _ in
             try SavedSettings.changing.withLock { _ in

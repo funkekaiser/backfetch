@@ -26,10 +26,11 @@ actor TestBackend: Backend {
         case openExisting(NewDestination)
         case restore([String], String, URL)
         case setOpensAtLogin(Bool)
+        case removeSecondPlace
     }
 
     private(set) var calls: [Call] = []
-    private var hasDamagedSettings = false
+    private var damagedSettings: DamagedSettings?
     private var hasDamagedBackup = false
     var state: Result<Situation, Failure> = .success(.notSetUp)
     var access: [FolderAccess] = []
@@ -57,7 +58,7 @@ actor TestBackend: Backend {
     func set(isWaitingForAnswer: Bool) { self.isWaitingForAnswer = isWaitingForAnswer }
     func set(filesSize: Int64?) { self.filesSize = filesSize }
     func set(isMeasuringForEver: Bool) { self.isMeasuringForEver = isMeasuringForEver }
-    func damageSettings() { hasDamagedSettings = true }
+    func damageSettings(of place: Place = .first) { damagedSettings = .init(place: place) }
     func damageABackup() { hasDamagedBackup = true }
     func set(_ configuration: Configuration) { self.configuration = configuration }
     func set(_ result: Result<RestoreResult, Failure>) { restoreResult = result }
@@ -68,14 +69,14 @@ actor TestBackend: Backend {
     }
 
     func situation() throws -> Situation {
-        if hasDamagedSettings { throw DamagedSettings() }
+        if let damagedSettings { throw damagedSettings }
         return try state.get()
     }
     func backUpNow() throws { try note(.backUpNow) }
     func stop() throws { try note(.stop) }
     func repairBackgroundJob() throws {
         try note(.repair)
-        if hasDamagedSettings { throw DamagedSettings() }
+        if let damagedSettings { throw damagedSettings }
         if let jobProblem { throw jobProblem }
     }
     func turnOff() throws { try turn(off: true) }
@@ -135,6 +136,11 @@ actor TestBackend: Backend {
     func setOpensAtLogin(_ isOn: Bool) throws {
         try note(.setOpensAtLogin(isOn))
         configuration?.opensAtLogin = isOn
+    }
+    func removeSecondPlace() throws {
+        try note(.removeSecondPlace)
+        configuration = nil
+        state = .success(.notSetUp)
     }
     func snapshots() throws -> [Snapshot] {
         let snapshots = DemoData.snapshots(now: Date())

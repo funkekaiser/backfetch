@@ -5,21 +5,27 @@ import SwiftUI
 /// The menu bar app: the dog, the menu below it, and the windows.
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
-    private let model: AppModel
+    private let places: Places
     private let mac: any Mac
-    private let backend: any Backend
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var dog: DogPlayer?
-    private var windows: [AppWindow: NSWindow] = [:]
-    private var setup: SetupModel?
+    private var windows: [OpenWindow: NSWindow] = [:]
+    private var setups: [Place: SetupModel] = [:]
     /// Belongs to the settings window.
     private weak var settings: SettingsModel?
 
-    init(backend: any Backend, mac: any Mac) {
-        self.backend = backend
+    /// The windows about one place can be open for each.
+    private struct OpenWindow: Hashable {
+        var kind: AppWindow
+        var place: Place
+    }
+
+    init(backend: any Backend, second: any Backend, mac: any Mac) {
         self.mac = mac
-        model = AppModel(backend: backend, mac: mac)
+        places = Places(
+            first: AppModel(backend: backend, mac: mac),
+            second: AppModel(place: .second, backend: second, mac: mac))
     }
 
     // MARK: Start
@@ -35,7 +41,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             show: { [weak item] image in item?.button?.image = image })
         let content = NSHostingController(
             rootView: MenuView(
-                model: model, open: { [weak self] in self?.open($0) },
+                places: places, open: { [weak self] in self?.open($0, $1) },
                 showSheet: { [weak self] in self?.showSheet() },
                 quit: { NSApp.terminate(nil) }))
         content.sizingOptions = .preferredContentSize
@@ -46,31 +52,31 @@ final class AppController: NSObject, NSApplicationDelegate {
         popover.delegate = self
 
         Task {
-            await model.refresh()
-            followModel()
-            model.watch()
-            if model.state == .known(.notSetUp) { open(.setup) }
+            await places.refresh()
+            followModels()
+            places.watch()
+            if places.first.state == .known(.notSetUp) { open(.setup) }
         }
     }
 
     /// Opening the app again, for example in Finder, shows the menu.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if model.needsSetup { open(.setup) } else { showMenu() }
-        Task { await model.repairJob() }
+        if places.first.needsSetup { open(.setup) } else { showMenu() }
+        Task { await places.repairJobs() }
         return false
     }
 
-    /// Shows in the menu bar what the model says, now and after each change.
-    private func followModel() {
+    /// Shows in the menu bar what the models say, now and after each change.
+    private func followModels() {
         withObservationTracking {
-            dog?.play(model.dog)
+            dog?.play(places.dog)
             // How macOS shows that something is off.
-            statusItem?.button?.appearsDisabled = model.isTurnedOff && !model.needsAttention
-            statusItem?.button?.setAccessibilityLabel(model.iconLabel)
-            statusItem?.button?.toolTip = model.iconLabel
+            statusItem?.button?.appearsDisabled = places.isDimmed
+            statusItem?.button?.setAccessibilityLabel(places.iconLabel)
+            statusItem?.button?.toolTip = places.iconLabel
         } onChange: { [weak self] in
             // Called before the change, so look again right after it.
-            Task { @MainActor in self?.followModel() }
+            Task { @MainActor in self?.followModels() }
         }
     }
 
@@ -82,7 +88,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func showMenu() {
         guard let button = statusItem?.button else { return }
-        model.menuChanged(isOpen: true)
+        places.menuChanged(isOpen: true)
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -90,7 +96,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc private func askToQuit() {
         if !popover.isShown { showMenu() }
-        model.isAskingToQuit = true
+        places.first.isAskingToQuit = true
     }
 
     /// Not visible in a menu bar app, but copying, pasting and closing windows with the keyboard need it.
@@ -118,18 +124,20 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Windows
 
-    private func open(_ kind: AppWindow) {
+    private func open(_ kind: AppWindow, _ place: Place = .first) {
         popover.close()
         NSApp.activate()
-        if let window = windows[kind] {
+        let id = OpenWindow(kind: kind, place: place)
+        if let window = windows[id] {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let window = NSWindow(title: kind.title, content: view(for: kind))
+        let title = title(of: kind, place)
+        let window = NSWindow(title: title, content: view(for: kind, place, title: title))
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
-        windows[kind] = window
+        windows[id] = window
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -139,29 +147,49 @@ final class AppController: NSObject, NSApplicationDelegate {
         Task { await settings?.showSheet() }
     }
 
-    /// Shows existing backups that were opened in setup. Setup can begin again from the menu.
-    private func restore(from backups: any StoredBackups) {
-        windows[.setup]?.close()
-        windows[.restore]?.close()
-        model.showInRestore(backups)
-        open(.restore)
+    /// Shows existing backups that were opened in the setup of this place. Setup can begin again from the menu.
+    private func restore(from backups: any StoredBackups, _ place: Place) {
+        window(.setup, place)?.close()
+        window(.restore, place)?.close()
+        places[place].showInRestore(backups)
+        open(.restore, place)
     }
 
-    private func view(for kind: AppWindow) -> AnyView {
+    private func window(_ kind: AppWindow, _ place: Place) -> NSWindow? {
+        windows[OpenWindow(kind: kind, place: place)]
+    }
+
+    private func title(of kind: AppWindow, _ place: Place) -> String {
+        switch kind {
+        case .setup where place == .second: "Second Backup Place"
+        case .details: places[place].name.map { "\(kind.title): \($0)" } ?? kind.title
+        case .restore: places[place].restoreTitle
+        case .setup, .settings: kind.title
+        }
+    }
+
+    private func view(for kind: AppWindow, _ place: Place, title: String) -> AnyView {
+        let model = places[place]
+        let backend = model.backend
         switch kind {
         case .setup:
             let setup = SetupModel(
-                backend: backend, mac: mac, isChange: !model.needsSetup,
-                onOpen: { [weak self] in self?.restore(from: $0) },
-                onFinish: { [model] in await model.setupFinished(jobProblem: $0) })
-            self.setup = setup
+                place: place, backend: backend, first: places.first.backend, mac: mac,
+                isChange: !model.needsSetup,
+                onOpen: { [weak self] in self?.restore(from: $0, place) },
+                onFinish: { await model.setupFinished(jobProblem: $0) })
+            setups[place] = setup
             return AnyView(
-                SetupView(model: setup) { [weak self] in self?.windows[.setup]?.performClose(nil) })
+                SetupView(model: setup) { [weak self] in
+                    self?.window(.setup, place)?.performClose(nil)
+                })
         case .details:
             return AnyView(
-                DetailsView(model: model, settings: SettingsModel(backend: backend, mac: mac)))
+                DetailsView(
+                    model: model, settings: SettingsModel(backend: backend, mac: mac), title: title
+                ))
         case .restore:
-            return AnyView(RestoreView(model: model.restore))
+            return AnyView(RestoreView(model: model.restore, title: title))
         case .settings:
             let settings = SettingsModel(backend: backend, mac: mac)
             self.settings = settings
@@ -169,10 +197,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                 SettingsView(
                     model: settings,
                     app: model,
+                    second: SettingsModel(backend: places.second.backend, mac: mac),
                     changePlace: { [weak self] in
                         // It would go on showing the old place.
-                        self?.windows[.settings]?.close()
-                        self?.open(.setup)
+                        self?.window(.settings, .first)?.close()
+                        self?.open(.setup, $0)
                     }))
         }
     }
@@ -182,16 +211,14 @@ extension AppController: NSWindowDelegate, NSPopoverDelegate {
     /// The next time, the window begins afresh. That also forgets a key that was on the screen.
     func windowWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow else { return }
-        if closed === windows[.setup] {
-            setup?.cancel()
-            setup = nil
-        }
-        if closed === windows[.restore] { model.restoreWindowClosed() }
+        guard let id = windows.first(where: { $0.value === closed })?.key else { return }
+        if id.kind == .setup { setups.removeValue(forKey: id.place)?.cancel() }
+        if id.kind == .restore { places[id.place].restoreWindowClosed() }
         closed.contentViewController = nil
-        windows = windows.filter { $0.value !== closed }
+        windows[id] = nil
     }
 
-    func popoverDidClose(_ notification: Notification) { model.menuChanged(isOpen: false) }
+    func popoverDidClose(_ notification: Notification) { places.menuChanged(isOpen: false) }
 }
 
 extension AppWindow {

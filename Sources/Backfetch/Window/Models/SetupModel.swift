@@ -26,13 +26,17 @@ final class SetupModel {
     }
 
     private(set) var step = Step.destination
-    /// Whether there are backups in another place already.
+    /// Which place is set up.
+    let slot: Place
+    /// Whether this one was set up before, and now moves.
     let isChange: Bool
-    /// Those of this setup. If only the place changes, what is backed up stays as it is.
+    /// What is backed up is only asked in the very first setup.
+    private var asksForFiles: Bool { slot == .first && !isChange }
+    /// Those of this setup.
     var steps: [Step] {
         Step.allCases.filter { step in
             switch step {
-            case .files, .folders: !isChange
+            case .files, .folders: asksForFiles
             case .space: kind != .disk
             case .destination, .sheet, .check, .done: true
             }
@@ -75,21 +79,27 @@ final class SetupModel {
     var typedKey = "" { didSet { if typedKey != oldValue { problem = nil } } }
 
     @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private let first: any Backend
     @ObservationIgnored private let mac: any Mac
     @ObservationIgnored private let onFinish: (String?) async -> Void
     @ObservationIgnored private let onOpen: (any StoredBackups) -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
 
     /// - Parameters:
+    ///   - backend: for the place that is set up.
+    ///   - first: the backend of the first place, for setup of the second one.
     ///   - isChange: whether setup was finished before, and only the place for the backups changes.
     ///   - onOpen: called with existing backups that the user has opened.
     ///   - onFinish: called when setup is finished, with the reason if macOS has not started the first backup.
     init(
-        backend: any Backend, mac: any Mac, isChange: Bool = false,
+        place: Place = .first, backend: any Backend, first: (any Backend)? = nil, mac: any Mac,
+        isChange: Bool = false,
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
         onFinish: @escaping (String?) async -> Void = { _ in }
     ) {
+        slot = place
         self.isChange = isChange
+        self.first = first ?? backend
         self.onOpen = onOpen
         self.backend = backend
         self.mac = mac
@@ -243,7 +253,9 @@ final class SetupModel {
             let url = mac.pickFolder(
                 message: opensExisting
                     ? "Choose the backup folder on your backup disk. It contains a file named “config”."
-                    : "Choose your backup disk, or a folder on it.",
+                    : slot == .second
+                        ? "Choose another disk than for your first place, or a folder on it."
+                        : "Choose your backup disk, or a folder on it.",
                 button: "Choose")
         else { return }
         place = url
@@ -332,8 +344,7 @@ final class SetupModel {
     func suggestSizeLimit() async {
         await perform {
             var selection = self.selection
-            // What is backed up is not asked again then.
-            if self.isChange, let current = try await self.backend.settings()?.selection {
+            if !self.asksForFiles, let current = try await self.first.settings()?.selection {
                 selection = current
             }
             self.sizeLimit.measured(try await self.backend.filesSize(selection))

@@ -124,6 +124,14 @@ public protocol Backend: StoredBackups {
     /// Turns on or off that the app opens at login. The backups run in either case.
     func setOpensAtLogin(_ isOn: Bool) async throws
 
+    /// Stops the backups to the second place and forgets it, whichever place this is for. A running backup is stopped
+    /// first, which can take a minute. The backups that are stored there stay as they are, and so does their recovery
+    /// key on this Mac.
+    ///
+    /// If this throws, the place is either still set up, and ``repairBackgroundJob()`` turns its backups on again, or
+    /// it is gone, and only small leftovers remain, which the next setup replaces.
+    func removeSecondPlace() async throws
+
     // MARK: Restoring
     // The backups of this Mac are in `StoredBackups`.
 

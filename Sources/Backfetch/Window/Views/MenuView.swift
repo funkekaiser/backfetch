@@ -11,64 +11,109 @@ enum AppWindow: Hashable, CaseIterable {
 
 /// What appears below the dog in the menu bar.
 struct MenuView: View {
-    var model: AppModel
-    var open: (AppWindow) -> Void
+    var places: Places
+    var open: (AppWindow, Place) -> Void
     var showSheet: () -> Void
     var quit: () -> Void
 
+    /// For what exists only once.
+    private var first: AppModel { places.first }
+    private var hasTwo: Bool { places.listed.count > 1 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if model.isAskingToQuit { question } else { menu }
+            if first.isAskingToQuit { question } else { menu }
         }
         .frame(width: 340)
         .onPaper()
     }
 
-    private var isSetUp: Bool { !model.needsSetup }
+    private var isSetUp: Bool { !first.needsSetup }
 
     @ViewBuilder private var menu: some View {
-        header
-        VStack(alignment: .leading, spacing: 12) {
-            if let problem = model.problem { ProblemText(problem) }
-            mainButton
+        ForEach(places.listed, id: \.place) { model in
+            PlaceStatus(model: model, setUp: { open(.setup, model.place) })
+            if hasTwo {
+                let rows = ProblemRows(model: model, open: open)
+                if rows.isNeeded { rows.padding([.horizontal, .bottom], 8) }
+            }
         }
-        .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
-        if isSetUp && !model.mayNotify {
+        if hasTwo && first.isTurnedOff {
+            TurnOnButton(model: first)
+                .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
+        }
+        if isSetUp && !first.mayNotify {
             Button(
                 "Notifications are off, so Backfetch can only warn you here. Turn them on…",
-                action: model.mac.openNotificationSettings
+                action: first.mac.openNotificationSettings
             )
             .buttonStyle(MenuRow())
             .padding([.horizontal, .bottom], 8)
             Line().padding(.horizontal, 20).padding(.bottom, 8)
         }
-        if model.asksAboutSheet {
-            SheetQuestionView(confirm: { Task { await model.confirmSheet() } }, show: showSheet)
-                .padding(EdgeInsets(top: 6, leading: 20, bottom: 18, trailing: 20))
+        if first.asksAboutSheet {
+            SheetQuestionView(
+                hasTwo: hasTwo, confirm: { Task { await first.confirmSheet() } }, show: showSheet
+            )
+            .padding(EdgeInsets(top: 6, leading: 20, bottom: 18, trailing: 20))
+            Line().padding(.horizontal, 20).padding(.bottom, 8)
+        }
+        if hasTwo && (!isSetUp || first.mayNotify) && !first.asksAboutSheet {
             Line().padding(.horizontal, 20).padding(.bottom, 8)
         }
         VStack(spacing: 0) {
-            if model.isDamaged {
-                row("Show Details…") { open(.details) }
-            } else if model.hasMissedFiles {
-                row("Show Missed Files…") { open(.details) }
-            }
-            if model.needsAttention && isSetUp || model.problem != nil {
-                row(model.hasCopied ? "Copied" : "Copy Message", action: model.copyMessage)
-            }
-            if model.canOpenRestore {
-                row("Restore…") { open(.restore) }
+            if !hasTwo { ProblemRows(model: first, open: open) }
+            ForEach(places.listed.filter(\.canOpenRestore), id: \.place) { model in
+                Button("\(model.restoreTitle)…") { open(.restore, model.place) }
             }
             if isSetUp {
-                row("Settings…") { open(.settings) }.keyboardShortcut(",")
+                Button("Settings…") { open(.settings, .first) }.keyboardShortcut(",")
             }
-            row("Quit Backfetch") { model.isAskingToQuit = true }.keyboardShortcut("q")
+            Button("Quit Backfetch") { first.isAskingToQuit = true }.keyboardShortcut("q")
         }
+        .buttonStyle(MenuRow())
         .padding([.horizontal, .bottom], 8)
+    }
+
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Quit Backfetch?").textStyle(.menuTitle).accessibilityAddTraits(.isHeader)
+            Text(places.first.quitText).textStyle(.body)
+            HStack(spacing: 10) {
+                Button {
+                    places.first.isAskingToQuit = false
+                } label: {
+                    Text("Cancel").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                Button(action: quit) { Text("Quit").frame(maxWidth: .infinity) }
+                    .isDefaultButton()
+            }
+            .padding(.top, 6)
+        }
+        .padding(20)
+    }
+}
+
+/// How things are in one place, and the button for it.
+private struct PlaceStatus: View {
+    var model: AppModel
+    var setUp: () -> Void
+
+    var body: some View {
+        header
+        if model.name == nil || !model.isTurnedOff || model.problem != nil {
+            VStack(alignment: .leading, spacing: 12) {
+                if let problem = model.problem { ProblemText(problem) }
+                mainButton
+            }
+            .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
+        }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let name = model.name { Text(name).textStyle(.smallMedium) }
             HStack(spacing: 14) {
                 DogPicture(
                     pose: DogShow.still(for: model.dog), width: 50, color: Palette.fur
@@ -95,22 +140,18 @@ struct MenuView: View {
     }
 
     @ViewBuilder private var mainButton: some View {
-        if !isSetUp {
-            Button {
-                open(.setup)
-            } label: {
-                Text("Set Up Backfetch…").frame(maxWidth: .infinity)
+        if model.needsSetup {
+            // Without the first place, the second one cannot be set up.
+            if model.place == .first || model.state == .damagedSettings(.second) {
+                Button(action: setUp) {
+                    Text(model.place == .first ? "Set Up Backfetch…" : "Set Up Second Place…")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.primary)
             }
-            .buttonStyle(.primary)
         } else if model.isTurnedOff {
-            Button {
-                Task { await model.turnOn() }
-            } label: {
-                Text("Turn Backfetch On").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.primary)
-            .disabled(model.switching != nil)
-            .accessibilityHint("Starts a backup, and then one every hour.")
+            // With two places, there is one button for both.
+            if model.name == nil { TurnOnButton(model: model) }
         } else if case .known(.running) = model.state {
             Button {
                 Task { await model.stop() }
@@ -119,6 +160,7 @@ struct MenuView: View {
             }
             .buttonStyle(.secondary)
             .disabled(!model.canStop)
+            .accessibilityLabel(label("Stop"))
             .accessibilityHint("Stops this backup. Backups that are stored already stay.")
         } else {
             Button {
@@ -126,32 +168,56 @@ struct MenuView: View {
             } label: {
                 Text("Back Up Now").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.primary)
+            // At most one button leads on.
+            .buttonStyle(PillButton(kind: model.name == nil ? .primary : .secondary))
             .disabled(!model.canBackUp)
+            .accessibilityLabel(label("Back Up Now"))
         }
     }
 
-    private func row(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).buttonStyle(MenuRow())
+    /// Says for which place a button is, if there are two.
+    private func label(_ title: String) -> String {
+        [title, model.name].compactMap { $0 }.joined(separator: ": ")
     }
+}
 
-    private var question: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Quit Backfetch?").textStyle(.menuTitle).accessibilityAddTraits(.isHeader)
-            Text(model.quitText).textStyle(.body)
-            HStack(spacing: 10) {
-                Button {
-                    model.isAskingToQuit = false
-                } label: {
-                    Text("Cancel").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
-                Button(action: quit) { Text("Quit").frame(maxWidth: .infinity) }
-                    .isDefaultButton()
+private struct TurnOnButton: View {
+    var model: AppModel
+
+    var body: some View {
+        Button {
+            Task { await model.turnOn() }
+        } label: {
+            Text("Turn Backfetch On").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.primary)
+        .disabled(model.switching != nil)
+        .accessibilityHint("Starts a backup, and then one every hour.")
+    }
+}
+
+/// What can be done about a problem with one place.
+private struct ProblemRows: View {
+    var model: AppModel
+    var open: (AppWindow, Place) -> Void
+
+    private var canCopy: Bool {
+        model.needsAttention && !model.needsSetup || model.problem != nil
+    }
+    var isNeeded: Bool { model.isDamaged || model.hasMissedFiles || canCopy }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if model.isDamaged {
+                Button("Show Details…") { open(.details, model.place) }
+            } else if model.hasMissedFiles {
+                Button("Show Missed Files…") { open(.details, model.place) }
             }
-            .padding(.top, 6)
+            if canCopy {
+                Button(model.hasCopied ? "Copied" : "Copy Message", action: model.copyMessage)
+            }
         }
-        .padding(20)
+        .buttonStyle(MenuRow())
     }
 }
 

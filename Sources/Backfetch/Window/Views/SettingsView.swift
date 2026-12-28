@@ -5,7 +5,9 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var model: SettingsModel
     var app: AppModel
-    var changePlace: () -> Void
+    /// The settings of the second place, for which there may be none yet.
+    var second: SettingsModel?
+    var changePlace: (Place) -> Void
     var height = 610.0
     @State private var selected: Set<String> = []
     @State private var isShowingNeverBackedUp = false
@@ -92,7 +94,7 @@ struct SettingsView: View {
                 LabeledContent("Backups go to") {
                     HStack {
                         Text(destination).multilineTextAlignment(.trailing).textSelection(.enabled)
-                        Button("Change…", action: changePlace)
+                        Button("Change…") { changePlace(.first) }
                             .accessibilityLabel("Change where the backups go")
                     }
                 }

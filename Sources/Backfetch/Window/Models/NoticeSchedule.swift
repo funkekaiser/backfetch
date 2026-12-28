@@ -7,6 +7,15 @@ struct Notice: Equatable {
     var text: String
     /// Whether it is only a reminder. It makes no sound and does not take the place of a problem.
     var isReminder = false
+    /// Which place it is about.
+    var place = Place.first
+
+    /// Always the same one for the same kind, so that a new notification takes the place of the old one. One about
+    /// the other place stays.
+    var identifier: String {
+        if isReminder { return "reminder" }
+        return place == .first ? "problem" : "problem-second"
+    }
 }
 
 /// Decides when to notify: at once about a new kind of problem, then once a day until it is solved. Never about

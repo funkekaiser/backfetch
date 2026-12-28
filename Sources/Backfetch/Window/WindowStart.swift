@@ -13,7 +13,9 @@ enum WindowStart {
         #else
             do {
                 let backend = try Live.backend()
-                run(backend: backend, mac: RealMac(home: backend.home))
+                run(
+                    backend: backend, second: try Live.backend(for: .second),
+                    mac: RealMac(home: backend.home))
             } catch {
                 // Without its folder it can do nothing, not even show how things are.
                 let alert = NSAlert()
@@ -26,9 +28,10 @@ enum WindowStart {
         #endif
     }
 
-    static func run(backend: any Backend, mac: any Mac) -> Never {
+    /// - Parameter second: for the second place, also while there is none.
+    static func run(backend: any Backend, second: any Backend, mac: any Mac) -> Never {
         let app = NSApplication.shared
-        let controller = AppController(backend: backend, mac: mac)
+        let controller = AppController(backend: backend, second: second, mac: mac)
         app.delegate = controller
         // Only in the menu bar, not in the Dock.
         app.setActivationPolicy(.accessory)

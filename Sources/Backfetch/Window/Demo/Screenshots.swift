@@ -52,11 +52,23 @@
                 await model.lookAtSheetQuestion()
                 return model
             }
-            func save(_ model: AppModel, _ name: String) async throws {
-                let view = MenuView(model: model, open: { _ in }, showSheet: {}, quit: {})
+            func save(
+                _ model: AppModel, _ name: String, scene: DemoScene = .complete
+            ) async throws {
+                let second = AppModel(
+                    place: .second,
+                    backend: DemoBackend(
+                        scene: scene.inSecondPlace,
+                        configuration: try DemoData.onServer(sizeLimit: nil)), mac: DemoMac())
+                await second.refresh()
+                let places = Places(first: model, second: second)
+                let view = MenuView(
+                    places: places, open: { _, _ in }, showSheet: {}, quit: {})
                 try await Self.save(view, "menu-\(name)", into: folder)
             }
-            for scene in DemoScene.allCases { try await save(model(scene), scene.rawValue) }
+            for scene in DemoScene.allCases {
+                try await save(model(scene), scene.rawValue, scene: scene)
+            }
 
             let quitting = await model(.complete)
             quitting.isAskingToQuit = true
@@ -194,13 +206,13 @@
                 try await save(view, "settings-end-\(name)", into: folder)
             }
             try await window(
-                SettingsView(model: model, app: app, changePlace: {}), .settings, "settings",
+                SettingsView(model: model, app: app, changePlace: { _ in }), .settings, "settings",
                 into: folder)
             try await save(
                 NeverBackedUpView(model: model, close: {}), "settings-never", into: folder)
             await model.setScope(.everything)
             try await window(
-                SettingsView(model: model, app: app, changePlace: {}), .settings,
+                SettingsView(model: model, app: app, changePlace: { _ in }), .settings,
                 "settings-everything",
                 into: folder)
             await model.showSheet()
@@ -221,7 +233,8 @@
             func saveServer(_ name: String) async throws {
                 // Tall enough for all of the form.
                 try await window(
-                    SettingsView(model: server, app: app, changePlace: {}, height: 900), .settings,
+                    SettingsView(model: server, app: app, changePlace: { _ in }, height: 900),
+                    .settings,
                     "settings-\(name)", into: folder)
             }
             try await saveServer("no-limit")
@@ -245,7 +258,7 @@
             await empty.include(Set(empty.leftOut))
             await empty.leaveOut(paths: ["/Volumes/Other"])
             try await window(
-                SettingsView(model: empty, app: app, changePlace: {}), .settings,
+                SettingsView(model: empty, app: app, changePlace: { _ in }), .settings,
                 "settings-problem",
                 into: folder)
         }

@@ -2,7 +2,7 @@ import BackfetchCore
 import Foundation
 import Observation
 
-/// What the app shows. Reads the situation again and again, and everything on the screen follows it.
+/// What the app shows about one place for the backups. Reads the situation again and again, and everything on the screen follows it.
 @MainActor @Observable
 final class AppModel {
     /// What is known about the backups.
@@ -12,8 +12,8 @@ final class AppModel {
         case known(Situation)
         /// The status cannot be read, and the technical reason.
         case unreadable(String)
-        /// The way out is to set up Backfetch again.
-        case damagedSettings
+        /// The way out is to set up Backfetch again, or only the second place.
+        case damagedSettings(Place)
     }
 
     private(set) var state = State.loading
@@ -33,7 +33,7 @@ final class AppModel {
     private var isRepairing = false
     /// Whether Backfetch is just being turned on or off.
     private(set) var switching: Switch?
-    enum Switch { case on, off }
+    enum Switch { case on, off, removal }
     /// The last attempt when Backfetch was turned on. Until there is a new one, an old backup is no news.
     private var attemptWhenTurnedOn: Status.Attempt??
     /// Whether the message was copied since the menu was opened.
@@ -44,8 +44,15 @@ final class AppModel {
     var isAskingToQuit = false
     /// What the restore window shows. Here, because a restore goes on when that window is closed.
     private(set) var restore: RestoreModel
+    /// Whether these are not the backups of this Mac.
+    private var restoresOthers = false
     private let sheetQuestion: SheetQuestion
+    /// Where the backups go, as last read. Kept if the settings can no longer be read.
+    private var savedName: String?
 
+    let place: Place
+    /// The model of the other place, also while there is none.
+    @ObservationIgnored weak var other: AppModel?
     @ObservationIgnored let backend: any Backend
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let clock: () -> Date
@@ -69,10 +76,11 @@ final class AppModel {
 
     /// - Parameter restore: only for pictures of the menu.
     init(
-        backend: any Backend, mac: any Mac, restore: RestoreModel? = nil,
+        place: Place = .first, backend: any Backend, mac: any Mac, restore: RestoreModel? = nil,
         clock: @escaping () -> Date = Date.init,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
+        self.place = place
         self.backend = backend
         self.restore = restore ?? RestoreModel(backups: backend, mac: mac)
         self.mac = mac
@@ -127,18 +135,20 @@ final class AppModel {
         var new: State
         do {
             new = .known(try await backend.situation())
-        } catch is DamagedSettings {
-            new = .damagedSettings
+        } catch let error as DamagedSettings {
+            new = .damagedSettings(error.place)
         } catch let error as UnreadableStatus {
             new = .unreadable(mac.short(error.reason))
         } catch {
             new = .unreadable(mac.words(for: error))
         }
+        let settings = try? await backend.settings()
         let mayNotify = await mac.mayNotify()
         // An interrupted read says nothing about the backups.
         guard !Task.isCancelled else { return }
         now = clock()
         state = new
+        if let settings { savedName = settings.shownPlace }
         self.mayNotify = mayNotify
         checkRequest()
         checkJob()
@@ -152,9 +162,11 @@ final class AppModel {
         }
         // A state that cannot be read, or damaged settings, are news all the same.
         let isOldNews = attemptWhenTurnedOn != nil && jobProblem == nil && state.status != nil
-        let isQuiet = wasStopped || isOldNews
+        // The first place says it already, or the place is just being removed.
+        let isQuiet = wasStopped || isOldNews || isCoveredByFirst || switching == .removal
         if !isQuiet, var notice = notices.notice(for: shown, jobProblem: jobProblem, now: now) {
-            notice.text = mac.short(notice.text)
+            notice.text = mac.short(withName(notice.text))
+            notice.place = place
             await mac.notify(notice)
         }
     }
@@ -187,6 +199,64 @@ final class AppModel {
         if jobProblem == nil { request = .start(clock(), lastAttempt: nil) }
         await refresh()
         watch()
+        // A new first place also turns Backfetch on again.
+        if place == .first, let other, other.isListed { await other.repairJob() }
+    }
+
+    // MARK: Two places
+
+    /// Whether the user has this place. There is always a first one, even if it is not set up.
+    var isListed: Bool {
+        place == .first
+            || state != .loading && state != .known(.notSetUp) && !isCoveredByFirst
+    }
+
+    /// The second place needs the settings of the first, so a problem with those is the same for both.
+    private var isCoveredByFirst: Bool {
+        place == .second && state == .damagedSettings(.first) && other?.state == state
+    }
+
+    /// What to call this place, or nil if there is only one. Then nothing mentions places.
+    var name: String? {
+        guard let other, isListed, other.isListed else { return nil }
+        let number = place == .first ? "First place" : "Second place"
+        guard let savedName else { return number }
+        return savedName == other.savedName ? "\(number) (\(savedName))" : savedName
+    }
+
+    private func withName(_ text: String) -> String {
+        // The words about damaged settings say which place they are about.
+        if case .damagedSettings = state { return text }
+        return name.map { "\($0): \(text)" } ?? text
+    }
+
+    /// This one, and the other if there is one.
+    private var both: [AppModel] {
+        [self] + [other].compactMap { $0 }.filter(\.isListed)
+    }
+
+    /// Whether the user can stop using this place. The first one can only be changed.
+    var canRemove: Bool {
+        place == .second && isListed && switching == nil && !restore.isRunning
+    }
+
+    /// Ends the backups to the second place and forgets it. Can take a minute, because a running backup is stopped
+    /// first.
+    func remove() async {
+        guard canRemove else { return }
+        let lastAttempt = state.status?.lastAttempt?.start
+        problem = nil
+        request = nil
+        switching = .removal
+        do {
+            try await backend.removeSecondPlace()
+            repairProblem = nil
+        } catch {
+            problem = mac.words(for: error)
+        }
+        await refresh()
+        noteStop(after: lastAttempt)
+        switching = nil
     }
 
     // MARK: The recovery sheet
@@ -194,15 +264,19 @@ final class AppModel {
     /// Nothing else is wrong. The question can wait, a problem cannot. Whoever has turned Backfetch off is not asked
     /// anything until it is on again.
     private var isCalm: Bool {
-        state.status != nil && !needsAttention && problem == nil && !isTurnedOff
+        state.status != nil && !isTurnedOff
+            && both.allSatisfy { !$0.needsAttention && $0.problem == nil }
     }
 
     /// Whether the menu asks if the recovery sheet is still there.
-    var asksAboutSheet: Bool { isCalm && sheetQuestion.isDue }
+    var asksAboutSheet: Bool { place == .first && isCalm && sheetQuestion.isDue }
 
     /// After ``refresh()``, which notifies about problems.
     func lookAtSheetQuestion() async {
-        if isCalm { await sheetQuestion.look(mayNotify: mayNotify) }
+        // The key of both is the same, so one question is enough.
+        if place == .first, isCalm {
+            await sheetQuestion.look(mayNotify: mayNotify, hasTwo: name != nil)
+        }
     }
 
     /// The user still has the sheet.
@@ -215,11 +289,23 @@ final class AppModel {
     /// Has the restore window show other backups than those of this Mac, until it is closed. A restore that is
     /// still running stays there instead.
     func showInRestore(_ others: any StoredBackups) {
-        if !restore.isRunning { restore = RestoreModel(backups: others, mac: mac) }
+        show(others, areOthers: true)
+    }
+
+    private func show(_ backups: any StoredBackups, areOthers: Bool) {
+        guard !restore.isRunning else { return }
+        restore = RestoreModel(backups: backups, mac: mac)
+        restoresOthers = areOthers
     }
 
     /// Begins afresh the next time. That also forgets the key of other backups.
-    func restoreWindowClosed() { showInRestore(backend) }
+    func restoreWindowClosed() { show(backend, areOthers: false) }
+
+    /// From where the restore window restores. Without a word about it if there is only one place.
+    var restoreTitle: String {
+        if restoresOthers { return "Restore" }
+        return name.map { "Restore from “\($0)”" } ?? "Restore"
+    }
 
     /// Before setup there is nothing to restore from, except what was opened there.
     var canOpenRestore: Bool { !needsSetup || restore.isRunning || restore.work != .none }
@@ -264,33 +350,41 @@ final class AppModel {
     /// Whether there is something to turn off.
     var canTurnOff: Bool { !needsSetup && !isTurnedOff && switching == nil }
 
-    /// Ends the backups until ``turnOn()``. Can take a minute, because a running backup is stopped first.
+    /// Ends the backups to both places until ``turnOn()``. Can take a minute, because a running backup is stopped first.
     func turnOff() async {
         guard canTurnOff else { return }
-        let lastAttempt = state.status?.lastAttempt?.start
+        let before = both.map { (model: $0, lastAttempt: $0.state.status?.lastAttempt?.start) }
         await change(.off) { try await self.backend.turnOff() }
-        if isTurnedOff { noteStop(after: lastAttempt) }
+        for (model, lastAttempt) in before where model.isTurnedOff {
+            model.noteStop(after: lastAttempt)
+        }
     }
 
     /// Goes on with the same settings, and with a backup.
     func turnOn() async {
         guard isTurnedOff, switching == nil else { return }
-        let last = state.status?.lastAttempt
-        attemptWhenTurnedOn = .some(last)
+        let before = both.filter(\.isTurnedOff)
+            .map { (model: $0, lastAttempt: $0.state.status?.lastAttempt) }
+        for (model, lastAttempt) in before { model.attemptWhenTurnedOn = .some(lastAttempt) }
         await change(.on) {
             try await self.backend.turnOn()
-            self.request = .start(self.clock(), lastAttempt: last?.start)
+            for (model, lastAttempt) in before {
+                model.request = .start(self.clock(), lastAttempt: lastAttempt?.start)
+            }
         }
-        if isTurnedOff { attemptWhenTurnedOn = nil }
+        for (model, _) in before where model.isTurnedOff { model.attemptWhenTurnedOn = nil }
     }
 
     private func change(_ new: Switch, _ action: () async throws -> Void) async {
-        problem = nil
-        request = nil
-        switching = new
+        let models = both
+        for model in models {
+            model.problem = nil
+            model.request = nil
+            model.switching = new
+        }
         do {
             try await action()
-            repairProblem = nil
+            for model in models { model.repairProblem = nil }
         } catch {
             // If the choice was saved, the hourly repair does the rest, and this stays on the screen until then.
             let isSaved = (try? await backend.settings()?.isTurnedOff == true) == (new == .off)
@@ -300,8 +394,10 @@ final class AppModel {
                 problem = mac.words(for: error)
             }
         }
-        await refresh()
-        switching = nil
+        for model in models {
+            await model.refresh()
+            model.switching = nil
+        }
     }
 
     /// Copies what the menu says, for example for a question to somebody else. Only here are the technical
@@ -310,7 +406,8 @@ final class AppModel {
         let reason =
             if case .unreadable(let reason) = state { reason } else { state.status?.damage }
         mac.copy(
-            [details, problem, reason].compactMap { $0 }.joined(separator: " "), isSecret: false)
+            withName([details, problem, reason].compactMap { $0 }.joined(separator: " ")),
+            isSecret: false)
         hasCopied = true
     }
 
@@ -387,6 +484,7 @@ final class AppModel {
         switch switching {
         case .on: return "Turning on"
         case .off: return "Turning off"
+        case .removal: return "Removing"
         case nil: break
         }
         switch request {
@@ -422,7 +520,10 @@ final class AppModel {
     var needsAttention: Bool { jobProblem != nil || shown.needsAttention(now: now) }
 
     /// Whether the way on is to set up Backfetch.
-    var needsSetup: Bool { state == .known(.notSetUp) || state == .damagedSettings }
+    var needsSetup: Bool {
+        if case .damagedSettings = state { return true }
+        return state == .known(.notSetUp)
+    }
 
     /// What stands above the list of missed files.
     var missedFilesText: String {
@@ -445,7 +546,7 @@ final class AppModel {
                 Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
                 again.
                 """
-        return restore.isRunning
+        return both.contains(where: \.restore.isRunning)
             ? "A restore is still running. If you quit now, it stays unfinished. \(backups)"
             : backups
     }
@@ -462,9 +563,6 @@ final class AppModel {
             }
         }
     }
-
-    /// What the menu bar icon says to VoiceOver.
-    var iconLabel: String { "Backfetch: \(title)" }
 
     /// How much of the backup is done, from 0 to 1, or nil if that is not known.
     var progress: Double? {
@@ -508,7 +606,7 @@ extension AppModel.State {
         switch self {
         case .loading: "Looking at your backups."
         case .unreadable(let reason): UnreadableStatus(reason: reason).description
-        case .damagedSettings: DamagedSettings().description
+        case .damagedSettings(let place): DamagedSettings(place: place).description
         case .known(let situation): situation.words(now: now)
         }
     }

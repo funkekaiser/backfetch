@@ -15,11 +15,15 @@
         private let clock: @Sendable () -> Date
         /// How long the slow calls take.
         private let delay: Duration
+        /// Only for the second place: the first one, for what both share.
+        private let first: DemoBackend?
+        private var wasTurnedOff = false
 
         init(
             scene: DemoScene, configuration: Configuration? = nil, delay: Duration = .seconds(1),
-            clock: @escaping @Sendable () -> Date = { Date() }
+            first: DemoBackend? = nil, clock: @escaping @Sendable () -> Date = { Date() }
         ) {
+            self.first = first
             self.delay = delay
             self.scene = scene
             self.configuration = configuration
@@ -30,8 +34,21 @@
 
         private static let length: TimeInterval = 40
 
-        func situation() throws -> Situation {
+        private var isTurnedOff: Bool { scene == .turnedOff }
+
+        func situation() async throws -> Situation {
             let now = clock()
+            if let first, scene != .notSetUp {
+                if await first.isTurnedOff {
+                    wasTurnedOff = true
+                    start = nil
+                    return .turnedOff(DemoData.before(.complete, now: now))
+                }
+                if wasTurnedOff {
+                    wasTurnedOff = false
+                    start = now
+                }
+            }
             if let start {
                 let done = now.timeIntervalSince(start) / Self.length
                 if done < 0.9 {
@@ -145,6 +162,13 @@
         func setOpensAtLogin(_ isOn: Bool) throws {
             _ = try settings()
             configuration?.opensAtLogin = isOn
+        }
+
+        func removeSecondPlace() async throws {
+            try await Task.sleep(for: delay)
+            start = nil
+            configuration = nil
+            scene = .notSetUp
         }
 
         // MARK: Restoring

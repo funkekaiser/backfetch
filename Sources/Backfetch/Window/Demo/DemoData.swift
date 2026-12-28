@@ -18,6 +18,20 @@
         case backupsOff = "backups-off"
         case turnedOff = "turned-off"
         case sheetReminder = "sheet-reminder"
+        case twoPlaces = "two-places"
+        /// The first backup to the second place, which can take days.
+        case twoPlacesFirst = "two-places-first"
+        case twoPlacesFailed = "two-places-failed"
+
+        /// The same for the second place.
+        var inSecondPlace: DemoScene {
+            switch self {
+            case .twoPlaces: .complete
+            case .twoPlacesFirst: .firstBackup
+            case .twoPlacesFailed: .incomplete
+            default: .notSetUp
+            }
+        }
     }
 
     /// Everything that demo mode makes up.
@@ -51,9 +65,11 @@
             for name in ["Downloads", "Movies/Raw footage"] {
                 try selection.leaveOut("\(home)/\(name)", home: home)
             }
-            return Configuration(
+            var configuration = Configuration(
                 destination: try destination(), repositoryID: "demo", host: "demo",
                 selection: selection)
+            configuration.placeName = "Backup Disk"
+            return configuration
         }
 
         static func onServer(sizeLimit: Int64?) throws -> Configuration {
@@ -63,6 +79,7 @@
                     user: "anna", host: "backup.example.com", port: 22, path: "backups/mac",
                     hostKey: hostKey()))
             configuration.sizeLimit = sizeLimit
+            configuration.placeName = nil
             return configuration
         }
 
@@ -109,7 +126,7 @@
             case .turnedOff: return .turnedOff(before(scene, now: now))
             case .checking: return .running(.init(phase: .checking), before(scene, now: now))
             case .complete, .incomplete, .failed, .diskMissing, .damaged, .backupsOff,
-                .sheetReminder:
+                .sheetReminder, .twoPlaces, .twoPlacesFirst, .twoPlacesFailed:
                 return .idle(before(scene, now: now))
             }
         }
@@ -137,7 +154,8 @@
                 status.damage = "pack df8db4c5: does not exist"
                 record(0.4, .incomplete(missed: Array(missed.prefix(1))))
             case .notSetUp, .firstBackup, .complete, .running, .checking, .unreadable,
-                .damagedSettings, .backupsOff, .turnedOff, .sheetReminder:
+                .damagedSettings, .backupsOff, .turnedOff, .sheetReminder, .twoPlaces,
+                .twoPlacesFirst, .twoPlacesFailed:
                 break
             }
             return status

@@ -4,6 +4,7 @@ import SwiftUI
 /// The restore window: backups on the left, what is in one on the right.
 struct RestoreView: View {
     @Bindable var model: RestoreModel
+    var title = AppWindow.restore.title
 
     var body: some View {
         Group {
@@ -21,7 +22,7 @@ struct RestoreView: View {
             }
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
-        .inWindowFrame(title: AppWindow.restore.title)
+        .inWindowFrame(title: title)
         .task { if model.snapshots == nil { await model.load() } }
     }
 

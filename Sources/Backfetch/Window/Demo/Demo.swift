@@ -17,7 +17,17 @@
                     fputs("Demo mode has these scenes: \(names)\n", stderr)
                     exit(EXIT_FAILURE)
                 }
-                WindowStart.run(backend: DemoBackend(scene: scene), mac: DemoMac())
+                do {
+                    let first = DemoBackend(scene: scene)
+                    let second = DemoBackend(
+                        scene: scene.inSecondPlace,
+                        configuration: try DemoData.onServer(sizeLimit: 200_000_000_000),
+                        first: first)
+                    WindowStart.run(backend: first, second: second, mac: DemoMac())
+                } catch {
+                    fputs("\(words(for: error))\n", stderr)
+                    exit(EXIT_FAILURE)
+                }
             }
             if let folder = value(after: "--screenshots") {
                 draw(into: folder) { try await Screenshots.all(into: $0) }

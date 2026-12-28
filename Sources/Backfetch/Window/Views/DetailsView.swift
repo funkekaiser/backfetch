@@ -5,9 +5,10 @@ import SwiftUI
 struct DetailsView: View {
     var model: AppModel
     var settings: SettingsModel
+    var title = AppWindow.details.title
 
     var body: some View {
-        WindowFrame(title: AppWindow.details.title) {
+        WindowFrame(title: title) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(

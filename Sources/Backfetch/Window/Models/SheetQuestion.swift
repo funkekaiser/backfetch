@@ -5,10 +5,22 @@ import Observation
 /// Asks once a year whether the recovery sheet is still there.
 @MainActor @Observable
 final class SheetQuestion {
-    static let title = "Do you still have your recovery sheet?"
-    static let text = """
-        If this Mac is lost, you cannot get your files back without it. Keep it somewhere other than on this Mac.
-        """
+    /// - Parameter hasTwo: whether there are two places, each with a sheet of its own.
+    static func title(hasTwo: Bool) -> String {
+        hasTwo
+            ? "Do you still have both recovery sheets?" : "Do you still have your recovery sheet?"
+    }
+    static func text(hasTwo: Bool) -> String {
+        hasTwo
+            ? """
+            If this Mac is lost, you cannot get your files back without them. Keep them somewhere other than on \
+            this Mac.
+            """
+            : """
+            If this Mac is lost, you cannot get your files back without it. Keep it somewhere other than on this \
+            Mac.
+            """
+    }
 
     /// Whether the user has to answer.
     private(set) var isDue = false
@@ -24,7 +36,7 @@ final class SheetQuestion {
     }
 
     /// Looks whether it is time, and notifies once. Only call it while nothing is wrong with the backups.
-    func look(mayNotify: Bool) async {
+    func look(mayNotify: Bool, hasTwo: Bool = false) async {
         // No date, or one that cannot be read, only means that the year begins now.
         guard let reminder = try? await backend.sheetReminder() else {
             isDue = false
@@ -39,7 +51,8 @@ final class SheetQuestion {
         } catch { return }
         await mac.notify(
             Notice(
-                title: Self.title, text: "\(Self.text) You can answer in the Backfetch menu.",
+                title: Self.title(hasTwo: hasTwo),
+                text: "\(Self.text(hasTwo: hasTwo)) You can answer in the Backfetch menu.",
                 isReminder: true))
     }
 

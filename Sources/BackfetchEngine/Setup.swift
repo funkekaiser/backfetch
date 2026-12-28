@@ -162,7 +162,7 @@ public final class Setup: Sendable {
         let destination: Destination
         var s3Secrets: [String: String] = [:]
         switch new {
-        case .folder(let folder): destination = .folder(try checked(folder))
+        case .folder(let folder): destination = .folder(try checked(folder, shouldStop: shouldStop))
         case .sftp(let server): destination = .sftp(server)
         case .s3(let bucket, let keys):
             destination = .s3(bucket)
@@ -183,7 +183,12 @@ public final class Setup: Sendable {
     }
 
     /// Refuses a folder that could not be used, or that no backup would find again.
-    private func checked(_ folder: URL) throws -> Destination.Folder {
+    private func checked(
+        _ folder: URL, shouldStop: () -> String?
+    ) throws -> Destination.Folder {
+        // First, because opening it can make macOS ask, and a disk can hang.
+        try FolderCheck.run(
+            [folder.path], system: questions.system, limit: questions.limit, shouldStop: shouldStop)
         do {
             guard try !Self.isLeftOverMountPoint(folder) else {
                 throw SetupProblem.diskIsGone
@@ -226,20 +231,11 @@ public final class Setup: Sendable {
             shouldStop() ?? (start.duration(to: .now) >= .seconds(limit) ? noAnswer : nil)
         }
         do {
-            return try repository.create()
-        } catch RepositoryError.alreadyExists {
-            let id: String
             do {
-                id = try repository.open()
-            } catch RepositoryError.restic(.wrongPassword, _) {
-                throw RepositoryError.alreadyExists
+                return try repository.create()
+            } catch RepositoryError.alreadyExists {
+                return try emptyRepository(repository)
             }
-            // Settings and key can have come along from another Mac, which still uses its repository.
-            let copied = try store.read(Configuration.self, from: FileName.config)
-            guard copied?.repositoryID != id, try repository.snapshots().isEmpty else {
-                throw RepositoryError.alreadyExists
-            }
-            return id
         } catch RepositoryError.restic(.stopped, reason: noAnswer) {
             throw RepositoryError.noAnswer(reason: nil)
         } catch RepositoryError.restic(.other, let reason?)
@@ -248,6 +244,22 @@ public final class Setup: Sendable {
             // Either `init` was killed halfway, or somebody's backup is damaged. Nobody can tell, so it stays.
             throw SetupProblem.unfinishedRepository
         }
+    }
+
+    /// The ID of the repository that is there already, if it is ours and nothing was saved in it yet.
+    private func emptyRepository(_ repository: Repository) throws -> String {
+        let id: String
+        do {
+            id = try repository.open()
+        } catch RepositoryError.restic(.wrongPassword, _) {
+            throw RepositoryError.alreadyExists
+        }
+        // Settings and key can have come along from another Mac, which still uses its repository.
+        let copied = try store.read(Configuration.self, from: FileName.config)
+        guard copied?.repositoryID != id, try repository.snapshots().isEmpty else {
+            throw RepositoryError.alreadyExists
+        }
+        return id
     }
 
     // MARK: - Settings and keys

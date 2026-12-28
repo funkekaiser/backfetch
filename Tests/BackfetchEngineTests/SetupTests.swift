@@ -25,13 +25,14 @@ final class SetupFixture: Sendable {
 
     /// Like starting the app again: nothing in memory is left.
     func setup(
-        restic: URL? = nil, limit: TimeInterval = 120,
+        restic: URL? = nil, questions: FolderQuestions? = nil, limit: TimeInterval = 120,
         confirmOwner: @escaping @Sendable () async throws -> Void = {}
     ) -> Setup {
         Setup(
             store: store, secrets: secrets, restic: restic ?? scratch.restic().executable,
             cacheDirectory: scratch.url.appending(path: "cache"),
-            home: scratch.path(of: "home"), limit: limit, confirmOwner: confirmOwner)
+            home: scratch.path(of: "home"), questions: questions, limit: limit,
+            confirmOwner: confirmOwner)
     }
 
     var savedKey: RecoveryKey {
@@ -375,6 +376,35 @@ struct SetupTests {
             try await self.fixture.setup(restic: restic, limit: 2)
                 .prepare(.folder(self.fixture.disk))
         }
+    }
+
+    /// The time can also run out while the repository of an earlier try is looked at.
+    @Test func saysThatADestinationHangsAlsoWhenBeginningAgain() async throws {
+        try await fixture.setup().prepare(.folder(fixture.disk))
+        let restic = try scratch.wrappedRestic(
+            "[ \"$command\" = snapshots ] && exec sleep 3000")
+        await #expect(throws: RepositoryError.noAnswer(reason: nil)) {
+            try await self.fixture.setup(restic: restic, limit: 5)
+                .prepare(.folder(self.fixture.disk))
+        }
+    }
+
+    /// Opening the folder of a disk can make macOS ask, or hang if the disk does.
+    @Test(.timeLimit(.minutes(1)))
+    func doesNotWaitForAFolderThatDoesNotAnswer() async throws {
+        let release = DispatchSemaphore(value: 0)
+        var system = FileSystem.real
+        system.openFolder = { _ in
+            release.wait()
+            return -1
+        }
+        defer { release.signal() }
+        let questions = FolderQuestions(
+            home: scratch.path(of: "home"), system: system, limit: 0.2)
+        await #expect(throws: UnansweredFolders(paths: [fixture.disk.path])) {
+            try await self.fixture.setup(questions: questions).prepare(.folder(self.fixture.disk))
+        }
+        #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
     }
 
     @Test func canBeCancelled() async throws {

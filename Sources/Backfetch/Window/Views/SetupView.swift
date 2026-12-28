@@ -21,14 +21,14 @@ struct SetupView: View {
             footer
         }
         .frame(width: 580, height: 580)
-        .tint(Palette.plum)
+        .inWindowFrame(title: AppWindow.setup.title)
     }
 
     private var header: some View {
         HStack(spacing: 16) {
             AppIcon(size: 56)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.heading).accessibilityAddTraits(.isHeader)
+                Text(title).textStyle(.title).accessibilityAddTraits(.isHeader)
                 if model.opensExisting {
                     Text("Restore from an existing backup").foregroundStyle(.secondary)
                 } else if model.step != .done {
@@ -40,7 +40,7 @@ struct SetupView: View {
             Spacer()
         }
         .padding(.horizontal, 24).padding(.vertical, 16)
-        .background(Palette.band)
+        .background(Palette.control)
     }
 
     private var title: LocalizedStringKey {
@@ -159,7 +159,7 @@ private struct DestinationStep: View {
         .fixedSize(horizontal: false, vertical: true)
         GroupBox {
             HStack(spacing: 12) {
-                Image(systemName: "externaldrive").font(.title2).foregroundStyle(Palette.plumText)
+                Image(systemName: "externaldrive").font(.title2).foregroundStyle(Palette.accent)
                     .accessibilityHidden(true)
                 if let place = model.place {
                     Text(
@@ -278,7 +278,7 @@ private struct FilesStep: View {
     private func choice(_ scope: Selection.Scope) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(scope == .myFiles ? "\(scope.title) (recommended)" : scope.title)
-                .font(.smallHeading)
+                .textStyle(.smallTitle)
             Text(scope.explanation).foregroundStyle(.secondary).fixedSize(
                 horizontal: false, vertical: true)
         }
@@ -346,7 +346,7 @@ private struct FoldersStep: View {
                 "Backfetch can open all folders that will be backed up.",
                 systemImage: "checkmark.circle.fill"
             )
-            .foregroundStyle(Palette.plumText)
+            .foregroundStyle(Palette.accent)
         } else {
             ProblemText(
                 """
@@ -381,14 +381,14 @@ private struct SheetStep: View {
         )
         .fixedSize(horizontal: false, vertical: true)
         if let sheet = model.sheet { SheetCard(sheet: sheet) }
-        Text("Keep this somewhere other than on this Mac.").font(.smallHeading)
+        Text("Keep this somewhere other than on this Mac.").textStyle(.smallTitle)
         Text(
             "Do not save it as a file on this Mac or in iCloud Drive. You can also put the key into a password manager that you can open without this Mac."
         )
         .fixedSize(horizontal: false, vertical: true)
         HStack {
             Button("Print…") { model.start { await $0.printSheet() } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primary)
             Button("Copy Key", action: model.copyKey)
         }
         .controlSize(.large)
@@ -403,10 +403,10 @@ struct SheetCard: View {
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Recovery key").font(.smallHeading)
+                Text("Recovery key").textStyle(.smallTitle)
                 Text(key).font(.title3.monospaced()).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Where the backup is").font(.smallHeading)
+                Text("Where the backup is").textStyle(.smallTitle)
                 Text(place).font(.callout.monospaced()).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }

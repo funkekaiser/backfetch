@@ -15,7 +15,7 @@ struct VersionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("All versions of “\(restore.name(of: model.path))”").font(.heading)
+                Text("All versions of “\(restore.name(of: model.path))”").textStyle(.title)
                     .accessibilityAddTraits(.isHeader)
                 Text(restore.short(model.path)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
@@ -36,7 +36,7 @@ struct VersionsView: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Restore This Version…", action: restore.pickPlaceAndRestoreVersion)
-                    .buttonStyle(.borderedProminent).disabled(model.version == nil)
+                    .buttonStyle(.primary).disabled(model.version == nil)
             }
             .padding(12)
         }

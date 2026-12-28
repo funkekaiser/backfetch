@@ -24,7 +24,7 @@ mkdir -p build
 TMP=$(mktemp -d build/.app-XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
 APP=$TMP/Backfetch.app
-mkdir -p "$APP/Contents/"{MacOS,Helpers,Resources/Licences}
+mkdir -p "$APP/Contents/"{MacOS,Helpers,Resources/Licences,Resources/Fonts}
 cp packaging/Info.plist "$APP/Contents/"
 if [ -n "$VERSION" ]; then
   plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
@@ -33,6 +33,8 @@ fi
 cp "$BIN/Backfetch" "$APP/Contents/MacOS/"
 cp vendor/restic/restic "$APP/Contents/Helpers/"
 cp packaging/backfetch art/AppIcon.icns "$APP/Contents/Resources/"
+cp packaging/fonts/*.ttf "$APP/Contents/Resources/Fonts/"
+cp packaging/fonts/*-OFL.txt "$APP/Contents/Resources/Licences/"
 cp LICENSE "$APP/Contents/Resources/Licences/Backfetch.txt"
 cp packaging/restic-LICENSE.txt "$APP/Contents/Resources/Licences/restic.txt"
 cp packaging/restic-libraries.txt "$APP/Contents/Resources/Licences/"

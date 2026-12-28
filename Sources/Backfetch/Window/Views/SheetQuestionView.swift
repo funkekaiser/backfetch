@@ -6,16 +6,16 @@ struct SheetQuestionView: View {
     var show: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(SheetQuestion.title).font(.smallHeading).accessibilityAddTraits(.isHeader)
-            Text(SheetQuestion.text)
-            HStack {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(SheetQuestion.title).textStyle(.smallTitle).accessibilityAddTraits(.isHeader)
+            Text(SheetQuestion.text).textStyle(.body)
+            HStack(spacing: 8) {
                 Button("I Have It", action: confirm)
                 Button("Show It Again…", action: show)
             }
+            .buttonStyle(.small)
+            .padding(.top, 6)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
     }
 }

@@ -39,7 +39,7 @@ struct TurnOffView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Turn Backfetch off?").font(.heading).accessibilityAddTraits(.isHeader)
+            Text("Turn Backfetch off?").textStyle(.title).accessibilityAddTraits(.isHeader)
             Point(
                 "moon.zzz",
                 "No more backups are made until you turn it on again. If one is running, it is stopped."
@@ -70,8 +70,6 @@ struct TurnOffView: View {
             }
             .disabled(app.switching != nil)
         }
-        .padding(20)
-        .frame(width: 480)
-        .tint(Palette.plum)
+        .dialog(width: 540)
     }
 }

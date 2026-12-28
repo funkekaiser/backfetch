@@ -104,4 +104,5 @@ Built with the help of AI (Claude).
 
 Copyright © 2026 Jonathan Funke-Kaiser. Licensed under the GNU General Public License, version 3 or
 (at your option) any later version. See [LICENSE](LICENSE). restic is a separate program under the
-BSD 2-clause licence. The app contains the licences of restic and all libraries.
+BSD 2-clause licence. The app contains the licences of restic, all libraries and
+the fonts Fredoka and Atkinson Hyperlegible Next (SIL Open Font License).

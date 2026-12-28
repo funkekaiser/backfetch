@@ -13,6 +13,11 @@
             try await restore(into: folder)
             try await versions(into: folder)
             try await save(DogSheet(), "dog", into: folder)
+            for hasFile in [true, false] {
+                try await save(
+                    ComponentSheet(hasFile: hasFile), "components-\(hasFile ? "disk" : "check")",
+                    title: AppWindow.setup.title, into: folder)
+            }
             let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
                 picture(of: SheetPage.view(for: sheet, width: 495)),
@@ -347,10 +352,13 @@
         private static func save(
             _ view: some View, _ name: String, title: String? = nil, into folder: URL
         ) async throws {
-            let window = PictureWindow(
-                contentViewController: NSHostingController(
-                    rootView: view.background(Color(nsColor: .windowBackgroundColor))))
-            window.title = title ?? ""
+            let window =
+                if let title {
+                    PictureWindow(title: title, content: view)
+                } else {
+                    PictureWindow(
+                        contentViewController: NSHostingController(rootView: view.onPaper()))
+                }
             if title == nil { window.styleMask = .borderless }
             defer { window.contentViewController = nil }
             try await settle(window)

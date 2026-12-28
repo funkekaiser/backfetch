@@ -1,0 +1,284 @@
+import SwiftUI
+
+// MARK: Buttons
+
+/// A button with round ends.
+struct PillButton: ButtonStyle {
+    enum Kind { case primary, secondary, small }
+    var kind: Kind
+
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        Pill(kind: kind, configuration: configuration)
+    }
+
+    private struct Pill: View {
+        var kind: Kind
+        var configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        private var isPrimary: Bool { kind == .primary && isEnabled }
+
+        var body: some View {
+            configuration.label
+                .font(font.font)
+                .lineLimit(1)
+                .foregroundStyle(
+                    isPrimary
+                        ? Palette.onAccent : isEnabled ? Palette.text : Palette.secondaryText
+                )
+                .padding(.horizontal, kind == .small ? 13 : 18)
+                .frame(height: kind == .small ? 28 : 36)
+                .background(isPrimary ? Palette.accent : Palette.control, in: Capsule())
+                .overlay {
+                    Capsule().fill(Palette.text).opacity(configuration.isPressed ? 0.14 : 0)
+                }
+                .contentShape(Capsule())
+                .contentShape(.focusEffect, Capsule())
+        }
+
+        private var font: TextStyle {
+            var style = kind == .small ? TextStyle.small : .body
+            style.weight = isPrimary ? .semibold : .medium
+            return style
+        }
+    }
+}
+
+extension ButtonStyle where Self == PillButton {
+    /// The one that leads on. At most one at a time.
+    static var primary: PillButton { PillButton(kind: .primary) }
+    static var secondary: PillButton { PillButton(kind: .secondary) }
+    /// Within a line of a group.
+    static var small: PillButton { PillButton(kind: .small) }
+}
+
+extension View {
+    /// The button that the Return key presses.
+    func isDefaultButton() -> some View {
+        buttonStyle(.primary).keyboardShortcut(.defaultAction)
+    }
+}
+
+/// A button or `Link` that looks like a link on a page.
+struct TextLink: ButtonStyle {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        configuration.label
+            .underline()
+            .textStyle(.small)
+            .foregroundStyle(configuration.isPressed ? Palette.text : Palette.accent)
+            .contentShape(Rectangle())
+    }
+}
+
+extension ButtonStyle where Self == TextLink {
+    static var textLink: TextLink { TextLink() }
+}
+
+// MARK: Choices
+
+/// One of a few options, side by side. Keyboard: the arrow keys. For VoiceOver it is the control of macOS.
+struct SegmentedChoice<Value: Hashable>: View {
+    var label: LocalizedStringKey
+    @Binding var selection: Value
+    var options: [(value: Value, title: LocalizedStringKey)]
+    @FocusState private var focused: Value?
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(
+        _ label: LocalizedStringKey, selection: Binding<Value>,
+        options: [(value: Value, title: LocalizedStringKey)]
+    ) {
+        self.label = label
+        _selection = selection
+        self.options = options
+    }
+
+    var body: some View {
+        SharedSpace {
+            ForEach(options, id: \.value) { option in
+                Button {
+                    selection = option.value
+                } label: {
+                    segment(option.title, isChosen: option.value == selection)
+                }
+                .buttonStyle(.plain)
+                .focused($focused, equals: option.value)
+            }
+        }
+        .padding(3)
+        .background(Palette.control, in: Capsule())
+        .opacity(isEnabled ? 1 : 0.6)
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: move(by: -1)
+            case .right: move(by: 1)
+            default: break
+            }
+        }
+        .accessibilityRepresentation {
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private func segment(_ title: LocalizedStringKey, isChosen: Bool) -> some View {
+        Text(title)
+            .font((isChosen ? TextStyle.strong : .body).font)
+            .lineLimit(1)
+            .foregroundStyle(isChosen ? Palette.text : Palette.secondaryText)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background {
+                if isChosen { Capsule().fill(Palette.chosen) }
+            }
+            .contentShape(Capsule())
+            .contentShape(.focusEffect, Capsule())
+    }
+
+    private func move(by step: Int) {
+        guard let old = options.firstIndex(where: { $0.value == selection }),
+            options.indices.contains(old + step)
+        else { return }
+        selection = options[old + step].value
+        focused = selection
+    }
+
+    /// Side by side. What is left of the width is shared out equally.
+    private struct SharedSpace: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ())
+            -> CGSize
+        {
+            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            let needed = sizes.map(\.width).reduce(0, +)
+            return CGSize(
+                width: max(needed, proposal.replacingUnspecifiedDimensions(by: .zero).width),
+                height: sizes.map(\.height).max() ?? 0)
+        }
+
+        func placeSubviews(
+            in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+        ) {
+            let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+            let share =
+                (bounds.width - widths.reduce(0, +)) / Double(max(1, subviews.count))
+            var x = bounds.minX
+            for (subview, width) in zip(subviews, widths) {
+                let size = ProposedViewSize(width: width + share, height: bounds.height)
+                subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: size)
+                x += width + share
+            }
+        }
+    }
+}
+
+/// An on/off switch at the end of a line.
+struct SwitchStyle: ToggleStyle {
+    func makeBody(configuration: ToggleStyleConfiguration) -> some View {
+        Switch(configuration: configuration)
+    }
+
+    private struct Switch: View {
+        var configuration: ToggleStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+        var body: some View {
+            HStack(spacing: 12) {
+                configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    configuration.isOn.toggle()
+                } label: {
+                    Capsule()
+                        .fill(configuration.isOn ? Palette.accent : Palette.border)
+                        .frame(width: 46, height: 26)
+                        .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                            Circle().fill(Palette.onAccent).frame(width: 20, height: 20).padding(3)
+                        }
+                        .animation(
+                            reducesMotion ? nil : .snappy(duration: 0.2), value: configuration.isOn
+                        )
+                        .contentShape(Capsule())
+                        .contentShape(.focusEffect, Capsule())
+                }
+                .buttonStyle(.plain)
+                .opacity(isEnabled ? 1 : 0.5)
+            }
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
+            }
+        }
+    }
+}
+
+extension ToggleStyle where Self == SwitchStyle {
+    static var backfetch: SwitchStyle { SwitchStyle() }
+}
+
+// MARK: Text fields
+
+/// A `TextField` or `SecureField` of macOS in a frame of ours.
+struct InputField: View {
+    var label: LocalizedStringKey
+    @Binding var text: String
+    var placeholder: LocalizedStringKey?
+    var isSecret = false
+    /// ``TextStyle/code(_:lineHeight:)`` for keys.
+    var style = TextStyle.body
+    var height = 34.0
+    var alignment = TextAlignment.leading
+    @FocusState private var isFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    /// - Parameter label: only for VoiceOver.
+    init(
+        _ label: LocalizedStringKey, text: Binding<String>, placeholder: LocalizedStringKey? = nil,
+        isSecret: Bool = false, style: TextStyle = .body, height: Double = 34,
+        alignment: TextAlignment = .leading
+    ) {
+        self.label = label
+        _text = text
+        self.placeholder = placeholder
+        self.isSecret = isSecret
+        self.style = style
+        self.height = height
+        self.alignment = alignment
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9)
+        Group {
+            // Without a prompt, macOS would show the label in the field.
+            if isSecret {
+                SecureField(label, text: $text, prompt: Text(verbatim: ""))
+            } else {
+                TextField(label, text: $text, prompt: Text(verbatim: ""))
+            }
+        }
+        .labelsHidden()
+        .textFieldStyle(.plain)
+        .font(style.font)
+        .multilineTextAlignment(alignment)
+        .foregroundStyle(isEnabled ? Palette.text : Palette.secondaryText)
+        .focused($isFocused)
+        .accessibilityHint(placeholder.map { Text($0) } ?? Text(verbatim: ""))
+        .overlay(alignment: alignment == .center ? .center : .leading) {
+            // macOS draws its own in a grey that is hard to read, whatever colour it is given.
+            if text.isEmpty, let placeholder {
+                Text(placeholder).font(style.font).lineLimit(1)
+                    .foregroundStyle(Palette.secondaryText)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 11)
+        .frame(height: height)
+        .background(isEnabled ? Palette.paper : Palette.card, in: shape)
+        .overlay {
+            shape.strokeBorder(
+                isFocused ? Palette.accent : Palette.border, lineWidth: isFocused ? 2 : 1)
+        }
+        .contentShape(shape)
+        .onTapGesture { isFocused = true }
+    }
+}

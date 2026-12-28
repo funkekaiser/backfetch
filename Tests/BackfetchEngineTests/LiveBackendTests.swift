@@ -5,6 +5,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct LiveBackendTests {
     private let test: BackupJobTests
     private let backend: LiveBackend

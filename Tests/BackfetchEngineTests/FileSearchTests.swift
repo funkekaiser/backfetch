@@ -5,6 +5,7 @@ import Testing
 
 @testable import BackfetchEngine
 
+@Suite(.ownThreads)
 struct FileSearchTests {
     private let scratch: Scratch
     private let repository: Repository

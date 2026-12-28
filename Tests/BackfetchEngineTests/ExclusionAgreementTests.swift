@@ -6,6 +6,7 @@ import Testing
 
 /// Our rule and restic's must agree. If only we excluded a file, it would be downloaded without us
 /// knowing; if only restic did, it would be missing without us saying so.
+@Suite(.ownThreads)
 struct ExclusionAgreementTests {
     private let scratch: Scratch
 

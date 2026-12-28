@@ -269,6 +269,8 @@ Built, except that the app installs the job.
 
 ### Setup and recovery key
 
+The engine part is built ([architecture.md](architecture.md#setup)), the windows are not.
+
 - **Steps:** destination → "My files" or "Everything" → permissions, checked by trying a read → print the
   recovery sheet and confirm the key → first backup.
 - **The first complete backup finishes the setup.** Until then the app says that there is none yet, names

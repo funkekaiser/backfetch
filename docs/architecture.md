@@ -18,7 +18,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 | Target | Contains | Must not |
 |---|---|---|
 | `BackfetchCore` | config and status types, the `Backend` protocol, the `Situation` and its words, what is backed up, restic output parsing, backup result, "is a backup due", which disk is full, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
-| `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
+| `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, setup, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
 | `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. `Window/` is not built yet and says so | contain backup logic |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
@@ -97,6 +97,24 @@ restic's counters. It is only for showing, and removed at the end. Whether a bac
 A stop works during every step. The scan and restic end at once. The short steps that finish a backup get up to
 20 more seconds, so that a good backup does not count as failed.
 
+## Setup
+
+The engine part is built (`Setup`), the windows for it are not. The steps are those of `Backend`:
+
+1. **Prepare the destination.** Refuse one that no backup could use: a folder that is itself backed up, a
+   read-only disk, the empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
+   take the one that is there, then create the repository. S3 keys are saved once they have worked.
+2. **Ask for the folders,** one after the other, each with a limit of 60 seconds.
+3. **Show the recovery sheet.** Once setup is finished, only after Touch ID or the Mac's password.
+4. **Finish.** Compare the three groups with the key in the Keychain, then take the lock, remove an old status
+   and save the settings. Nothing else saves the first settings, and without them no backup runs.
+
+If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
+its own and is used again. Any other stays untouched and is refused.
+
+**Typing the keys in again** replaces the saved ones only after the new ones have opened the repository of the
+settings. Entries that macOS no longer lets us read are removed and added again.
+
 ## Decisions
 
 | Decision | Reason |
@@ -127,6 +145,11 @@ A stop works during every step. The scan and restic end at once. The short steps
 | The scan counts every entry as movement, and only a standstill has a limit | a very large folder can take longer than 60 seconds |
 | `progress.json` is not flushed to the disk, and problems with it are ignored | it is written about once a second and worth nothing after the run |
 | A restore first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
+| Setup saves the recovery key before it creates the repository | broken off in between, it would leave a repository that nobody can open |
+| A setup that was broken off leaves no file with its state | the Keychain and the repository itself say enough, and a file could contradict them |
+| A recovery key that cannot be read is not replaced, not even in setup | a backup may need it, so the user has to delete it |
+| Half a repository without its `config` file is refused | it can be left over from setup, or be a damaged backup |
+| Setup opens all folders at the top of the home folder, and one level more in `Library`, `Mobile Documents`, `Movies`, `Music` and `Pictures` | which folders macOS protects is not documented completely |
 | Time limits do not count sleep | a check that takes hours would never end in time on a laptop |
 | Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
 | In the list of files to be read in full, a folder stands for its files if all of them are meant | `rewrite` compares every file with every entry, so a long list is slow |

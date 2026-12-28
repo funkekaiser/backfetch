@@ -170,10 +170,11 @@ final class TestDisk {
 
     deinit { try? detach() }
 
-    func attach(at folder: URL) throws {
+    func attach(at folder: URL, isReadOnly: Bool = false) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Self.hdiutil(
-            ["attach", "-nobrowse", "-noautoopen", "-mountpoint", folder.path, image.path])
+            ["attach", "-nobrowse", "-noautoopen", "-mountpoint", folder.path, image.path]
+                + (isReadOnly ? ["-readonly"] : []))
         mountPoint = folder
     }
 

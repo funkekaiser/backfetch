@@ -128,6 +128,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         let window = NSWindow(title: kind.title, content: view(for: kind))
         window.isReleasedWhenClosed = false
         window.delegate = self
+        // The settings are higher than a small screen, and scroll.
+        if let room = NSScreen.main?.visibleFrame.height, window.frame.height > room {
+            window.setContentSize(NSSize(width: window.frame.width, height: room))
+        }
         window.center()
         windows[kind] = window
         window.makeKeyAndOrderFront(nil)

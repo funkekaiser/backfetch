@@ -214,8 +214,7 @@
             let off = AppModel(backend: DemoBackend(scene: .turnedOff), mac: DemoMac())
             await off.refresh()
             for (name, app) in [("on", app), ("off", off)] {
-                let view = Form { TurnOffSection(app: app) }.formStyle(.grouped)
-                    .frame(width: 540, height: 140)
+                let view = TurnOffSection(app: app).padding(28).frame(width: 580)
                 try await save(view, "settings-end-\(name)", into: folder)
             }
             try await window(
@@ -238,15 +237,30 @@
             await model.saveKeys()
             try await save(KeysView(model: model), "settings-keys", into: folder)
 
+            var cloud = try DemoData.onServer(sizeLimit: 500_000_000_000)
+            cloud.destination = .s3(
+                try .init(
+                    endpoint: "https://s3.eu-central-1.example.com", bucket: "anna-backup",
+                    prefix: "a/rather/long/path/to/the/backups/of/this/mac", region: "eu-central-1")
+            )
+            let s3 = SettingsModel(
+                backend: DemoBackend(scene: .complete, configuration: cloud, delay: .zero),
+                mac: DemoMac())
+            await s3.load()
+            try await window(
+                SettingsView(model: s3, app: app, changePlace: {}, height: 1040), .settings,
+                "settings-s3", into: folder)
+            s3.isEnteringKeys = true
+            try await save(KeysView(model: s3), "settings-keys-s3", into: folder)
+
             let server = SettingsModel(
                 backend: DemoBackend(
                     scene: .complete, configuration: try DemoData.onServer(sizeLimit: nil),
                     delay: .zero), mac: DemoMac())
             await server.load()
             func saveServer(_ name: String) async throws {
-                // Tall enough for all of the form.
                 try await window(
-                    SettingsView(model: server, app: app, changePlace: {}, height: 900), .settings,
+                    SettingsView(model: server, app: app, changePlace: {}, height: 1040), .settings,
                     "settings-\(name)", into: folder)
             }
             try await saveServer("no-limit")
@@ -273,6 +287,21 @@
                 SettingsView(model: empty, app: app, changePlace: {}), .settings,
                 "settings-problem",
                 into: folder)
+
+            let many = SettingsModel(
+                backend: DemoBackend(scene: .complete, delay: .seconds(600)), mac: DemoMac())
+            await many.load()
+            await many.leaveOut(
+                paths: (1...9).map {
+                    "\(DemoData.home)/Documents/A folder with a name that is far too long for one line of this window \($0)"
+                })
+            let asking = Task { await many.setScope(.everything) }
+            while !many.isAskingForFolders { await Task.yield() }
+            try await window(
+                SettingsView(model: many, app: off, changePlace: {}), .settings, "settings-asking",
+                into: folder)
+            many.stopAsking()
+            await asking.value
         }
 
         private static func versions(into folder: URL) async throws {
@@ -318,6 +347,11 @@
             await model.open(folder: "\(mac.home)/Documents")
             model.selected = ["\(mac.home)/Documents/Contract.pdf", "\(mac.home)/Documents/Taxes"]
             try await save(model, "incomplete-backup")
+            let deep =
+                "\(mac.home)/Library/Mobile Documents/com~apple~CloudDocs/Family/A folder with a long name for the photos of our summer holiday"
+            await model.open(folder: deep)
+            model.selected = ["\(deep)/Photo.heic"]
+            try await save(model, "one-file")
 
             let incomplete = RestoreModel(
                 backups: DemoBackend(scene: .complete, delay: .zero), mac: mac)
@@ -340,7 +374,8 @@
                 filePath: "/Users/anna/Desktop/Restored by Backfetch 2026-12-28 at 14.30.05")
             let unfinished = RestoreResult.unfinished(place)
             for (name, work) in [
-                ("running", RestoreModel.Work.running(DemoData.restoreProgress(0.6))),
+                ("getting-ready", RestoreModel.Work.running(nil)),
+                ("running", .running(DemoData.restoreProgress(0.6))),
                 ("done", .done(.complete, place)), ("stopped", .stopped(unfinished)),
                 ("failed", .failed("The new folder could not be created.")),
                 (

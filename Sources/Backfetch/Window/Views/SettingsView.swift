@@ -6,30 +6,37 @@ struct SettingsView: View {
     @Bindable var model: SettingsModel
     var app: AppModel
     var changePlace: () -> Void
-    var height = 610.0
+    /// Pictures show all of it. On the screen it scrolls.
+    var height = 823.0
     @State private var selected: Set<String> = []
     @State private var isShowingNeverBackedUp = false
 
     var body: some View {
         VStack(spacing: 0) {
-            // Above the form, where it is visible however far that is scrolled.
+            // Above the settings, where it is visible however far they are scrolled.
             if let problem = model.problem, !model.isEnteringKeys, model.newSizeLimit == nil {
                 ProblemText(problem).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.vertical, 14)
+                    .padding(.horizontal, 28).padding(.vertical, 12)
             }
             if model.isAskingForFolders {
-                HStack {
+                HStack(spacing: 12) {
                     Text("Please answer the questions of macOS about your folders.")
-                    Spacer()
+                        .textStyle(.body).frame(maxWidth: .infinity, alignment: .leading)
                     ProgressView().controlSize(.small).accessibilityLabel("Please wait")
-                    Button("Cancel", action: model.stopAsking)
+                    Button("Cancel", action: model.stopAsking).buttonStyle(.small)
                 }
-                .padding(.horizontal, 20).padding(.vertical, 14)
+                .padding(.horizontal, 28).padding(.vertical, 12)
             }
-            form.disabled(model.isBusy)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) { sections }
+                    .padding(EdgeInsets(top: 12, leading: 28, bottom: 28, trailing: 28))
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .disabled(model.isBusy)
         }
-        .frame(width: 540, height: height)
         .inWindowFrame(title: AppWindow.settings.title)
+        .frame(width: 580)
+        .frame(minHeight: 400, idealHeight: height, maxHeight: .infinity)
         // SwiftUI can run this again while the window is open, and that would remove a problem from it.
         .task { if model.settings == nil { await model.load() } }
         .sheet(isPresented: $isShowingNeverBackedUp) {
@@ -54,143 +61,168 @@ struct SettingsView: View {
         }
     }
 
-    private var form: some View {
-        Form {
-            Section("What is backed up") {
-                Picker(
-                    "Back up",
-                    selection: Binding(
-                        get: { model.scope }, set: { new in Task { await model.setScope(new) } })
-                ) {
-                    ForEach(Selection.Scope.allCases, id: \.self) { Text($0.title).tag($0) }
+    private var scope: Binding<Selection.Scope> {
+        Binding(get: { model.scope }, set: { new in Task { await model.setScope(new) } })
+    }
+
+    @ViewBuilder private var sections: some View {
+        section("What is backed up") {
+            LinedGroup {
+                GroupLine("Back up") {
+                    MenuChoice(
+                        "Back up", selection: scope,
+                        options: Selection.Scope.allCases.map { (value: $0, title: $0.title) })
                 }
-                Text(model.scope.explanation).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(model.scope.explanation).textStyle(.small)
+                    .foregroundStyle(Palette.secondaryText)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
                 if model.scope == .everything {
-                    LabeledContent("Full Disk Access") {
+                    GroupLine("Full Disk Access") {
                         Button("Open System Settings", action: model.mac.openFullDiskAccess)
+                            .buttonStyle(.small)
                     }
                 }
             }
-            Section {
+        }
+        section("Leave out") {
+            LinedGroup {
                 list
-            } header: {
-                Text("Leave out")
-            } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(
-                        "What is in this list is not backed up. A change counts from the next backup on. Older backups keep what is in them."
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                    Button("What is never backed up?") { isShowingNeverBackedUp = true }
-                        .buttonStyle(.link).foregroundStyle(Palette.accent)
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                listButtons
             }
-            Section("Backups") {
-                LabeledContent("Backups go to") {
-                    HStack {
-                        Text(destination).multilineTextAlignment(.trailing).textSelection(.enabled)
-                        Button("Change…", action: changePlace)
-                            .accessibilityLabel("Change where the backups go")
-                    }
+            .dropDestination(for: URL.self) { urls, _ in
+                let files = urls.filter(\.isFileURL)
+                Task { await model.leaveOut(files) }
+                return !files.isEmpty
+            }
+            Text(
+                "What is in this list is not backed up. A change counts from the next backup on. Older backups keep what is in them."
+            )
+            .textStyle(.small).foregroundStyle(Palette.secondaryText)
+            Button("What is never backed up?") { isShowingNeverBackedUp = true }
+                .buttonStyle(.textLink)
+        }
+        section("Backups") {
+            LinedGroup {
+                GroupLine("Backups go to", value: destination) {
+                    Button("Change…", action: changePlace).buttonStyle(.small)
+                        .accessibilityLabel("Change where the backups go")
                 }
                 if model.needsSizeLimit { sizeLimit }
-                LabeledContent("Recovery sheet") {
+                GroupLine("Recovery sheet") {
                     Button("Show or Print…") { Task { await model.showSheet() } }
+                        .buttonStyle(.small)
                 }
-                LabeledContent {
-                    Button("Enter Again…") { model.isEnteringKeys = true }
-                } label: {
-                    Text("Recovery key")
-                    Text("Only needed if Backfetch says that it cannot read the key.")
-                }
-            }
-            Section {
-                Toggle(
-                    isOn: Binding(
-                        get: { model.opensAtLogin },
-                        set: { new in Task { await model.setOpensAtLogin(new) } })
+                GroupLine(
+                    "Recovery key",
+                    detail: "Only needed if Backfetch says that it cannot read the key."
                 ) {
-                    Text("Open at login")
-                    Text("So that Backfetch can warn you. Backups also run without it.")
+                    Button("Enter Again…") { model.isEnteringKeys = true }.buttonStyle(.small)
                 }
-                .disabled(app.isTurnedOff)
             }
-            TurnOffSection(app: app)
         }
-        .formStyle(.grouped)
+        LinedGroup {
+            Toggle(
+                isOn: Binding(
+                    get: { model.opensAtLogin },
+                    set: { new in Task { await model.setOpensAtLogin(new) } })
+            ) {
+                LineText(
+                    "Open at login",
+                    detail: "So that Backfetch can warn you. Backups also run without it.")
+            }
+            .toggleStyle(.backfetch)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .disabled(app.isTurnedOff)
+        }
+        TurnOffSection(app: app)
+    }
+
+    private func section(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View)
+        -> some View
+    {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).textStyle(.sectionTitle).accessibilityAddTraits(.isHeader)
+            content()
+        }
     }
 
     @ViewBuilder private var sizeLimit: some View {
-        LabeledContent {
-            HStack {
+        GroupLine(
+            "Size limit",
+            detail: model.sizeLimit == nil
+                ? nil : "When it is reached, the oldest backups are removed."
+        ) {
+            HStack(spacing: 12) {
                 if let limit = model.sizeLimit {
-                    Text("\(limit / 1_000_000_000) GB")
+                    Text("\(limit / 1_000_000_000) GB").textStyle(.small)
+                        .foregroundStyle(Palette.secondaryText)
                 }
                 Button(model.sizeLimit == nil ? "Set…" : "Change…", action: model.editSizeLimit)
+                    .buttonStyle(.small)
                     .accessibilityLabel("Change how much space the backups may use")
-            }
-        } label: {
-            Text("Size limit")
-            if model.sizeLimit != nil {
-                Text("When it is reached, the oldest backups are removed.")
             }
         }
         if model.sizeLimit == nil {
             ProblemText("No limit is set, so the backups can fill up all of the storage.")
+                .padding(.horizontal, 16).padding(.vertical, 12)
         }
     }
 
-    private var list: some View {
-        VStack(spacing: 0) {
+    // MARK: Leaving out
+
+    private static let rowHeight = 34.0
+
+    @ViewBuilder private var list: some View {
+        if model.leftOut.isEmpty {
+            Text("Nothing is left out. Drop a folder here, or click +.").textStyle(.small)
+                .foregroundStyle(Palette.secondaryText)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+        } else {
             List(model.leftOut, id: \.self, selection: $selected) { path in
-                Label(model.mac.short(path), systemImage: "folder.badge.minus")
-                    .lineLimit(1).truncationMode(.middle)
-            }
-            .listStyle(.plain)
-            .frame(height: 130)
-            .overlay {
-                if model.leftOut.isEmpty {
-                    Text("Nothing is left out. Drop a folder here, or click +.")
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    FileSymbol(size: 18)
+                    Text(model.mac.short(path)).textStyle(.body)
+                        .lineLimit(1).truncationMode(.middle)
                 }
+                .padding(.horizontal, 8)
+                .frame(height: Self.rowHeight)
+                .listRow(isSelected: selected.contains(path), on: Palette.card)
+                .help(model.mac.short(path))
             }
+            .plainList()
+            .padding(.horizontal, 8)
+            // Of more than eight, half a row shows that the list goes on.
+            .frame(
+                height: Self.rowHeight
+                    * (model.leftOut.count > 8 ? 7.5 : Double(model.leftOut.count))
+            )
+            .padding(.vertical, 6)
             .accessibilityLabel("Files and folders that are left out")
-            Divider()
-            HStack(spacing: 4) {
-                Button {
-                    Task { await model.pickItemsToLeaveOut() }
-                } label: {
-                    symbol("plus")
-                }
-                .accessibilityLabel("Leave out a file or folder")
-                .help("Leave out a file or folder")
-                Button {
-                    let paths = selected
-                    selected = []
-                    Task { await model.include(paths) }
-                } label: {
-                    symbol("minus")
-                }
-                .disabled(selected.isEmpty)
-                .accessibilityLabel("Back up the selected ones again")
-                .help("Back up the selected ones again")
-                Spacer()
-            }
-            .buttonStyle(.borderless)
-            .padding(.top, 8)
-        }
-        .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter(\.isFileURL)
-            Task { await model.leaveOut(files) }
-            return !files.isEmpty
         }
     }
 
-    private func symbol(_ name: String) -> some View {
-        Image(systemName: name).frame(width: 24, height: 20).contentShape(Rectangle())
+    private var listButtons: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await model.pickItemsToLeaveOut() }
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("Leave out a file or folder")
+            .help("Leave out a file or folder")
+            Button {
+                let paths = selected
+                selected = []
+                Task { await model.include(paths) }
+            } label: {
+                Image(systemName: "minus")
+            }
+            .disabled(selected.isEmpty)
+            .accessibilityLabel("Back up the selected ones again")
+            .help("Back up the selected ones again")
+        }
+        .buttonStyle(.round)
+        .padding(.horizontal, 16).padding(.vertical, 9)
     }
 
     private var destination: String {
@@ -236,46 +268,59 @@ struct NeverBackedUpView: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+            Button("Done", action: close).isDefaultButton()
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(EdgeInsets(top: 18, leading: 28, bottom: 28, trailing: 28))
+        }
+        // The button must be on the screen, however small that is.
+        .frame(width: 540, height: min(705, (NSScreen.main?.visibleFrame.height ?? 800) - 40))
+        .onPaper()
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 18) {
             Text("What is never backed up?").textStyle(.title).accessibilityAddTraits(.isHeader)
-                .padding(20)
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Not possible yet").textStyle(.smallTitle)
-                    Point("externaldrive", "Other disks, and folders outside your home folder.")
-                    Point(
-                        "photo", "Photos that are only in iCloud. Photos on this Mac are backed up."
-                    )
-                    if model.scope != .everything {
-                        Point(
-                            "envelope",
-                            "Mail, Messages, Safari and other data that apps keep in the Library folder."
-                        )
-                    }
-                    Text("Left out on purpose").textStyle(.smallTitle).padding(.top, 6)
+            section("Not possible yet") {
+                Notes(
+                    [
+                        "Other disks, and folders outside your home folder.",
+                        "Photos that are only in iCloud. Photos on this Mac are backed up.",
+                    ]
+                        + (model.scope == .everything
+                            ? []
+                            : [
+                                "Mail, Messages, Safari and other data that apps keep in the Library folder."
+                            ]),
+                    color: Palette.text)
+            }
+            section("Left out on purpose") {
+                Lined {
                     ForEach(model.builtIn, id: \.reason) { group in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(group.reason).fixedSize(horizontal: false, vertical: true)
-                            Text(group.paths.joined(separator: "\n")).font(.callout.monospaced())
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            Text(group.reason).textStyle(.body)
+                            Text(group.paths.joined(separator: "\n"))
+                                .textStyle(.code(13, lineHeight: 19))
+                                .foregroundStyle(Palette.secondaryText)
                         }
+                        .padding(.vertical, 10)
                     }
                 }
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
             }
-            Divider()
-            HStack {
-                Spacer()
-                Button("Done", action: close).isDefaultButton()
-            }
-            .padding(14)
         }
-        .frame(width: 500, height: 540)
-        .tint(Palette.accent.color)
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(EdgeInsets(top: 28, leading: 28, bottom: 0, trailing: 28))
+    }
+
+    private func section(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View)
+        -> some View
+    {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).textStyle(.sectionTitle).accessibilityAddTraits(.isHeader)
+            content()
+        }
     }
 }
 
@@ -285,15 +330,15 @@ struct RecoverySheetView: View {
     var sheet: RecoverySheet
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Recovery sheet").textStyle(.title).accessibilityAddTraits(.isHeader)
             SheetCard(sheet: sheet)
             Text(
                 "Keep this somewhere other than on this Mac. The printed sheet also says how to get your files back without Backfetch."
             )
-            .fixedSize(horizontal: false, vertical: true)
+            .textStyle(.body)
             HStack {
-                Button("Print…", action: model.printSheet)
+                Button("Print…", action: model.printSheet).buttonStyle(.secondary)
                 Spacer()
                 Button("Done", action: model.hideSheet).isDefaultButton()
             }
@@ -307,32 +352,37 @@ struct KeysView: View {
     @Bindable var model: SettingsModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Enter the recovery key again").textStyle(.title).accessibilityAddTraits(.isHeader)
             Text(
                 "macOS sometimes no longer lets Backfetch read the key, for example after an update. Your backups are still there. The key is on your recovery sheet."
             )
-            .fixedSize(horizontal: false, vertical: true)
-            TextField("Recovery key", text: $model.typedKey, prompt: Text("Recovery key"))
-                .font(.body.monospaced())
-            if model.needsS3Keys {
-                TextField(
-                    "Access key", text: $model.s3KeyID, prompt: Text("Access key of the storage"))
-                SecureField(
-                    "Secret key", text: $model.s3Secret, prompt: Text("Secret key of the storage"))
+            .textStyle(.body)
+            VStack(spacing: 10) {
+                InputField(
+                    "Recovery key", text: $model.typedKey, placeholder: "Recovery key",
+                    style: .code(14, lineHeight: 20))
+                if model.needsS3Keys {
+                    InputField(
+                        "Access key", text: $model.s3KeyID, placeholder: "Access key of the storage"
+                    )
+                    InputField(
+                        "Secret key", text: $model.s3Secret,
+                        placeholder: "Secret key of the storage", isSecret: true)
+                }
             }
             if let problem = model.problem { ProblemText(problem) }
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
                 if model.isBusy {
                     ProgressView().controlSize(.small).accessibilityLabel("Trying the key")
                 }
-                Button("Cancel", action: model.forgetKeys).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: model.forgetKeys)
+                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
                 Button("Save") { Task { await model.saveKeys() } }
                     .isDefaultButton().disabled(!model.canSaveKeys)
             }
         }
-        .textFieldStyle(.roundedBorder).labelsHidden()
         .dialog(width: 540)
     }
 }

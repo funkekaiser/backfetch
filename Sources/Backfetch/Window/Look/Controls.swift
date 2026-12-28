@@ -52,6 +52,34 @@ extension ButtonStyle where Self == PillButton {
     static var small: PillButton { PillButton(kind: .small) }
 }
 
+/// A round button with only a symbol, which needs an `accessibilityLabel`.
+struct RoundButton: ButtonStyle {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        Round(configuration: configuration)
+    }
+
+    private struct Round: View {
+        var configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 28, height: 28)
+                .background(Palette.control, in: Circle())
+                .overlay { Circle().fill(Palette.text).opacity(configuration.isPressed ? 0.14 : 0) }
+                .opacity(isEnabled ? 1 : 0.5)
+                .contentShape(Circle())
+                .contentShape(.focusEffect, Circle())
+        }
+    }
+}
+
+extension ButtonStyle where Self == RoundButton {
+    static var round: RoundButton { RoundButton() }
+}
+
 extension View {
     /// The button that the Return key presses.
     func isDefaultButton() -> some View {
@@ -308,6 +336,42 @@ struct TickBoxStyle: ToggleStyle {
 
 extension ToggleStyle where Self == TickBoxStyle {
     static var tickBox: TickBoxStyle { TickBoxStyle() }
+}
+
+/// One of a few options, in a menu that opens at the end of a line.
+struct MenuChoice<Value: Hashable>: View {
+    var label: LocalizedStringKey
+    @Binding var selection: Value
+    var options: [(value: Value, title: String)]
+
+    init(
+        _ label: LocalizedStringKey, selection: Binding<Value>,
+        options: [(value: Value, title: String)]
+    ) {
+        self.label = label
+        _selection = selection
+        self.options = options
+    }
+
+    var body: some View {
+        let chosen = options.first { $0.value == selection }?.title ?? ""
+        Menu {
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 8) {
+                Text(chosen)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .padding(.trailing, -4)
+        }
+        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.small).fixedSize()
+        .accessibilityLabel(label)
+        .accessibilityValue(chosen)
+    }
 }
 
 /// An on/off switch at the end of a line.

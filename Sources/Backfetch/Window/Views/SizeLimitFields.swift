@@ -44,7 +44,7 @@ struct SizeLimitView: View {
     @Bindable var model: SettingsModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             Text("How much space may the backups use?").textStyle(.title)
                 .accessibilityAddTraits(.isHeader)
             SizeLimitFields(
@@ -55,12 +55,13 @@ struct SizeLimitView: View {
                 isMeasuring: model.isMeasuring, note: "A change counts from the next backup on.",
                 measure: model.measureFiles)
             if let problem = model.problem { ProblemText(problem) }
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
                 if model.isMeasuring {
                     ProgressView().controlSize(.small).accessibilityLabel("Please wait")
                 }
-                Button("Cancel", action: model.closeSizeLimit).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: model.closeSizeLimit)
+                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
                 Button("Save") { Task { await model.saveSizeLimit() } }
                     .isDefaultButton().disabled(!model.canSaveSizeLimit)
             }

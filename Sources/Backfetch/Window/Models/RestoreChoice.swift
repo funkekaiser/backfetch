@@ -111,8 +111,9 @@ final class RestoreChoice {
 
     // MARK: Choosing
 
+    /// Not one that is being removed.
     func choose(_ destination: DestinationModel) {
-        guard !isRunning else { return }
+        guard !isRunning, destination.switching != .removal else { return }
         model = RestoreModel(
             backups: destination.backend, mac: mac, item: item, selection: selection)
         source = destination
@@ -125,7 +126,7 @@ final class RestoreChoice {
         source = nil
     }
 
-    /// Call it when a destination is no longer in the list.
+    /// Call it when a destination is being removed or is no longer in the list.
     func forget(_ id: UUID) {
         if source?.id == id { chooseAgain() }
     }

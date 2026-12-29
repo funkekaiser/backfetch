@@ -348,6 +348,39 @@ struct DestinationsTests {
         #expect(app.restore.model == nil)
     }
 
+    /// Ending a running backup first can take a minute.
+    @Test func noRestoreBeginsFromOneThatIsBeingRemoved() async throws {
+        try await show(complete, complete, complete)
+        let removed = app.destinations[1]
+        app.restore.open(app.destinations)
+        app.restore.choose(removed)
+        await backend.set(isRemovingForever: true)
+        let removal = Task { await app.remove(removed) }
+        while await backend.calls.isEmpty { await Task.yield() }
+        #expect(app.restore.model == nil && app.restore.source == nil)
+        app.restore.choose(removed)
+        #expect(app.restore.model == nil)
+        app.restore.choose(app.destinations[0])
+        #expect(app.restore.source === app.destinations[0])
+        await backend.set(isRemovingForever: false)
+        await removal.value
+        #expect(app.destinations.count == 2 && app.restore.source === app.destinations[0])
+    }
+
+    /// The only one is otherwise chosen without a question.
+    @Test func theOnlyOneIsNotOpenedWhileItIsBeingRemoved() async throws {
+        await backend.set(try .madeUp(DemoData.destinations(1)))
+        try await show(complete)
+        await backend.set(isRemovingForever: true)
+        let removal = Task { await app.remove(app.one) }
+        while await backend.calls.isEmpty { await Task.yield() }
+        app.restore.open(app.destinations)
+        #expect(app.restore.model == nil)
+        await backend.set(isRemovingForever: false)
+        await removal.value
+        #expect(app.isEmpty)
+    }
+
     /// The window can be closed while a restore runs, and the list of missing files is nowhere else.
     @Test func theResultOfARestoreWithoutAWindowStaysUntilItIsSeen() async throws {
         try await show(complete, complete, complete)

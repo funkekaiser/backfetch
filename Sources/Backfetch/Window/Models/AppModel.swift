@@ -273,6 +273,8 @@ final class AppModel {
     func remove(_ destination: DestinationModel) async {
         guard canRemove(destination) else { return }
         let before = destination.begin(.removal)
+        // Its login and its folder go, so no restore may begin from there meanwhile.
+        restore.forget(destination.id)
         var problem: Explanation?
         do {
             // First, so that nothing has changed yet if a program still uses them.

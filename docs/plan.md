@@ -262,6 +262,9 @@ hides an outdated one behind a complete one.
 - **Restoring** begins with the question from which destination, with the date of the last complete backup of each. The same
   window opens other backups with a recovery sheet, for example those of a destination that was removed. That also works
   while Backfetch is turned off.
+- **A restore goes on when its window is closed.** Its end is then notified once, and "Restore…" in the menu says how it
+  went until the window was opened. The question before quitting mentions a result that nobody has seen, because the list
+  of missing files is not saved anywhere.
 - Setup refuses the repository and the disk of any destination in the list. The same server or provider is allowed,
   because nobody can tell what is behind it. The disk of another one is only recognised while that is mounted.
 - **Settings that cannot be read, or are gone while there is still a status,** are a problem that the app names. They never

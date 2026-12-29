@@ -286,6 +286,8 @@
     /// Made-up backups to restore from.
     struct DemoBackups: StoredBackups {
         var part: DemoPart?
+        /// How every restore ends.
+        var restored = RestoreResult.complete
         var delay = Duration.seconds(1)
         var clock: @Sendable () -> Date = { Date() }
 
@@ -322,7 +324,7 @@
                 onProgress(DemoData.restoreProgress(Double(step) / 8))
                 try await Task.sleep(for: delay)
             }
-            return .complete
+            return restored
         }
     }
 #endif

@@ -88,6 +88,18 @@
             silent.allowsNotifications = false
             try await save(model(.complete, mac: silent), "notifications-off")
 
+            for (name, restored) in [
+                ("complete", RestoreResult.complete),
+                ("missing", .incomplete(missed: [], reason: nil)),
+            ] {
+                let app = try await model(.complete)
+                app.restore.open(DemoBackups(restored: restored, delay: .milliseconds(1)))
+                try await restoreWithoutWindow(app.restore)
+                try await save(app, "restored-\(name)")
+                app.isAskingToQuit = true
+                try await save(app, "quit-restored-\(name)")
+            }
+
             for scene in [DemoScene.incomplete, .damaged] {
                 let app = try await model(scene)
                 guard let destination = app.only else { throw CannotDraw(name: scene.rawValue) }
@@ -97,6 +109,19 @@
                 try await window(
                     view, .details(destination.id), "missed-files-\(scene.rawValue)", into: folder)
             }
+        }
+
+        /// As if the user had closed the window meanwhile.
+        private static func restoreWithoutWindow(_ choice: RestoreChoice) async throws {
+            guard let model = choice.model else { return }
+            await model.load()
+            guard let snapshot = model.snapshot else { return }
+            let work = Task {
+                await model.restore([model.folder], from: snapshot, into: URL(filePath: "/a"))
+            }
+            while !model.isRunning { await Task.yield() }
+            choice.close()
+            await work.value
         }
 
         private static func setup(into folder: URL) async throws {

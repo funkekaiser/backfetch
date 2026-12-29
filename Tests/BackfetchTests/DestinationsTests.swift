@@ -348,6 +348,78 @@ struct DestinationsTests {
         #expect(app.restore.model == nil)
     }
 
+    /// The window can be closed while a restore runs, and the list of missing files is nowhere else.
+    @Test func theResultOfARestoreWithoutAWindowStaysUntilItIsSeen() async throws {
+        try await show(complete, complete, complete)
+        let missed = [MissedItem(path: "/a", reason: "x")]
+        let results: [(Result<RestoreResult, TestBackend.Failure>, String, String)] = [
+            (.success(.complete), "Your files are back", "Restore: your files are back…"),
+            (
+                .success(.incomplete(missed: missed, reason: nil)),
+                "Some files are missing or damaged", "Restore: files are missing or damaged…"
+            ),
+            (.failure(.init()), "The restore ran into a problem", "Restore: ran into a problem…"),
+        ]
+        for (result, title, row) in results {
+            mac.notices = []
+            #expect(app.restore.menuTitle == "Restore…")
+            try await restoreWithoutWindow(result)
+            #expect(mac.notices.map(\.title) == [title])
+            #expect(mac.notices.map(\.identifier) == ["restore"])
+            #expect(app.restore.menuTitle == row)
+            #expect(app.quitText.contains("You have not seen the result of your last restore"))
+            // Setting up again must not hide it.
+            let model = app.restore.model
+            app.restore.open(backend)
+            #expect(app.restore.model === model && app.restore.hasWork)
+
+            app.restore.open(app.destinations)
+            #expect(app.restore.model === model && app.restore.menuTitle == "Restore…")
+            #expect(!app.quitText.contains("restore"))
+            app.restore.close()
+            #expect(app.restore.model == nil && mac.notices.count == 1)
+        }
+    }
+
+    /// Whoever sees the window needs no notification, and whoever stops a restore knows it.
+    @Test func aRestoreIsOnlyNotifiedAboutIfItsWindowIsClosed() async throws {
+        try await show(complete, complete, complete)
+        app.restore.open(app.destinations)
+        app.restore.choose(app.destinations[1])
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        let snapshot = try #require(restore.snapshot)
+        await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b"))
+        #expect(mac.notices.isEmpty)
+        restore.closeResult()
+
+        await backend.set(isRestoringForEver: true)
+        let work = Task { await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b")) }
+        while !restore.isRunning { await Task.yield() }
+        app.restore.close()
+        work.cancel()
+        await work.value
+        #expect(restore.work.title == "The restore was stopped" && mac.notices.isEmpty)
+    }
+
+    private func restoreWithoutWindow(
+        _ result: Result<RestoreResult, TestBackend.Failure>
+    ) async throws {
+        app.restore.open(app.destinations)
+        app.restore.choose(app.destinations[1])
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        await backend.set(isRestoringForEver: true)
+        await backend.set(result)
+        let snapshot = try #require(restore.snapshot)
+        let work = Task { await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b")) }
+        while !restore.isRunning { await Task.yield() }
+        app.restore.close()
+        #expect(app.restore.menuTitle == "Restore: still running…")
+        await backend.set(isRestoringForEver: false)
+        await work.value
+    }
+
     /// Backups opened with a typed key are not those of this Mac.
     @Test func otherBackupsAreNotCalledThoseOfADestination() async throws {
         try await show(complete, complete, complete)

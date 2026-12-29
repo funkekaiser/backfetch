@@ -176,7 +176,19 @@ struct MenuView: View {
                     }
                     .disabled(app.only?.switching == .removal)
                 }
-                if app.canOpenRestore { Button("Restore…") { open(.restore) } }
+                if app.canOpenRestore {
+                    Button {
+                        open(.restore)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(app.restore.menuTitle)
+                            if app.restore.hasUnseenProblem {
+                                WarningSign(size: 14).foregroundStyle(Palette.warning)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
+                }
                 if let page = newVersion?.page {
                     HStack {
                         Text("New version available").textStyle(.small)

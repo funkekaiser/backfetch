@@ -58,6 +58,8 @@ final class RestoreModel {
     @ObservationIgnored private var restoring: Task<Void, Never>?
     /// Whether the panel for the new folder is open. Finder can still call meanwhile.
     @ObservationIgnored private(set) var isChoosingPlace = false
+    /// Whether the window was closed while a restore was running. Until it is opened again, nobody has seen the result.
+    var isWindowClosed = false
     /// What the last restore was asked for.
     @ObservationIgnored private var requested: [String] = []
 
@@ -289,6 +291,26 @@ final class RestoreModel {
                 Task.isCancelled
                 ? .stopped(RestoreResult.unfinished(folder)) : .failed(explain(error), partial)
         }
+        if isWindowClosed, let notice { await mac.notify(notice) }
+    }
+
+    /// What to say about the result while the window is closed. Nil if the user knows it.
+    private var notice: Notice? {
+        let text: String
+        switch work {
+        case .none, .running, .stopped: return nil
+        case .done(.complete, let folder):
+            text =
+                "They are in the folder “\(folder.lastPathComponent)”."
+                + (isFromIncompleteBackup
+                    ? " But this backup is incomplete. If something is missing, look in another one."
+                    : "")
+        case .done(.incomplete, let folder):
+            text =
+                "What worked is in the folder “\(folder.lastPathComponent)”, and your backups were not changed. To see which files are meant, open “Restore” in the Backfetch menu."
+        case .failed(let reason, _): text = reason.words
+        }
+        return Notice(title: work.title, text: text, isAboutRestore: true)
     }
 
     /// Ends the restore. What is already there stays.

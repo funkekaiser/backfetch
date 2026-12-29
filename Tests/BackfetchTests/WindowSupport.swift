@@ -275,7 +275,7 @@ actor TestBackend: Backend, StoredBackups {
         _ paths: [String], from snapshotID: String, into folder: URL,
         onProgress: @escaping @Sendable (RestoreProgress) -> Void
     ) async throws -> RestoreResult {
-        if isRestoringForEver { try await Task.sleep(for: .seconds(600)) }
+        while isRestoringForEver { try await Task.sleep(for: .milliseconds(5)) }
         try note(.restore(paths, snapshotID, folder))
         return try restoreResult.get()
     }

@@ -585,6 +585,9 @@ final class AppModel {
         return [
             restore.isRunning
                 ? "A restore is still running. If you quit now, it stays unfinished." : nil,
+            restore.hasUnseenResult
+                ? "You have not seen the result of your last restore. To see it, cancel and open “Restore” in this menu."
+                : nil,
             volumes.isEmpty
                 ? nil
                 : "\(quoted(volumes)) \(volumes.count == 1 ? "is" : "are") ejected from Finder.",

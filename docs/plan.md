@@ -61,11 +61,15 @@ turn, with their scan too, and start by themselves. The lock is held until the l
 and its check and clean-up are done, and the system frees it if the program crashes. So two backups never download the
 same files or take each other's space, and restic needs its memory only once.
 
-- The lock has no order, and needs none: after a backup, its destination is not due for an hour, and longer after
-  failures. So all others get their turn. If a backup was over within an hour, with its wait, the hour counts from when it
-  asked, or one of ten minutes would run only every other hour. Otherwise it counts from its end. Whose turn it is among
-  those that wait is left to chance. In a simulated year, a short backup next to two of 70 minutes waited 4 hours at
-  most, and next to four of them about a day.
+- Whoever has gone longest without a backup goes first. What counts is the last try, whatever came of it, or a place that
+  always fails would push in front of the others. So several very long backups cannot keep a short one waiting for a day: in
+  a simulated year, it had a turn at least every 5 hours next to four of 70 minutes, and every 6 next to two of 170.
+  If the turn were left to chance, it could be 25 to 45 hours. "Back up now" does not jump the queue.
+- A backup that hangs while it waits holds up each of the others for about a minute only. A wrong clock or a status that
+  cannot be read never stops anybody.
+- After a backup, its destination is not due for an hour, and longer after failures. If a backup was over within an hour,
+  with its wait, the hour counts from when it asked, or one of ten minutes would run only every other hour. Otherwise it
+  counts from its end.
 - While a backup waits, that is shown, and it can be stopped. If a first backup has not had its turn for three days, that
   is a problem that the app names, like a complete one that is too old.
 - The wait is not a part of the backup: its time counts from the turn, and a stop while it waits is no failed try. A disk

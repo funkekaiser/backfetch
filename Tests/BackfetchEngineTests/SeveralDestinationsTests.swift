@@ -123,8 +123,7 @@ struct SeveralDestinationsTests {
         for index in ids.indices { try expectNewestIsWhole(index) }
     }
 
-    /// The lock has no order. That every destination gets its turn follows from the schedule: whoever has just had one
-    /// is not due.
+    /// Whoever has just had its turn is not due, so it does not even wait while the others have theirs.
     @Test func whoeverHasHadItsTurnLetsTheOthersGoFirst() throws {
         for index in ids.indices {
             #expect(Schedule.isDue(now: .now, status: try status(index)))
@@ -271,6 +270,107 @@ struct SeveralDestinationsTests {
         #expect(try await first.lastAttempt?.outcome == .failed(reason: "You stopped it."))
         #expect(try await second.lastAttempt?.outcome == complete)
         #expect(phases.withLock { $0 }.prefix(2) == [.waiting, .preparing])
+    }
+
+    /// Not in the order in which they came, and not by chance.
+    @Test(arguments: [[0, 1, 2], [2, 1, 0], [1, 2, 0]])
+    func whoeverHasGoneLongestWithoutATryGoesFirst(order: [Int]) async throws {
+        // The first one never had a turn. The second has failed since its last complete backup, which is the newest.
+        for (index, attempts) in [
+            (order[1], [(5.0, complete), (4, .failed(reason: "no"))]), (order[2], [(3, complete)]),
+        ] as [(Int, [(Double, Status.Outcome)])] {
+            var status = Status()
+            for (hours, outcome) in attempts {
+                let start = Date.now - hours * 3600
+                status.record(.init(start: start, end: start, outcome: outcome))
+            }
+            try store(index).write(status, to: FileName.status)
+        }
+        let (root, jobs) = (test.root, ids.indices.map(job))
+        let waiting = Mutex(Set<Int>())
+        let starts = try await withThrowingTaskGroup(of: (Int, Date?).self) { group in
+            // Another backup runs until all three wait.
+            let hasTurn = DispatchSemaphore(value: 0)
+            group.addTask {
+                try await onOwnThread { _ in
+                    _ = try BackupLock.inTurn(in: root, onWait: {}, shouldStop: { nil }) {
+                        hasTurn.signal()
+                        while waiting.withLock({ $0.count < 3 }) { usleep(20_000) }
+                    }
+                    return (-1, nil)
+                }
+            }
+            _ = try await onOwnThread { _ in hasTurn.wait() }
+            for index in jobs.indices {
+                var job = jobs[index]
+                // However slow this Mac is.
+                job.patience = .max
+                group.addTask { [job] in
+                    try await onOwnThread { _ in
+                        let status = try job.run(onProgress: {
+                            if $0.phase == .waiting { _ = waiting.withLock { $0.insert(index) } }
+                        })
+                        return (index, status.lastAttempt?.start)
+                    }
+                }
+            }
+            return try await group.reduce(into: [Int: Date]()) { $0[$1.0] = $1.1 }
+        }
+        #expect(starts.sorted { $0.value < $1.value }.map(\.key) == order)
+    }
+
+    /// Another process that has the lock of a destination and does nothing any more, not even end.
+    private func suspendedJob(_ index: Int) throws -> Process {
+        let ready = scratch.path(of: "ready")
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/perl")
+        process.arguments = [
+            "-e",
+            "use Fcntl ':flock'; open(F, '>>', $ARGV[0]); flock(F, LOCK_EX); open(R, '>', $ARGV[1]); close(R); sleep",
+            try store(index).folder.appending(path: BackupLock.lockFile).path, ready,
+        ]
+        try process.run()
+        while !FileManager.default.fileExists(atPath: ready) { usleep(20_000) }
+        kill(process.processIdentifier, SIGSTOP)
+        return process
+    }
+
+    /// It would come first, but never takes its turn.
+    @Test func oneThatHangsWhileItWaitsDoesNotHoldUpTheOthersForEver() throws {
+        _ = try job(1).run()
+        let suspended = try suspendedJob(0)
+        defer {
+            kill(suspended.processIdentifier, SIGKILL)
+            suspended.waitUntilExit()
+        }
+        var job = job(1)
+        job.patience = 2
+        let phases = Mutex<[BackupProgress.Phase]>([])
+        let status = try job.run(onProgress: { progress in
+            phases.withLock { $0.append(progress.phase) }
+        })
+        #expect(status.lastAttempt?.outcome == complete)
+        #expect(phases.withLock { $0 }.prefix(2) == [.waiting, .preparing])
+        #expect(try repositories[1].snapshots().count == 2)
+        #expect(try BackupLock.isHeld(in: store(0)))
+    }
+
+    @Test func lettingAnotherOneGoFirstCanBeStopped() throws {
+        let before = try job(1).run()
+        let suspended = try suspendedJob(0)
+        var job = job(1)
+        job.patience = .max
+        let asked = Atomic(0)
+        let result = Result {
+            try job.run(shouldStop: {
+                asked.add(1, ordering: .relaxed).newValue < 3 ? nil : "You stopped it."
+            })
+        }
+        kill(suspended.processIdentifier, SIGKILL)
+        suspended.waitUntilExit()
+        #expect(try result.get() == before && status(1) == before)
+        // Now nobody comes first any more.
+        #expect(try job.run().lastAttempt?.outcome == complete)
     }
 
     // MARK: - Each its own

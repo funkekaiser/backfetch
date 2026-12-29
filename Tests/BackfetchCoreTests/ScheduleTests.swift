@@ -80,21 +80,28 @@ struct ScheduleTests {
         }
     }
 
-    /// The longest time in 100 days without a turn for one of the destinations, in hours. Their jobs start at every full
-    /// hour. Whose turn it is among those that wait is left to chance, like with the real lock.
+    /// The longest time in a year without a turn for one of the destinations, in hours. Their jobs start at every full
+    /// hour, and whoever comes first in line has the next turn.
     ///
-    /// - Parameter minutes: how long a backup to each of them takes.
-    private func longestGap(minutes: [Int]) -> Double {
+    /// - Parameters:
+    ///   - minutes: how long a backup to each of them takes.
+    ///   - failing: the one whose backups always fail.
+    private func longestGap(minutes: [Int], failing: Int? = nil) -> Double {
+        // Always the same ones, so that a failure can be repeated.
+        let ids = minutes.indices.map {
+            UUID(uuid: (UInt8($0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        }
         var all = minutes.map { _ in Status() }
         var asked = [Int?](repeating: nil, count: minutes.count)
         var last = minutes.map { _ in 0 }
-        var (minute, gap, chance) = (0, 0, 1)
+        var (minute, gap) = (0, 0)
         func date(_ minute: Int) -> Date { now + Double(minute) * 60 }
-        while minute < 100 * 24 * 60 {
+        while minute < 365 * 24 * 60 {
             let waiting = asked.indices.filter { asked[$0] != nil }
-            // Always the same numbers, so that a failure can be repeated.
-            chance = (chance * 48_271) % 2_147_483_647
-            let next = waiting.isEmpty ? nil : waiting[chance % waiting.count]
+            let next = waiting.min {
+                PlaceInLine(id: ids[$0], status: all[$0], now: date(minute))
+                    < PlaceInLine(id: ids[$1], status: all[$1], now: date(minute))
+            }
             let end = minute + (next.map { minutes[$0] } ?? 1)
             for hour in minute..<end where hour % 60 == 0 {
                 for index in all.indices where index != next && asked[index] == nil {
@@ -105,27 +112,33 @@ struct ScheduleTests {
                 all[next].record(
                     .init(
                         asked: asked[next].map(date), start: date(minute), end: date(end),
-                        outcome: .complete(vanished: [])))
+                        outcome: next == failing
+                            ? .failed(reason: "no") : .complete(vanished: [])))
                 asked[next] = nil
-                gap = max(gap, minute - last[next])
+                if next != failing { gap = max(gap, minute - last[next]) }
                 last[next] = minute
             }
             minute = end
         }
-        return Double(zip(last, asked).reduce(gap) { max($0, minute - $1.0) }) / 60
+        for index in all.indices where index != failing { gap = max(gap, minute - last[index]) }
+        return Double(gap) / 60
     }
 
     /// Nobody is passed over for long, however long the backups to the others take.
     @Test(
         arguments: [
-            ([2, 2, 2], 1), ([10, 10, 10], 2), ([20, 20, 20], 2), ([50, 50, 5], 5),
-            // Whoever has had a long backup must not ask again before the others have had their turn.
-            ([70, 70, 5], 5), ([90, 90, 5], 24), ([170, 170, 5], 48), ([40, 40, 40, 40, 5], 24),
-            ([70, 70, 70, 70, 5], 48),
+            ([2, 2, 2], 1.1), ([10, 10, 10], 1.5), ([20, 20, 20], 2), ([50, 50, 5], 3),
+            ([70, 70, 5], 4.5), ([90, 90, 5], 4.5), ([170, 170, 5], 8), ([170, 170, 5, 5], 8),
+            ([40, 40, 40, 40, 5], 4), ([70, 70, 70, 70, 5], 5),
         ] as [([Int], Double)])
     func everybodyGetsATurn(minutes: [Int], hours: Double) {
         let gap = longestGap(minutes: minutes)
-        #expect(gap <= hours + 0.1, "\(gap)")
+        #expect(gap <= hours, "\(gap)")
+        // One that always fails, late or at once, never makes it longer.
+        for index in minutes.indices {
+            let gap = longestGap(minutes: minutes, failing: index)
+            #expect(gap <= hours, "\(gap)")
+        }
     }
 
     /// A server that hangs would otherwise ask again as soon as it has given back the lock.

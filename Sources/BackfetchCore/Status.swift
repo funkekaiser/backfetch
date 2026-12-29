@@ -57,6 +57,8 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var lastComplete: Date?
     /// The last attempt that failed, if there was no snapshot since. Without the disk, the attempts after it only wait.
     private var lastFailure: Attempt?
+    /// Start of the last attempt that had its turn. Without the disk there was none. For ``PlaceInLine``.
+    var lastTurn: Date? { lastFailure?.start ?? lastSnapshot }
     /// How many attempts in a row have failed. For ``Schedule``, which only has to know the first three. Neither
     /// waiting for the disk nor stopping a backup changes it. Nil is none, also in a status from an older version.
     private(set) var failures: Int?

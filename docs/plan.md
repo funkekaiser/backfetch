@@ -160,6 +160,8 @@ settings controls.
 - **The menu bar icon is a dog:** asleep, running, or asking for attention.
 - **A newer version:** the app, never the job, asks GitHub at most once a day for the latest release. If its number is
   higher, the menu has one quiet line with a link to it. Any failure is silent. Nothing is installed by itself.
+- **Credits:** the end of the settings leads to everything the app is made with, restic first, with all licences, and to
+  [the privacy notice](PRIVACY.md). The build stops if something in the app has no licence.
 - **All versions of a file:** the restore window lists the different ones, each once, and restores one of them
   into a new folder. It does not follow a file that was renamed or moved.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes

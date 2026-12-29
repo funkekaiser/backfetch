@@ -9,6 +9,7 @@ this by hand before each release. Use generated files, except where it says othe
       repository had no commit for 60 days.
 - [ ] `make spike` passes: restic can still read iCloud-only files, also when launchd starts it.
 - [ ] `README.md` describes what this version does and does not cover.
+- [ ] `docs/PRIVACY.md` and the privacy page of the website are still true: does the app send or store anything new?
 
 Then tag the commit on `main`. The tag is the only place for the version:
 
@@ -46,8 +47,10 @@ Download it with a browser, because macOS checks only downloaded apps in full, a
 - [ ] **Intel:** the tests only run on Apple processors. Make a backup and a restore on an Intel Mac, or say in
       the release notes that this was not tested.
 
-Remove the test files, test backups and the test account. Then write the release notes and publish the draft. If
-something fails, delete the draft, fix it and use a new version. Never move a tag.
+Remove the test files, test backups and the test account. Then write the release notes, keep the line about the source
+code in them, and publish the draft. If
+something fails, delete the draft, fix it and use a new version. Never move or delete a tag: the app
+links to the source code there.
 
 ## Setting up the signing, once
 

@@ -20,7 +20,13 @@ New features add their own lines here when they are built.
 - [ ] The menu opens and closes quickly, also during a backup.
 - [ ] After a release, the version before it says in the menu that there is a newer one, and "Open Page" shows it.
 
+- [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
+      "Done" work with the keyboard too, and the links open.
+
 ## Before the beta
+
+- [ ] Record what the finished app sends during a setup, a backup and a restore, with a server and with S3: only what
+      [PRIVACY.md](PRIVACY.md) says.
 
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.
 - [ ] Two backup places at once with real iCloud files.

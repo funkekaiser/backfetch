@@ -162,6 +162,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   any program, so we pass all settings as arguments.
 - **S3:** without a region, wrong keys or a missing bucket are retried for up to 15 minutes. With one
   they fail at once. Empty keys fall back to `~/.aws/credentials`. `init` creates a missing bucket.
+- **Names in clear:** each file in `keys/` of a repository has the name of the user account and of the Mac that made the
+  key, unencrypted. `init` has no option for them.
 - **Disks:** a cloned disk has the same volume UUID. Free space "for important usage" is wrong for our
   purpose, and 0 on external disks.
 

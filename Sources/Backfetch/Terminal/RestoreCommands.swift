@@ -35,6 +35,10 @@ struct RestoreCommand: AsyncParsableCommand {
         let snapshot = try Self.choose(backup, from: try await destination.readableSnapshots())
         print("Restoring from this backup: \(snapshot.line)")
         let target = URL(filePath: Self.fullPath(into))
+        // Whoever ends it with Ctrl-C reads nothing more.
+        print(
+            "Until it is finished, the files are in: \(shown(RestoreResult.unfinished(target).path, home: Live.home))"
+        )
         let asked = paths.map(Self.fullPath)
         let result: RestoreResult
         do {

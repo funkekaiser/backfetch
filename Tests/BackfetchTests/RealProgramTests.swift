@@ -89,6 +89,8 @@ struct RealProgramTests {
             "cli", "restore", program.source.path, missing, "--into", "gap")
         #expect(gap.code != 0 && gap.output.contains("Missing or damaged: \(missing)"))
         #expect(gap.output.contains("/gap (incomplete)\n"))
+        #expect(gap.output.contains("Until it is finished, the files are in: "))
+        #expect(gap.output.contains("/gap (not finished)\n"))
         #expect(
             FileManager.default.fileExists(
                 atPath: program.folder.appending(path: "gap (incomplete)").path

@@ -6,6 +6,7 @@ import Testing
 
 @Suite(.ownThreads)
 struct RestoreTests {
+    private var incomplete: URL { scratch.url.appending(path: "restored (incomplete)") }
     /// Kept here so that the folder lives as long as the test.
     private let scratch: Scratch
     private let repository: Repository
@@ -191,6 +192,21 @@ struct RestoreTests {
         }
     }
 
+    /// Before the restore, and not only when it is known which of its names the folder gets.
+    @Test func refusesAFolderIfOneOfItsOtherNamesIsTaken() throws {
+        let id = try backUp()
+        for name in ["restored (incomplete)", "restored (not finished)"] {
+            try scratch.write("mine", to: "\(name)/mine.txt")
+            let taken = scratch.path(of: name)
+            #expect(throws: RestoreError.folderExists(taken)) {
+                try repository.restore([source], from: id, into: target)
+            }
+            #expect(try names(in: taken) == [Array("mine.txt".utf8)])
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+            try FileManager.default.removeItem(atPath: taken)
+        }
+    }
+
     // MARK: - Reporting gaps
 
     @Test func saysThatNothingWasRestoredIfTheNewFolderCannotBeMade() throws {
@@ -218,7 +234,7 @@ struct RestoreTests {
                         .init(path: missing, reason: "It is not in this backup.", isOurs: true)
                     ],
                     reason: nil))
-        #expect(try names(in: target.path + source) == [Array("plain".utf8)])
+        #expect(try names(in: incomplete.path + source) == [Array("plain".utf8)])
     }
 
     /// Most Mac disks ignore case and restic does not. "FOTOS" matches nothing, but it seems to be
@@ -253,8 +269,8 @@ struct RestoreTests {
     }
 
     @Test func reportsAFileThatIsDamagedInTheRepository() throws {
-        let big = Data((0..<200_000).map { _ in UInt8.random(in: 0...255) })
-        try big.write(to: URL(filePath: source + "/big"))
+        // Of several parts, so that restic writes those that are intact.
+        try scratch.writeRandomFile("source/big", megabytes: 20)
         let id = try backUp()
         try damageTheLargestPack()
 
@@ -264,9 +280,16 @@ struct RestoreTests {
             return
         }
         #expect(missed.map(\.path) == [source + "/big"])
+        // The damaged file has its right name and size. So the folder has to say it, also when nobody remembers the
+        // message any more.
+        let damaged = incomplete.path + source + "/big"
+        #expect(FileManager.default.contents(atPath: damaged)?.count == 20_000_000)
+        #expect(!FileManager.default.contentsEqual(atPath: source + "/big", andPath: damaged))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        #expect(!FileManager.default.fileExists(atPath: RestoreResult.unfinished(target).path))
         #expect(
             FileManager.default.contentsEqual(
-                atPath: source + "/plain", andPath: target.path + source + "/plain"))
+                atPath: source + "/plain", andPath: incomplete.path + source + "/plain"))
     }
 
     private func damageTheLargestPack() throws {
@@ -281,7 +304,7 @@ struct RestoreTests {
             })
         #expect(chmod(largest, 0o600) == 0)
         let handle = try #require(FileHandle(forWritingAtPath: largest))
-        // Near the end of the data, so that the other, smaller file in the pack stays intact.
+        // In the large file, so that the small one stays intact even if it is in the same pack.
         try handle.seek(toOffset: 100_000)
         try handle.write(contentsOf: Data(repeating: 0, count: 64))
         try handle.close()

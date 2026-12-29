@@ -394,9 +394,10 @@ struct RestoreModelTests {
         let result = RestoreResult.incomplete(missed: [], reason: "Something is missing.")
         await backend.set(.success(result))
         await model.restore([mac.home], from: try #require(model.snapshot), into: place)
-        guard case .done(result, _) = model.work else {
+        guard case .done(result, let folder) = model.work else {
             Issue.record("\(model.work)")
             return
         }
+        #expect(folder.lastPathComponent.hasSuffix(" (incomplete)"))
     }
 }

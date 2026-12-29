@@ -269,7 +269,7 @@ final class RestoreModel {
                     if self.isRunning { self.work = .running(progress) }
                 }
             }
-            work = .done(result, folder)
+            work = .done(result, result.location(for: folder))
         } catch {
             work =
                 Task.isCancelled

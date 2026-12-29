@@ -34,10 +34,10 @@ struct RestoreCommand: AsyncParsableCommand {
         let destination = try await from.destination()
         let snapshot = try Self.choose(backup, from: try await destination.readableSnapshots())
         print("Restoring from this backup: \(snapshot.line)")
+        let target = URL(filePath: Self.fullPath(into))
         let result = try await destination.restore(
-            paths.map(Self.fullPath), from: snapshot.id, into: URL(filePath: Self.fullPath(into)),
-            onProgress: Self.show)
-        let folder = shown(Self.fullPath(into), home: Live.home)
+            paths.map(Self.fullPath), from: snapshot.id, into: target, onProgress: Self.show)
+        let folder = shown(result.location(for: target).path, home: Live.home)
         switch result {
         case .complete:
             print("Everything is restored: \(folder)")

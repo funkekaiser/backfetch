@@ -220,6 +220,12 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
   to our SSH key, because the backups of this Mac may go to another server.
 - A damaged backup is reported, and the others can still be restored.
 
+## The folder of a restore
+
+Every restore makes a new folder. While it runs, and for good if it is stopped, the name ends with "(not finished)". If
+something is missing or damaged at the end, it ends with "(incomplete)", because a damaged or cut-off file has its right
+name, size and date. Only a complete one gets the plain name. `RestoreResult.location` says which.
+
 ## All versions of a file
 
 `VersionsModel` asks `StoredBackups.versions` for them, for the backups of this Mac and of another one alike. That

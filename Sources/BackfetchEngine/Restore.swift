@@ -8,7 +8,8 @@ extension Repository {
     /// each other's way. Throws if nothing was restored, and then leaves no folder behind.
     ///
     /// The folder gets its name at the end. Until then, and for good if the restore is stopped or cut short, it
-    /// is called ``RestoreResult/unfinished(_:)``, because the last files in it can be cut off.
+    /// is called ``RestoreResult/unfinished(_:)``, because the last files in it can be cut off. If something is missing,
+    /// it becomes ``RestoreResult/withGaps(_:)``. ``RestoreResult/location(for:)`` says which.
     ///
     /// - Parameters:
     ///   - paths: absolute paths, spelled as in the snapshot. A folder includes its contents.
@@ -38,9 +39,10 @@ extension Repository {
     private func restore(
         _ paths: [String], from snapshotID: String, into folder: URL, includeFile: URL
     ) throws -> RestoreResult {
-        let final = folder.absoluteURL.path
-        var existing = stat()
-        guard lstat(final, &existing) != 0 else { throw RestoreError.folderExists(final) }
+        for name in [folder, RestoreResult.withGaps(folder)].map(\.absoluteURL.path) {
+            var existing = stat()
+            guard lstat(name, &existing) != 0 else { throw RestoreError.folderExists(name) }
+        }
         // mkdir fails if there is anything with this name, so no other check is needed.
         let target = RestoreResult.unfinished(folder).absoluteURL.path
         guard mkdir(target, 0o700) == 0 else {
@@ -63,8 +65,8 @@ extension Repository {
                 lines: lines, exitCode: exit.code, target: target,
                 absent: paths.filter { !Self.isRestored($0, in: target) })
             // Fails if there is something with this name by now, unless it is an empty folder.
-            guard rename(target, final) == 0 else {
-                throw RestoreFolderProblem.notRenamed(POSIXFailure("rename"), target)
+            guard rename(target, result.location(for: folder).absoluteURL.path) == 0 else {
+                throw RestoreFolderProblem.notRenamed(POSIXFailure("rename"), target, result)
             }
             return result
         } catch {
@@ -86,8 +88,8 @@ extension Repository {
 enum RestoreFolderProblem: DetailedError {
     /// Nothing was restored.
     case notMade(POSIXFailure, in: URL)
-    /// Everything is there, but the folder has the name of an unfinished one.
-    case notRenamed(POSIXFailure, String)
+    /// The restore has ended, but the folder has the name of an unfinished one.
+    case notRenamed(POSIXFailure, String, RestoreResult)
 
     var description: String {
         switch self {
@@ -98,15 +100,20 @@ enum RestoreFolderProblem: DetailedError {
                 + (failure.code == ENOSPC
                     ? "Free up some space, or choose a folder on another disk."
                     : "Choose another place, for example your desktop.")
-        case .notRenamed(_, let folder):
-            "What was restored is in “\(folder)”. Only its final name could not be given to that folder: you can rename "
-                + "it yourself. If something is missing in it, try again. Your backups were not changed."
+        case .notRenamed(_, let folder, .complete):
+            "Everything is restored and in “\(folder)”. Only its final name could not be given to that folder: you can "
+                + "rename it yourself. Your backups were not changed."
+        case .notRenamed(_, let folder, .incomplete):
+            "Not everything could be restored, and what is in “\(folder)” can be damaged. Your backups were not "
+                + "changed. Try again, with another new folder."
         }
     }
 
     var details: String? {
         switch self {
-        case .notMade(let failure, _), .notRenamed(let failure, _): failure.words
+        case .notMade(let failure, _): failure.words
+        case .notRenamed(let failure, _, let result):
+            [failure.words, result.explanation?.details].compactMap { $0 }.joined(separator: "\n")
         }
     }
 }

@@ -62,6 +62,20 @@ struct RestoreResultTests {
                 == .incomplete(missed: [], reason: Explanation(restic: "no", exitCode: 0)))
     }
 
+    /// Files that were cut off or damaged look like the others.
+    @Test func onlyACompleteRestoreGetsThePlainName() {
+        let folder = URL(filePath: "/new/Restored", directoryHint: .isDirectory)
+        #expect(RestoreResult.complete.location(for: folder) == folder)
+        for result in [
+            .incomplete(missed: [], reason: "x"),
+            .incomplete(missed: [.init(path: "/a", reason: "no")], reason: nil),
+        ] as [RestoreResult] {
+            #expect(result.location(for: folder).path == "/new/Restored (incomplete)")
+            #expect(result.location(for: folder) == RestoreResult.withGaps(folder))
+        }
+        #expect(RestoreResult.unfinished(folder).path == "/new/Restored (not finished)")
+    }
+
     /// Real output after two names that differ only in case ended up in one file.
     @Test func namesTheOriginalPathOfAFileWithTheWrongContent() {
         let error =

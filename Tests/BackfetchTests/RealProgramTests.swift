@@ -67,6 +67,17 @@ struct RealProgramTests {
         #expect(restore.output.contains("Some backups in this location cannot be read"))
         #expect(restore.output.contains("this backup may have gaps"))
 
+        let missing = program.source.appending(path: "missing").path
+        let gap = try program.run(
+            "cli", "restore", program.source.path, missing, "--into", "gap")
+        #expect(gap.code != 0 && gap.output.contains("Missing or damaged: \(missing)"))
+        #expect(gap.output.contains("/gap (incomplete)\n"))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: program.folder.appending(path: "gap (incomplete)").path
+                    + secret
+                    .replacing("/secret", with: "/readable")))
+
         // Which backups rely on data that is gone is not known, so their labels say nothing about it.
         #expect(try !program.run("cli", "snapshots").output.contains(Status.damageWarning))
         var status = try #require(try program.status())

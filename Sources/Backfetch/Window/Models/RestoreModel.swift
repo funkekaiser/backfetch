@@ -11,8 +11,20 @@ final class RestoreModel {
         case running(RestoreProgress?)
         case done(RestoreResult, URL)
         case stopped(URL)
-        /// Nothing was restored, and why.
-        case failed(Explanation)
+        /// Why it did not work, and the folder with what was restored until then, if there is one.
+        case failed(Explanation, URL?)
+
+        /// The heading of the window.
+        var title: String {
+            switch self {
+            case .none: ""
+            case .running: "Restoring your files"
+            case .done(.complete, _): "Your files are back"
+            case .done(.incomplete, _): "Some files are missing or damaged"
+            case .stopped: "The restore was stopped"
+            case .failed: "The restore ran into a problem"
+            }
+        }
     }
 
     /// Newest first, or nil until they are there.
@@ -271,9 +283,11 @@ final class RestoreModel {
             }
             work = .done(result, result.location(for: folder))
         } catch {
+            var partial: URL?
+            if case RestoreError.notEnoughSpace(_, _, let folder) = error { partial = folder }
             work =
                 Task.isCancelled
-                ? .stopped(RestoreResult.unfinished(folder)) : .failed(explain(error))
+                ? .stopped(RestoreResult.unfinished(folder)) : .failed(explain(error), partial)
         }
     }
 

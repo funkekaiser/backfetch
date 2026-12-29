@@ -327,7 +327,7 @@ struct FinderRestoreTests {
         let app = await app()
         for (work, stays) in [
             (RestoreModel.Work.none, false), (.done(.complete, place), false),
-            (.done(missing, place), true), (.stopped(place), true), (.failed("x"), true),
+            (.done(missing, place), true), (.stopped(place), true), (.failed("x", nil), true),
         ] {
             let restore = RestoreModel(backups: backend, mac: mac, work: work)
             let choice = RestoreChoice(mac: mac, model: restore, source: app.one)

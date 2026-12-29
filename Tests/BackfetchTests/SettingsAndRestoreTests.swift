@@ -307,9 +307,28 @@ struct RestoreModelTests {
         let model = await model()
         await backend.set(.failure(.init()))
         await model.restore([mac.home], from: try #require(model.snapshot), into: place)
-        #expect(model.work == .failed("It did not work."))
+        #expect(model.work == .failed("It did not work.", nil))
         model.closeResult()
         #expect(model.work == .none)
+    }
+
+    /// The message names it, and the files in it take up the space that is missing.
+    @Test func aRestoreThatDidNotFitShowsWhatIsThere() async throws {
+        let model = await model()
+        let snapshot = try #require(model.snapshot)
+        let partial = place.appending(path: "a (not finished)", directoryHint: .isDirectory)
+        for folder in [partial, nil] {
+            let error = RestoreError.notEnoughSpace(
+                missing: 1_000_000_000, isOnThisMac: false, folder: folder)
+            await backend.failToRestore(error)
+            await model.restore([mac.home], from: snapshot, into: place)
+            guard case .failed(let reason, let shown) = model.work else {
+                Issue.record("\(model.work)")
+                return
+            }
+            #expect(shown == folder)
+            #expect(reason.words.contains("Nothing was restored") == (folder == nil))
+        }
     }
 
     @Test func aDamagedBackupDoesNotHideTheOthers() async {
@@ -399,5 +418,7 @@ struct RestoreModelTests {
             return
         }
         #expect(folder.lastPathComponent.hasSuffix(" (incomplete)"))
+        // A damaged file is there, and looks right.
+        #expect(model.work.title == "Some files are missing or damaged")
     }
 }

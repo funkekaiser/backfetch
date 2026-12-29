@@ -683,11 +683,18 @@
             let place = URL(
                 filePath: "/Users/anna/Desktop/Restored by Backfetch 2026-12-28 at 14.30.05")
             let unfinished = RestoreResult.unfinished(place)
+            func noSpace(_ partial: URL?) -> RestoreModel.Work {
+                let error = RestoreError.notEnoughSpace(
+                    missing: 12_300_000_000, isOnThisMac: true, folder: partial)
+                return .failed(Explanation(mac.short(error.description)), partial)
+            }
             for (name, work) in [
                 ("getting-ready", RestoreModel.Work.running(nil)),
                 ("running", .running(DemoData.restoreProgress(0.6))),
                 ("done", .done(.complete, place)), ("stopped", .stopped(unfinished)),
-                ("failed", .failed(Explanation(RepositoryError.noAnswer(reason: nil)))),
+                (
+                    "failed", .failed(Explanation(RepositoryError.noAnswer(reason: nil)), nil)
+                ), ("no-space", noSpace(nil)), ("no-space-any-more", noSpace(unfinished)),
                 (
                     "missing-files",
                     .done(
@@ -696,7 +703,7 @@
                                 .init(
                                     path: "\(mac.home)/Documents/Contract.pdf",
                                     reason: "It was not restored.")
-                            ], reason: nil), place)
+                            ], reason: nil), RestoreResult.withGaps(place))
                 ),
             ] {
                 try await save(

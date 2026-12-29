@@ -211,6 +211,8 @@ struct RestoreSpaceTests {
 
     @Test func knowsTheDiskOfThisMac() throws {
         #expect(Volumes.spaceForRestore(at: NSHomeDirectory())?.isOnThisMac == true)
+        // Another volume that uses the same free space.
+        #expect(Volumes.spaceForRestore(at: "/System/Volumes/Preboot")?.isOnThisMac == true)
         #expect(Volumes.spaceForRestore(at: scratch.path(of: "nowhere")) == nil)
         let disk = try TestDisk(in: scratch.url)
         let place = scratch.url.appending(path: "small")

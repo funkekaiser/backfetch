@@ -97,14 +97,14 @@ struct MenuView: View {
             ForEach(places.restorable, id: \.place) { model in
                 Button("\(model.restoreTitle)…") { open(.restore, model.place) }
             }
-            if let version = newVersion?.available, let page = newVersion?.page {
+            if let page = newVersion?.page {
                 HStack {
-                    Text("Version \(version) is available").textStyle(.small)
+                    Text("New version available").textStyle(.small)
                         .foregroundStyle(Palette.secondaryText)
                     Spacer()
                     Link("Open Page", destination: page).buttonStyle(.small)
                         .accessibilityHint(
-                            "Shows this version on GitHub, where you can download it.")
+                            "Shows the new version on GitHub, where you can download it.")
                 }
                 .padding(.horizontal, 12).padding(.vertical, 3)
             }

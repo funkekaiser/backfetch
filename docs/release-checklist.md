@@ -46,8 +46,19 @@ Download it with a browser, because macOS checks only downloaded apps in full, a
 - [ ] **Intel:** the tests only run on Apple processors. Make a backup and a restore on an Intel Mac, or say in
       the release notes that this was not tested.
 
-Remove the test files, test backups and the test account. Then write the release notes and publish the draft. If
-something fails, delete the draft, fix it and use a new version. Never move a tag.
+Remove the test files, test backups and the test account. If something fails, delete the draft, fix it and use a new
+version. Never move a tag. Otherwise, it depends on who the build is for:
+
+- **Only the maintainer:** leave it a draft. Nobody else can see it.
+- **Testers:** write the release notes, tick **"Set as a pre-release"** and publish it. Send them the link to this
+  release. The app asks GitHub for the
+  [latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release), which is never a draft or
+  a pre-release, so nobody gets a notice about it.
+- **Everybody:** write the release notes and publish it without that tick. The app then tells everybody with an older
+  version.
+
+Download links in the README and on the website always lead to `/releases/latest`, never to the list of all releases.
+Otherwise somebody could get a test build by mistake.
 
 ## Setting up the signing, once
 

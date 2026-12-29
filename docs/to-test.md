@@ -18,7 +18,8 @@ New features add their own lines here when they are built.
 - [ ] Notifications appear, for example when a folder is refused.
 - [ ] Showing the recovery key asks for Touch ID or the Mac password.
 - [ ] The menu opens and closes quickly, also during a backup.
-- [ ] After a release, the version before it says in the menu that there is a newer one, and "Open Page" shows it.
+- [ ] After a release, the version before it says "New version available" in the menu, and "Open Page" shows it.
+      After a pre-release, it says nothing.
 
 ## Before the beta
 

@@ -18,13 +18,16 @@ The main parts were tested with [made-up files](try-out.md), also with the real 
 in the real windows. Several destinations were only tested with stand-ins for these two. What nobody has tried by hand yet
 is in [to-test.md](to-test.md). What comes next, in this order:
 
-1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
-2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
-   signing and notarising have not been tried yet.
-3. **Better protection from harmful programs on the same Mac,** see the known limits in [SECURITY.md](../SECURITY.md).
-   Before the first release.
-4. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
+1. **Network shares (SMB) as a place for backups.** Before the beta. Setup refuses them until it is tested what happens
    when a share disappears during a backup, and how the Mac connects to it again.
+2. **Originals of iCloud Photos,** also those that are not on this Mac. Before the beta.
+3. **Trying everything with real files, permissions and notifications,** next to an existing backup.
+4. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+   signing and notarising have not been tried yet.
+5. **Better protection from harmful programs on the same Mac,** see the known limits in [SECURITY.md](../SECURITY.md).
+   Before the first release.
+6. **Logins that can add backups but not delete them for good,** as protection from ransomware. After the beta, first for
+   Backblaze B2, and only with what restic and the provider support themselves.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.

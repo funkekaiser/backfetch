@@ -181,14 +181,16 @@ struct SituationTests {
     }
 
     private static let damage =
-        "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
-    private static let damageDetails =
-        damage + " You can add another backup location in Settings. "
+        """
+        The last check found damage in your stored backups, so some files may not be restorable from them. The files \
+        on this Mac are not affected. To be safe, add another backup location in Settings. Old backups are being kept.
+        """
+    private static let damageDetails = damage + " "
 
     /// Damage alone would sound as if new backups were still being made.
     @Test func damageDoesNotHideThatThereAreNoNewBackups() {
         for (outcome, words) in [
-            (.failed(reason: "no"), " New backups are failing too."),
+            (.failed(reason: "no"), " New backups are failing too: no."),
             (.waitingForDisk, " Connect the backup disk to go on."),
             (.incomplete(missed: []), ""),
         ] as [(Status.Outcome, String)] {

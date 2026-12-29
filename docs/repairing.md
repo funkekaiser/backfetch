@@ -1,6 +1,7 @@
 # Repairing damaged backups
 
-This guide is for you if Backfetch says: "Your backups are damaged. Some files may not be restorable."
+This guide is for you if Backfetch says: "The last check found damage in your stored backups, so some files may not
+be restorable from them."
 
 It means that a part of the stored data is gone or unreadable, for example because a disk is failing or files
 were deleted in the backup folder. The files on your Mac are not affected. Until this is solved, Backfetch goes

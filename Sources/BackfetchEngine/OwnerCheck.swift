@@ -1,3 +1,4 @@
+import BackfetchCore
 import Foundation
 import LocalAuthentication
 
@@ -16,11 +17,13 @@ public enum OwnerCheck {
 }
 
 /// The user cancelled, or macOS could not ask.
-struct OwnerNotConfirmed: Error, Equatable, CustomStringConvertible {
+struct OwnerNotConfirmed: DetailedError, Equatable {
     /// What macOS said.
     var reason: String
     /// For the user.
     var description: String {
-        "The recovery key is only shown after Touch ID or the password of this Mac. macOS says: \(reason)"
+        "The recovery key is only shown after Touch ID or the password of this Mac. Try again to see it."
     }
+
+    var details: String? { reason }
 }

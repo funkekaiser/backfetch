@@ -300,7 +300,7 @@ extension BackupJobTests {
         times.append(times[0])
         #expect(utimensat(AT_FDCWD, scratch.path(of: "source/old"), &times, 0) == 0)
         #expect(
-            try job().run().lastAttempt?.outcome
+            try job().run().lastAttempt?.outcome.withoutDetails
                 == .failed(reason: FullDisk.backupDisk.explanation))
         try FileManager.default.removeItem(atPath: scratch.path(of: "source/new"))
         #expect(try job().run().lastAttempt?.outcome == complete)
@@ -317,7 +317,8 @@ extension BackupJobTests {
             script: "if [ $command = rewrite ]; then echo '\(message)' >&2; exit 1; fi")
         let before = try scratch.calls(of: "backup")
         #expect(
-            try job.run().lastAttempt?.outcome == .failed(reason: FullDisk.backupDisk.explanation))
+            try job.run().lastAttempt?.outcome.withoutDetails
+                == .failed(reason: FullDisk.backupDisk.explanation))
         #expect(try scratch.calls(of: "backup") == before)
         withExtendedLifetime(disk) {}
     }

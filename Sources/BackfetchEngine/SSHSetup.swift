@@ -21,7 +21,8 @@ public struct SSHSetup: Sendable {
             URL(filePath: "/usr/bin/ssh-keygen"), ["-y", "-P", "", "-f", key.path], timeout: 30)
         guard result.code == 0 else {
             throw SSHProblem(
-                "The SSH key of Backfetch cannot be read. ssh-keygen: \(result.errors)")
+                "Backfetch cannot read its SSH key. This does not harm the backups you have. Restart the Mac and try "
+                    + "again.", details: "ssh-keygen: \(result.errors)")
         }
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -69,7 +70,9 @@ public struct SSHSetup: Sendable {
             ["-q", "-t", "ed25519", "-N", "", "-C", "backfetch", "-f", new.path],
             timeout: 30)
         guard result.code == 0 else {
-            throw SSHProblem("The SSH key could not be made. ssh-keygen: \(result.errors)")
+            throw SSHProblem(
+                "Backfetch could not make its SSH key. Check that this Mac has free space, and try again. If that "
+                    + "does not help, restart the Mac.", details: "ssh-keygen: \(result.errors)")
         }
         // Fails if a key has appeared in the meantime.
         guard renamex_np(new.path, key.path, UInt32(RENAME_EXCL)) == 0 else {
@@ -79,9 +82,14 @@ public struct SSHSetup: Sendable {
 }
 
 /// Something about the SSH connection that did not work, with an explanation for the user.
-public struct SSHProblem: Error, Equatable, CustomStringConvertible {
+public struct SSHProblem: DetailedError, Equatable {
     /// What is wrong and what to do about it.
     public var description: String
+    /// What the program of ssh said.
+    public var details: String?
 
-    init(_ description: String) { self.description = description }
+    init(_ description: String, details: String? = nil) {
+        self.description = description
+        self.details = details
+    }
 }

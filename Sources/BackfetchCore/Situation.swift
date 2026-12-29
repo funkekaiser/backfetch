@@ -112,7 +112,9 @@ public enum Situation: Equatable, Sendable {
         words(now: now) { status, isRunning in
             if status.damage == nil { return status.summary(now: now, isRunning: isRunning) }
             switch status.lastAttempt?.outcome {
-            case .failed: return "\(Status.damageWarning) New backups are failing too."
+            case .failed(let reason, _):
+                return
+                    "\(Status.damageWarning) New backups are failing too: \(Status.sentence(reason))"
             case .waitingForDisk where !isRunning:
                 return "\(Status.damageWarning) Connect the backup disk to go on."
             case .complete, .incomplete, .waitingForDisk, nil: return Status.damageWarning
@@ -188,7 +190,7 @@ extension Status {
         guard needsAttention(now: now) else { return nil }
         if damage != nil { return "The backups are damaged" }
         switch lastAttempt?.outcome {
-        case .failed(Self.stoppedBackup): return "The last backup was stopped"
+        case .failed(Self.stoppedBackup, _): return "The last backup was stopped"
         case .failed: return "The last backup failed"
         case .incomplete: return "The last backup is incomplete"
         case .complete, .waitingForDisk, nil: break

@@ -168,7 +168,7 @@ struct UserPathTests {
         app.restore.open(app.destinations)
         let missing = try #require(app.restore.model)
         await missing.load()
-        #expect(missing.problem == DestinationNotConnected().description)
+        #expect(missing.problem == Explanation(DestinationNotConnected()))
         #expect(missing.snapshots == nil)
         app.restore.close()
 
@@ -188,7 +188,7 @@ struct UserPathTests {
         try FileManager.default.moveItem(at: folder, to: program.disk.appending(path: "old"))
         try await backUp()
         #expect(app.title == "Needs your attention" && app.text.contains("The last backup failed"))
-        #expect(app.text.contains("no longer in its place"))
+        #expect(app.text.contains("does not find your backups in their place"))
         #expect(mac.notices.map(\.title) == ["Your backup failed"])
         // No new backup was begun in its place.
         #expect(!FileManager.default.fileExists(atPath: folder.path))
@@ -213,7 +213,7 @@ struct UserPathTests {
         let key = try await setUp()
         try backend.secrets.remove(SecretName.recoveryKey)
         try await backUp()
-        #expect(app.needsAttention && app.text.contains("Enter the recovery key again"))
+        #expect(app.needsAttention && app.text.contains("no longer in the keychain"))
         let settings = SettingsModel(backend: backend, mac: mac)
         await settings.load()
         settings.isEnteringKey = true
@@ -443,7 +443,7 @@ struct UserPathTests {
         try await program.waitForJob(1)
         await app.refresh()
         #expect(app.destinations.map(\.needsAttention) == [false, true, false])
-        #expect(app.destinations[1].text.contains("disconnected too early"))
+        #expect(app.destinations[1].text.contains("disconnected before Backfetch was finished"))
         #expect(mac.notices.map(\.destination) == [app.destinations[1].id])
         try removeSlowFile()
         try FileManager.default.removeItem(at: home.appending(path: "Documents/Notes/7.txt"))
@@ -487,7 +487,7 @@ struct UserPathTests {
         setup.typedKey = key.text
         await setup.next()
         // This is the disk, and the backup is in a folder on it.
-        #expect(setup.problem?.contains("no backup in this location") == true)
+        #expect(setup.problem?.words.contains("no backup in this location") == true)
         mac.folder = old
         setup.pickFolder()
         setup.typedKey = RecoveryKey.random().text

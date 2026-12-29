@@ -89,9 +89,10 @@ public enum SecretName {
     /// The recovery key, which is restic's password.
     public static let recoveryKey = "recovery-key"
     /// The public part of the S3 keys.
-    public static let s3KeyID = "s3-access-key-id"
+    public static let s3KeyID = s3Prefix + "access-key-id"
     /// The secret part of the S3 keys.
-    public static let s3Secret = "s3-secret-access-key"
+    public static let s3Secret = s3Prefix + "secret-access-key"
+    static let s3Prefix = "s3-"
 }
 
 /// A secret that setup saved is no longer there.
@@ -105,11 +106,11 @@ public enum MissingSecret: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .recoveryKey:
-            "Backfetch cannot read the recovery key, because the keychain does not have it. Enter the recovery key "
-                + "again in Settings."
+            "The recovery key is no longer in the keychain of this Mac. Your backups are still there. The key is on "
+                + "your recovery sheet: enter it again in Settings."
         case .storageLogin:
-            "Backfetch cannot read the login of the storage provider, because the keychain does not have it. Click "
-                + "this location in Settings and enter the login again."
+            "The access keys of the storage provider are no longer in the keychain of this Mac. Your backups are still "
+                + "there. Click this location in Settings and enter the keys again."
         }
     }
 }
@@ -118,7 +119,7 @@ public enum MissingSecret: Error, Equatable, CustomStringConvertible {
 public struct WrongRepository: Error, CustomStringConvertible {
     /// For the user.
     public var description: String {
-        "This is not the backup that was set up on this Mac. If the disk is a copy, connect the "
-            + "original."
+        "This location has other backups than the ones that were set up on this Mac. Backfetch changed nothing there. "
+            + "If the disk is a copy, connect the original. Otherwise add a new backup location in Settings."
     }
 }

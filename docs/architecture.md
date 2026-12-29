@@ -27,6 +27,13 @@ To evict a file means to remove its local copy. The file itself stays in iCloud.
 milliseconds without a disk, network or iCloud. Anything Core needs from outside (time, free
 space, restic's output) is passed in as a value.
 
+## Messages
+
+A message is an `Explanation`: words for the user, and details with what restic or macOS said. Errors of our own have
+both as a `DetailedError`, and everything else gets words that say that the cause is unknown. `KnownCause` holds the
+few causes that restic, ssh or a storage provider name without doubt. Windows show the details after a click on "Show
+Details". "Copy Message", Terminal and "About this backup" always contain them. The status file keeps both.
+
 ## One program
 
 `Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` and the ID

@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable
 final class DestinationSettings: Identifiable {
     let destination: DestinationModel
-    private(set) var problem: String?
+    private(set) var problem: Explanation?
     private(set) var isBusy = false
     /// The sheet with the key. Only here while it is on the screen.
     private(set) var sheet: RecoverySheet?
@@ -38,7 +38,7 @@ final class DestinationSettings: Identifiable {
         do {
             try await action()
         } catch {
-            if !Task.isCancelled { problem = app.mac.words(for: error) }
+            if !Task.isCancelled { problem = app.mac.explain(error) }
         }
     }
 
@@ -74,7 +74,7 @@ final class DestinationSettings: Identifiable {
             isMeasuring = false
             switch size {
             case .success(let size): newSizeLimit?.measured(size)
-            case .failure(let error): problem = app.mac.words(for: error)
+            case .failure(let error): problem = app.mac.explain(error)
             }
         }
     }

@@ -39,7 +39,7 @@ public struct Eviction: Sendable {
             return after.isICloudOnly
                 ? .evicted : .failed(reason: "macOS did not remove the local copy.")
         } catch let error as POSIXFailure {
-            return .failed(reason: error.description)
+            return .failed(reason: error.words)
         } catch {
             return .failed(reason: error.localizedDescription)
         }

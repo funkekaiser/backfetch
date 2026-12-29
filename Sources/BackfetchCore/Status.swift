@@ -30,8 +30,8 @@ public struct Status: Codable, Equatable, Sendable {
         case complete(vanished: [String])
         /// There is a snapshot, but something is or may be missing from it.
         case incomplete(missed: [MissedItem])
-        /// There is no usable snapshot.
-        case failed(reason: String)
+        /// There is no usable snapshot. The details are missing in a status from an older version.
+        case failed(reason: String, details: String? = nil)
         /// The backup disk is not connected.
         case waitingForDisk
 
@@ -44,7 +44,8 @@ public struct Status: Codable, Equatable, Sendable {
             case .complete where isDamaged: self = .incomplete(missed: [])
             case .complete(_, let vanished): self = .complete(vanished: vanished)
             case .incomplete(_, let missed): self = .incomplete(missed: missed)
-            case .failed(let reason): self = .failed(reason: reason)
+            case .failed(let reason, let details):
+                self = .failed(reason: reason, details: details)
             }
         }
     }
@@ -72,6 +73,8 @@ public struct Status: Codable, Equatable, Sendable {
     public var damage: String?
     /// Why the last tidy-up could not remove old backups, or why that did not help, except for damage.
     public private(set) var tidyUpProblem: String?
+    /// The words of restic or macOS about the ``tidyUpProblem``.
+    private var tidyUpDetails: String?
 
     /// The size limit with which the last tidy-up had its problem, if a higher one could solve it.
     private var failedSizeLimit: Int64?
@@ -111,7 +114,7 @@ public struct Status: Codable, Equatable, Sendable {
             lastSnapshot = attempt.start
             lastFailure = nil
             failures = nil
-        case .failed(let reason):
+        case .failed(let reason, _):
             lastFailure = attempt
             if reason != Self.stoppedBackup { failures = min(failures ?? 0, 2) + 1 }
         case .waitingForDisk:
@@ -176,9 +179,10 @@ extension Status {
     ///   - days: at most 7.
     ///   - sizeLimit: the current one, if a higher one could solve the problem.
     public mutating func planTidyUp(
-        now: Date, problem: String? = nil, inDays days: Double, sizeLimit: Int64? = nil
+        now: Date, problem: Explanation? = nil, inDays days: Double, sizeLimit: Int64? = nil
     ) {
-        tidyUpProblem = problem
+        tidyUpProblem = problem?.words
+        tidyUpDetails = problem?.details
         failedSizeLimit = sizeLimit
         nextTidyUp = now + days * Self.day
     }
@@ -187,6 +191,7 @@ extension Status {
     /// stays as planned.
     public mutating func recordEnoughSpace() {
         tidyUpProblem = nil
+        tidyUpDetails = nil
         failedSizeLimit = nil
     }
 
@@ -212,7 +217,8 @@ extension Status {
             tidyUpProblem == Self.stoppedTidyUp
             ? Self.stoppedAgain : tidyUpProblem ?? Self.stoppedTidyUp
         planTidyUp(
-            now: now, problem: problem, inDays: isDamageSuspected ? 0 : 1, sizeLimit: sizeLimit)
+            now: now, problem: Explanation(problem, details: tidyUpDetails),
+            inDays: isDamageSuspected ? 0 : 1, sizeLimit: sizeLimit)
     }
 
     /// Whether the tidy-up needs the user's attention. Not if it was only stopped, because nothing is wrong then.
@@ -242,17 +248,16 @@ extension Status {
     /// - Parameter isRunning: whether the next backup is running or waiting for its turn. It has found its disk then.
     public func summary(now: Date, isRunning: Bool = false) -> String {
         var sentences: [String] = []
-        if damage != nil {
-            sentences.append(Self.damageWarning)
-            sentences.append("You can add another backup location in Settings.")
-        }
+        if damage != nil { sentences.append(Self.damageWarning) }
         if let lastAttempt {
             if !isRunning || lastAttempt.outcome != .waitingForDisk {
-                sentences.append(Self.text(for: lastAttempt, now: now))
+                sentences.append(Self.text(for: lastAttempt, now: now, isDamaged: damage != nil))
             }
         } else {
             sentences.append("No backup yet.")
-            if isFirstBackupOverdue == true { sentences.append("The first one is overdue.") }
+            if isFirstBackupOverdue == true {
+                sentences.append("The first one is overdue. If none starts soon, restart the Mac.")
+            }
         }
         // Without the disk, that would not be said any more.
         if case .waitingForDisk = lastAttempt?.outcome {
@@ -270,8 +275,22 @@ extension Status {
         } else if lastAttempt != nil {
             sentences.append("There is no complete backup yet.")
         }
-        if let tidyUp = tidyUpSummary(now: now) { sentences.append(tidyUp) }
+        // On a disk that is completely full, both have the same reason, and saying it twice helps nobody.
+        var isSaid = false
+        if case .failed(let reason, _) = lastAttempt?.outcome { isSaid = reason == tidyUpProblem }
+        if !isSaid, let tidyUp = tidyUpSummary(now: now) { sentences.append(tidyUp) }
         return sentences.joined(separator: " ")
+    }
+
+    /// What restic or macOS said about everything that is wrong now. Means nothing to most users, so it is only shown
+    /// to whoever asks for it.
+    public var details: String? {
+        var all = [damage].compactMap { $0 }
+        if case .failed(_, let details?) = (lastFailure ?? lastAttempt)?.outcome {
+            all.append(details)
+        }
+        if let tidyUpDetails, !all.contains(tidyUpDetails) { all.append(tidyUpDetails) }
+        return all.isEmpty ? nil : all.joined(separator: "\n")
     }
 
     /// When the last complete backup was, in few words, for a list.
@@ -319,32 +338,44 @@ extension Status {
 
     /// What matters most while there is ``damage``.
     public static let damageWarning =
-        "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
+        "The last check found damage in your stored backups, so some files may not be restorable from them. The files "
+        + "on this Mac are not affected. To be safe, add another backup location in Settings. Old backups are being "
+        + "kept."
 
-    private static func text(for attempt: Attempt, now: Date) -> String {
+    private static func text(
+        for attempt: Attempt, now: Date, isDamaged: Bool = false
+    ) -> String {
         let age = age(of: attempt.start, now: now)
         switch attempt.outcome {
         case .complete(let vanished):
             let files = count(vanished.count, "file was", "files were")
             return "The last backup was complete (\(age))."
                 + (vanished.isEmpty ? "" : " \(files) deleted or moved while it ran.")
+        case .incomplete(let missed) where missed.isEmpty:
+            return isDamaged
+                ? "The last backup counts as incomplete (\(age)), because it may need damaged data."
+                : "The last backup is incomplete (\(age)). Most of it can be used, but something may be missing, and "
+                    + "Backfetch does not know what. The next backup tries again."
         case .incomplete(let missed):
             let names = missed.prefix(3).map { "“\($0.path)”" }.joined(separator: ", ")
             let others = missed.count > 3 ? " and \(missed.count - 3) more" : ""
-            return "The last backup is incomplete (\(age)). "
-                + (missed.isEmpty
-                    ? "Something may be missing." : "Not backed up properly: \(names)\(others).")
-        case .failed(Self.stoppedBackup):
-            return "The last backup was stopped before it was finished (\(age))."
-        case .failed(let reason):
+            return
+                "The last backup is incomplete (\(age)). Not backed up properly: \(names)\(others)."
+                + " The next backup tries them again."
+        case .failed(Self.stoppedBackup, _):
+            return
+                "The last backup was stopped before it was finished (\(age)). This happens, for example, when the Mac "
+                + "is switched off. The backups made before are still there, and Backfetch starts the next one by itself."
+        case .failed(let reason, _):
             return "The last backup failed (\(age)): \(sentence(reason))"
         case .waitingForDisk:
-            return "Connect the backup disk to go on."
+            return
+                "Connect the backup disk to go on. The next backup then starts by itself."
         }
     }
 
     /// Puts a message on one line, because restic's can have several.
-    private static func sentence(_ text: String) -> String {
+    static func sentence(_ text: String) -> String {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return line.hasSuffix(".") ? line : line + "."
     }

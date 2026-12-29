@@ -107,7 +107,11 @@ Every finished snapshot gets the label `complete` or `incomplete`. It has none i
 
 The clean-up runs once a week, and at once if the backup disk is full or the size limit is exceeded. 2% of the
 backup disk stay free, but no more than 20 GB, because restic needs space to clean up. Whether it is full is
-measured. Above that margin, only restic's own words count, and any other reason is shown as it is.
+measured. Above that margin, only restic's own words count.
+
+If other files fill the disk to the last byte, restic cannot write the lock that the check needs, so nothing can be
+removed. Backfetch then asks the user to delete other files, and tries again with every backup, because that fails
+within a second.
 
 1. **Check.** If it is not clean, remove nothing.
 2. If a backup has a later date than this one, the clock is or was wrong: remove nothing.

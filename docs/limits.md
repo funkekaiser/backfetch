@@ -19,6 +19,10 @@ The short version is in the [README](../README.md#what-it-does-not-cover).
 - **A server or storage plan that is full before the size limit is reached.** Backups then fail, and nothing is
   removed to make room. So set a limit that is no higher than the space you have there.
 - **The last 2% of the backup disk,** but no more than 20 GB. They have to stay free for cleaning up.
+- **A backup disk that is full to the last byte,** for example because of other files on it. Then not even the
+  clean-up can start, because restic has to write a small file first. Backfetch says so and makes no backups until
+  you have deleted other files on this disk and emptied the Trash. The stored backups are not affected. Never delete
+  anything in the backup folder itself: that can destroy all your backups.
 
 ## Files in iCloud and other clouds
 

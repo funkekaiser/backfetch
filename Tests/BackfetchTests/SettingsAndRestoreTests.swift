@@ -16,7 +16,7 @@ struct SettingsModelTests {
         let before = model.leftOut
         await model.leaveOut(paths: ["\(mac.home)/Projects", "/Volumes/Other"])
         #expect(model.leftOut == before)
-        #expect(model.problem?.contains("/Volumes/Other") == true)
+        #expect(model.problem?.words.contains("/Volumes/Other") == true)
         #expect(await backend.calls.isEmpty)
 
         // Finder gives folders with a slash at the end.
@@ -55,7 +55,7 @@ struct SettingsModelTests {
             access: [ignored, .init(path: "\(mac.home)/Documents", answer: .refused)])
         await model.setScope(.myFiles)
         #expect(model.scope == .myFiles)
-        #expect(model.problem?.contains("“~/Documents”") == true)
+        #expect(model.problem?.words.contains("“~/Documents”") == true)
 
         await backend.set(isWaitingForAnswer: true)
         let change = Task { await model.setScope(.everything) }
@@ -304,7 +304,7 @@ struct RestoreModelTests {
     @Test func aDamagedBackupDoesNotHideTheOthers() async {
         await backend.damageABackup()
         let model = await model()
-        #expect(model.listProblem?.contains("damaged") == true && model.problem == nil)
+        #expect(model.listProblem?.words.contains("cannot be read") == true && model.problem == nil)
         #expect(model.snapshots?.isEmpty == false && model.items?.isEmpty == false)
     }
 

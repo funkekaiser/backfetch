@@ -339,7 +339,8 @@ extension BackupJobTests {
         for _ in 1...3 {
             let status = try job.run()
             #expect(status.lastAttempt?.outcome == .complete(vanished: []))
-            #expect(status.tidyUpProblem?.contains("not allowed") == true)
+            #expect(status.tidyUpProblem?.contains("does not know why") == true)
+            #expect(status.details?.contains("not allowed") == true)
             #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60))
         }
         #expect(try scratch.calls(of: "check") == 1)
@@ -357,7 +358,8 @@ extension BackupJobTests {
         var job = try job("")
         job.temporaryFolder = temporary
         #expect(
-            try job.run().lastAttempt?.outcome == .failed(reason: FullDisk.mac.explanation))
+            try job.run().lastAttempt?.outcome.withoutDetails
+                == .failed(reason: FullDisk.mac.explanation))
         #expect(try scratch.calls(of: "prune") == 0)
         withExtendedLifetime(disk) {}
     }
@@ -379,7 +381,8 @@ extension BackupJobTests {
         var job = try job("")
         job.temporaryFolder = temporary
         #expect(
-            try job.run().lastAttempt?.outcome == .failed(reason: FullDisk.mac.explanation))
+            try job.run().lastAttempt?.outcome.withoutDetails
+                == .failed(reason: FullDisk.mac.explanation))
         #expect(try scratch.calls(of: "backup") == 0)
         withExtendedLifetime(disk) {}
     }
@@ -396,11 +399,12 @@ extension BackupJobTests {
             """)
         job.diskSpace = { _ in nil }
         let status = try job.run()
-        guard case .failed(let reason) = status.lastAttempt?.outcome else {
+        guard case .failed(let reason, let details) = status.lastAttempt?.outcome else {
             Issue.record("expected a failure")
             return
         }
-        #expect(reason.contains("quota: no space left on device"))
+        #expect(reason == KnownCause.noSpace.words)
+        #expect(details?.contains("quota: no space left on device") == true)
         #expect(try scratch.calls(of: "prune") == 0)
     }
 
@@ -418,7 +422,8 @@ extension BackupJobTests {
 
         try scratch.writeRandomFile("source/big", megabytes: 40)
         #expect(
-            try job.run().lastAttempt?.outcome == .failed(reason: FullDisk.backupDisk.explanation))
+            try job.run().lastAttempt?.outcome.withoutDetails
+                == .failed(reason: FullDisk.backupDisk.explanation))
         let after = Set(try scratch.dataFiles().keys)
         if damage == nil {
             #expect(after == before)

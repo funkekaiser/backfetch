@@ -1,3 +1,4 @@
+import BackfetchCore
 import Foundation
 
 /// Keeps small JSON files that only the user can read, such as the configuration and the status, in
@@ -119,12 +120,18 @@ public struct JSONStore: Sendable {
 }
 
 /// A file that is there but cannot be used.
-public struct UnreadableFile: Error, CustomStringConvertible {
+public struct UnreadableFile: DetailedError {
     /// Where it is.
     public var path: String
     /// What is wrong with it.
     public var reason: String
 
-    /// For the log.
-    public var description: String { "cannot read \(path): \(reason)" }
+    /// For the user.
+    public var description: String {
+        "Backfetch cannot read one of its own files. This does not harm the backups you have. Restart the Mac and try "
+            + "again."
+    }
+
+    /// For programmers.
+    public var details: String? { "cannot read \(path): \(reason)" }
 }

@@ -193,6 +193,22 @@ struct RestoreTests {
 
     // MARK: - Reporting gaps
 
+    @Test func saysThatNothingWasRestoredIfTheNewFolderCannotBeMade() throws {
+        let place = scratch.path(of: "locked")
+        try FileManager.default.createDirectory(atPath: place, withIntermediateDirectories: true)
+        #expect(chmod(place, 0o500) == 0)
+        defer { chmod(place, 0o700) }
+        #expect {
+            try repository.restore(
+                [source + "/plain"], from: backUp(), into: URL(filePath: place + "/new"))
+        } throws: {
+            let why = Explanation($0)
+            return why.words.contains("Nothing was restored")
+                && why.words.contains("Choose another place")
+                && why.details?.contains("Permission denied") == true
+        }
+    }
+
     @Test func reportsARequestedPathThatIsNotInTheSnapshot() throws {
         let missing = source + "/missing"
         #expect(

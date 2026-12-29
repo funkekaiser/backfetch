@@ -36,7 +36,7 @@ public struct LiveDestination: DestinationBackend {
             status = (try store.read(Status.self, from: FileName.status) ?? Status())
                 .shown(addedOn: destination.added, now: .now)
         } catch let error as UnreadableFile {
-            throw UnreadableStatus(reason: "\(error)")
+            throw UnreadableStatus(reason: error.details ?? error.reason)
         }
         guard isRunning else { return .idle(status.shown(withSizeLimit: destination.sizeLimit)) }
         // It is only for showing, and gone at the end of a backup.
@@ -139,41 +139,21 @@ public struct LiveDestination: DestinationBackend {
 
     /// With the words of restic and macOS only as details.
     static func browseProblem(_ error: any Error) -> any Error {
-        let checkLocation =
-            "Make sure that it is switched on and connected, and that this Mac is online if it is a server. Then try again."
         switch error {
-        case is MissingSecret, is KeychainFailure:
-            return BrowseProblem("\(error)", needsKeys: true)
-        case RepositoryError.restic(.wrongPassword, _):
-            return BrowseProblem(
-                "The recovery key that is saved on this Mac does not open these backups. Your recovery sheet has the right one. Enter it again in Settings.",
-                needsKeys: true)
-        case RepositoryError.restic(.other(let code), let reason):
-            return BrowseProblem(
-                "Backfetch could not open this backup location. \(checkLocation)",
-                details: reason ?? "restic exit code \(code)")
-        case RepositoryError.noAnswer(let reason):
-            return BrowseProblem(
-                "This backup location did not answer in time. \(checkLocation)", details: reason)
-        case RepositoryError.unexpectedOutput(let output):
-            return BrowseProblem(
-                "Backfetch could not read the list of backups. Try again.", details: output)
+        case is MissingSecret, is KeychainFailure, RepositoryError.restic(.wrongPassword, _):
+            return BrowseProblem(error, needsKeys: true)
+        case let error as RepositoryError:
+            return BrowseProblem(error, needsKeys: error.knownCause == .loginRefused)
         case let damage as UnreadableBackups:
             return BrowseProblem(
                 "\(damage) The repair guide says what you can still try.", needsRepair: true)
-        case VolumeError.notMounted(let reason):
-            return notShown(reason)
+        case let error as VolumeError:
+            return BrowseProblem(error)
         case let failure as POSIXFailure:
-            return notShown("\(failure)")
+            return BrowseProblem(VolumeError.notMounted(failure.words))
         default:
             return error
         }
-    }
-
-    private static func notShown(_ reason: String) -> BrowseProblem {
-        BrowseProblem(
-            "macOS could not show your backups in Finder. Try again. If that does not help, use “Restore…” in the menu.",
-            details: reason)
     }
 
     // MARK: - Restoring

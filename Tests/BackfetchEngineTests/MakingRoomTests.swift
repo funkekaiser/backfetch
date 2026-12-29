@@ -97,11 +97,11 @@ extension BackupJobTests {
             #expect(kept == Array(old.suffix(kept.count)))
             #expect(recent.allSatisfy { now.contains($0) })
             #expect(status.tidyUpProblem == nil)
-            if status.lastAttempt?.outcome != full { break }
+            if status.lastAttempt?.outcome.withoutDetails != full { break }
             #expect(try count("check") == checks + 1)
             left = kept.count
         }
-        #expect(outcomes.count > 1 && outcomes.dropLast().allSatisfy { $0 == full })
+        #expect(outcomes.count > 1 && outcomes.dropLast().allSatisfy { $0?.withoutDetails == full })
         #expect(outcomes.last == .complete(vanished: []))
         // 100 MB fit without the others.
         #expect(left > 0 && left < old.count)
@@ -109,6 +109,68 @@ extension BackupJobTests {
             try Repository(restic: scratch.restic()).output(["check", "--read-data"]).exit.code == 0
         )
         withExtendedLifetime(disk) {}
+    }
+
+    /// Other files have taken the last byte, so restic cannot even write the lock that the clean-up needs. As soon as
+    /// the user has done what the message says, all is well again.
+    @Test func aDiskThatIsFullToTheLastByteIsExplained() throws {
+        // On APFS, there usually still is room for the lock.
+        let disk = try setUpOnDisk()
+        try makeHistory(old: [3, 3, 3])
+        let before = try times()
+        let other = scratch.path(of: "repo/other files")
+        try fillDisk(with: other)
+        try scratch.writeRandomFile("source/new", megabytes: 5)
+
+        let status = try backUp(0)
+        guard case .failed(let reason, let details) = status.lastAttempt?.outcome else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(reason == FullDisk.backupDisk.cleanUpExplanation)
+        #expect(details?.contains("no space left on device") == true)
+        #expect(status.details == details)
+        #expect(status.tidyUpProblem == reason && status.isTidyUpFailing)
+        // Once, and without the words of restic.
+        let words = status.summary(now: Self.start)
+        #expect(words.ranges(of: "completely full").count == 1)
+        #expect(!words.contains("no space left") && !words.contains("Backfetch makes room"))
+        #expect(try times() == before)
+
+        // Still too little for a backup, but enough to clean up at once and not only on the next day.
+        let handle = try #require(FileHandle(forWritingAtPath: other))
+        try handle.truncate(atOffset: handle.seekToEnd() - 1_500_000)
+        try handle.close()
+        let second = try backUp(1)
+        #expect(second.lastAttempt?.outcome.withoutDetails == full)
+        #expect(try count("check") == 2 && count("forget") > 0)
+
+        try FileManager.default.removeItem(atPath: other)
+        let third = try backUp(2)
+        #expect(third.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(third.tidyUpProblem == nil)
+        #expect(!third.needsAttention(now: Self.start + 3 * 3600))
+        withExtendedLifetime(disk) {}
+    }
+
+    /// The same reason can mean the disk of this Mac.
+    @Test func ifTheMacIsFullTheCleanUpSaysSo() throws {
+        try setUp()
+        _ = try backUp(0)
+        let script = """
+            if [ $command = check ]; then
+              echo 'Fatal: write /tmp/restic-check-cache: no space left on device' >&2; exit 1
+            fi
+            """
+        let status = try backUp(200, script) {
+            $0.temporaryFolder = FileManager.default.temporaryDirectory
+            $0.diskSpace = { path in
+                path.hasSuffix("/repo")
+                    ? Volumes.space(at: path) : .init(free: 1_000, size: 100_000_000_000)
+            }
+        }
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(status.tidyUpProblem == FullDisk.mac.explanation)
     }
 
     /// Slowly, because the space is measured once a second. After the stop, restic first finishes the files that it is
@@ -128,7 +190,7 @@ extension BackupJobTests {
                 "$@" > '\(log)' 2>&1
             fi
             """)
-        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.lastAttempt?.outcome.withoutDetails == full)
         let output = try String(contentsOfFile: log, encoding: .utf8)
         #expect(!output.contains("no space left"))
         // It ended by itself. A killed one leaves unfinished files that restic never removes.
@@ -157,14 +219,14 @@ extension BackupJobTests {
             fi
             """
         let first = try backUp(0, slowly)
-        #expect(first.lastAttempt?.outcome == full)
+        #expect(first.lastAttempt?.outcome.withoutDetails == full)
         #expect(first.tidyUpProblem == RepositoryError.spaceDidNotAppear.description)
         let left = try times()
         #expect(left.count < old.count + 30)
         let checks = try count("check")
         for hour: Double in [1, 25, 144] {
             let outcome = try backUp(hour, slowly).lastAttempt?.outcome
-            #expect(outcome == full, "\(String(describing: outcome))")
+            #expect(outcome?.withoutDetails == full, "\(String(describing: outcome))")
             #expect(try times() == left)
         }
         #expect(try count("check") == checks)
@@ -264,7 +326,7 @@ extension BackupJobTests {
         // 2% are 20 MB, and the backups that may go free only 9.
         let disk = madeUpDisk(size: 1_000_000_000, otherFiles: 985_000_000)
         let status = try backUp(0) { $0.diskSpace = disk }
-        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.lastAttempt?.outcome.withoutDetails == full)
         #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
         #expect(try times() == before)
         #expect(try count("backup") == 0 && count("check") == 1)
@@ -291,7 +353,7 @@ extension BackupJobTests {
         try scratch.writeRandomFile("source/new", megabytes: 300)
         for hour in [1.0, 2, 3] {
             let status = try backUp(hour)
-            #expect(status.lastAttempt?.outcome == full)
+            #expect(status.lastAttempt?.outcome.withoutDetails == full)
             #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
             #expect(try Set(scratch.dataFiles().keys) == before)
         }
@@ -331,7 +393,7 @@ extension BackupJobTests {
         let (tries, last) = try runHourly(1...29)
         #expect(tries == [1, 2, 4, 8, 12, 16, 20, 24, 28])
         #expect(try count("check") == 2)
-        #expect(last?.lastAttempt?.outcome == full && last?.tidyUpProblem != nil)
+        #expect(last?.lastAttempt?.outcome.withoutDetails == full && last?.tidyUpProblem != nil)
         withExtendedLifetime(disk) {}
     }
 
@@ -341,7 +403,7 @@ extension BackupJobTests {
         try makeHistory(old: Array(repeating: 8, count: 18))
         try changeStatus { $0.planTidyUp(now: Self.start, inDays: 7) }
         try scratch.writeRandomFile("source/new", megabytes: 100)
-        #expect(try runHourly(1...1).last?.lastAttempt?.outcome == full)
+        #expect(try runHourly(1...1).last?.lastAttempt?.outcome.withoutDetails == full)
         let (tries, last) = try runHourly(2...4)
         #expect(tries == [2, 3, 4])
         #expect(last?.lastAttempt?.outcome == .complete(vanished: []))
@@ -360,7 +422,7 @@ extension BackupJobTests {
         let status = try backUp(1) {
             $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 99_000_000)
         }
-        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.lastAttempt?.outcome.withoutDetails == full)
         #expect(try count("prune") == 1 && count("check") == 0)
         #expect(try Set(scratch.dataFiles().keys) == before)
         #expect(try repository.snapshots().count == 32)
@@ -370,7 +432,7 @@ extension BackupJobTests {
         try setUp()
         let old = try makeHistory(old: [3, 3, 3])
         let disk = madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
-        #expect(try backUp(0) { $0.diskSpace = disk }.lastAttempt?.outcome == full)
+        #expect(try backUp(0) { $0.diskSpace = disk }.lastAttempt?.outcome.withoutDetails == full)
         #expect(try count("backup") == 0)
         #expect(try times().prefix(1) == old.suffix(1))
         #expect(
@@ -384,7 +446,7 @@ extension BackupJobTests {
         let status = try backUp(0) {
             $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
         }
-        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.lastAttempt?.outcome.withoutDetails == full)
         #expect(status.tidyUpProblem == RepositoryError.noCompleteBackup.description)
         #expect(try times() == before)
     }
@@ -397,7 +459,7 @@ extension BackupJobTests {
         let damage = "if [ $command = check ]; then \(Scratch.reportDamage); fi"
         for hour in [0.0, 1, 2] {
             let status = try backUp(hour, damage) { $0.diskSpace = disk }
-            #expect(status.damage != nil && status.lastAttempt?.outcome == full)
+            #expect(status.damage != nil && status.lastAttempt?.outcome.withoutDetails == full)
         }
         #expect(try count("check") == 1 && times() == before)
         #expect(try count("forget") == 0 && count("prune") == 0)
@@ -444,7 +506,7 @@ extension BackupJobTests {
                     size: 1_000_000_000_000)
             }
         }
-        #expect(status.lastAttempt?.outcome == full)
+        #expect(status.lastAttempt?.outcome.withoutDetails == full)
         #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
     }
 

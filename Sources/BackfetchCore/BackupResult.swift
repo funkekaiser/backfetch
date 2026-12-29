@@ -7,8 +7,8 @@ public enum BackupResult: Equatable, Sendable {
     /// There is a snapshot, but something is missing from it or may be. `missed` can be empty
     /// when restic reported a problem without naming a file.
     case incomplete(snapshotID: String, missed: [MissedItem])
-    /// There is no usable snapshot.
-    case failed(reason: String)
+    /// There is no usable snapshot. For the reason and the details see ``Explanation``.
+    case failed(reason: String, details: String? = nil)
 
     /// The result if restic did all it was told to, but these files are not backed up properly.
     public func withGaps(_ items: [MissedItem]) -> BackupResult {
@@ -34,22 +34,37 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
         self.reason = reason
     }
 
-    /// The ``reason`` for the user, with what to do about the most common ones.
-    public var explanation: String {
-        let reason = reason.lowercased()
+    /// The ``reason`` for the user, with what to do about it.
+    public var explanation: String { known ?? Self.unknown }
+
+    /// The words of restic or macOS, if the ``explanation`` cannot say what they mean.
+    public var details: String? { known == nil ? reason : nil }
+
+    /// The ``reason`` for the user if it is about a restore. The words of restic are in ``RestoreResult/explanation``.
+    public var restoreExplanation: String {
+        reason.hasSuffix(".") ? reason : "It was not restored properly."
+    }
+
+    private static let unknown =
+        "Backfetch could not read this and does not know why. Try to open it in Finder. If that works, the next backup "
+        + "usually gets it. If it is only in iCloud, check that this Mac is online."
+
+    private var known: String? {
+        let words = reason.lowercased()
         // macOS answers with the first if the user has not allowed it, and with the second if the file belongs
         // to somebody else.
-        if reason.hasSuffix("operation not permitted") {
+        if words.hasSuffix("operation not permitted") {
             return
                 "macOS does not let Backfetch open this. Allow it in System Settings under Privacy & "
                 + "Security."
         }
-        if reason.hasSuffix("permission denied") {
+        if words.hasSuffix("permission denied") {
             return
                 "Your user account may not open this. You can change that in Finder, with Get Info under "
                 + "Sharing & Permissions."
         }
-        return self.reason
+        // Ours are sentences for the user. Those of restic and macOS have no full stop.
+        return reason.hasSuffix(".") ? reason : nil
     }
 }
 
@@ -118,7 +133,8 @@ public struct BackupReport: Sendable {
     ///   among them, for example an unplugged disk, nothing is excused.
     public func result(exitCode: Int32, vanished: Set<String> = []) -> BackupResult {
         guard let snapshotID, exitCode == 0 || exitCode == 3 else {
-            return .failed(reason: exitMessage ?? "restic stopped with exit code \(exitCode)")
+            let why = Explanation(restic: exitMessage, exitCode: exitCode)
+            return .failed(reason: why.words, details: why.details)
         }
         let gone =
             unseenSources

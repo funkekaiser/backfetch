@@ -39,7 +39,9 @@ public enum Volumes {
         guard
             let relative = try path.dropping(folder: realPath(of: URL(filePath: volume.mountPoint)))
         else {
-            throw VolumeProblem("Backfetch could not work out which disk this folder is on.")
+            throw VolumeProblem(
+                "Backfetch could not work out which disk this folder is on. Choose it again, or choose another one."
+            )
         }
         return try Destination.Folder(volume: uuid, path: relative)
     }
@@ -130,7 +132,9 @@ public enum Volumes {
         let path = URL(filePath: volume.mountPoint).appending(path: folder.path).path
         guard try isOnVolume(path, volume) else {
             throw VolumeProblem(
-                "The backup folder is not on the backup disk itself, but leads to another disk.")
+                "The backup folder is not on the backup disk at the moment, so Backfetch did nothing there. Check that "
+                    + "the disk is connected. If the folder was replaced by a link, put the real folder back."
+            )
         }
         return .here(path: path)
     }

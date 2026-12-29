@@ -8,8 +8,6 @@ struct BrowseWindow: View {
     var model: BrowseModel
     var openSettings: () -> Void = {}
     var close: () -> Void = {}
-    /// Only set from outside for pictures.
-    @State var showsDetails = false
 
     var body: some View {
         Group {
@@ -72,7 +70,7 @@ struct BrowseWindow: View {
 
     private func failed(_ problem: BrowseProblem) -> some View {
         page("Your backups could not be opened", dogHasFile: false) {
-            ProblemText(problem.description)
+            ProblemText(Explanation(problem))
             if problem.needsRepair {
                 repairGuide
             } else {
@@ -88,14 +86,6 @@ struct BrowseWindow: View {
                     tryAgain.isDefaultButton()
                 }
                 chooseAnother
-            }
-            if let details = problem.details {
-                Button(showsDetails ? "Hide Details" : "Show Details") { showsDetails.toggle() }
-                    .buttonStyle(.textLink)
-                if showsDetails {
-                    Text(app.mac.short(details)).textStyle(.small).textSelection(.enabled)
-                        .foregroundStyle(Palette.secondaryText)
-                }
             }
         }
     }
@@ -132,7 +122,7 @@ struct BrowseWindow: View {
     private var someAreDamaged: some View {
         page("Some backups are damaged", dogHasFile: false) {
             ProblemText(
-                "Some backups in this location are damaged. They may be missing in Finder, or some of their files may not open. You can use everything else there."
+                "Some backups in this location cannot be read. They may be missing in Finder, or some of their files may not open. You can use everything else there."
             )
             repairGuide
             Button("Done", action: close).isDefaultButton()

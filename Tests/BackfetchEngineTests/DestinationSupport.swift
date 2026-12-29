@@ -229,6 +229,28 @@ final class TestDisk {
     }
 }
 
+extension Status.Outcome {
+    /// For tests of what the user reads. The words of restic in the details differ from case to case.
+    var withoutDetails: Self {
+        if case .failed(let reason, _) = self { .failed(reason: reason) } else { self }
+    }
+}
+
+/// Writes a file until there is no room for a single byte more. Only on a small disk that a test has made.
+func fillDisk(with path: String) throws {
+    let folder = (path as NSString).deletingLastPathComponent
+    // Never the disk of this Mac, if a test has a mistake.
+    try #require(Volumes.space(at: folder).map { $0.size < 1_000_000_000 } == true)
+    let file = open(path, O_WRONLY | O_CREAT, 0o600)
+    try #require(file >= 0)
+    defer { close(file) }
+    for size in [1_000_000, 4096, 1] {
+        let bytes = [UInt8](repeating: 7, count: size)
+        while Darwin.write(file, bytes, size) > 0 {}
+        #expect(errno == ENOSPC)
+    }
+}
+
 /// On a busy Mac, macOS sometimes gives up connecting or removing a disk image. A disk that is not removed stays until the
 /// next restart. So this tries three times.
 func patiently<T>(_ body: () throws -> T) throws -> T {

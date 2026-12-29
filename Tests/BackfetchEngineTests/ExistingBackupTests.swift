@@ -174,7 +174,7 @@ struct ExistingBackupTests {
         await #expect {
             try await setup.openExisting(place, key: .random())
         } throws: {
-            "\($0)" == "The recovery key does not fit this backup."
+            "\($0)" == RepositoryError.restic(.wrongPassword, reason: nil).description
         }
         await #expect(throws: SetupProblem.noBackup) {
             try await setup.openExisting(.folder(scratch.url), key: key)
@@ -183,7 +183,7 @@ struct ExistingBackupTests {
             try await setup.openExisting(
                 .folder(scratch.url.appending(path: "missing")), key: key)
         } throws: {
-            "\($0)".contains("No such file or directory")
+            "\($0)".contains("does not find this folder")
         }
         #expect(try contents() == before)
         try expectNothingIsSaved()

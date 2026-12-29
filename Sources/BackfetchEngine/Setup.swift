@@ -444,6 +444,10 @@ public final class Setup: Sendable {
             guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
             try refuseDiskInUse(folder)
             try Volumes.refuseFolder(inHome: URL(filePath: home), for: folder)
+            // Now, because creating the repository could stop halfway, and nobody could use that folder again.
+            if Volumes.space(at: folder.path)?.isBelowMargin == true {
+                throw SetupProblem.diskIsFull()
+            }
             return destination
         } catch let failure as POSIXFailure {
             throw SetupProblem.noAccess(failure)
@@ -567,11 +571,16 @@ private struct TypedSecrets: SecretStore {
 }
 
 /// Why setup cannot go on, with an explanation for the user.
-public struct SetupProblem: Error, Equatable, CustomStringConvertible {
+public struct SetupProblem: DetailedError, Equatable {
     /// What is wrong and what to do about it.
     public let description: String
+    /// What macOS said.
+    public let details: String?
 
-    init(_ description: String) { self.description = description }
+    init(_ description: String, details: String? = nil) {
+        self.description = description
+        self.details = details
+    }
 
     static let noDestination = SetupProblem("First choose where the backups go.")
     static let diskIsGone = SetupProblem(
@@ -603,9 +612,27 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     )
 
     static func noAccess(_ failure: POSIXFailure) -> SetupProblem {
+        switch failure.code {
+        case ENOSPC, EDQUOT: diskIsFull(details: failure.words)
+        case ENOENT:
+            SetupProblem(
+                "Backfetch does not find this folder. If it is on another disk, connect that. Then choose the "
+                    + "folder again.", details: failure.words)
+        case EROFS:
+            SetupProblem(
+                "Nothing can be saved here, because macOS can only read this disk. Choose another folder or disk.",
+                details: failure.words)
+        default:
+            SetupProblem(
+                "Backfetch cannot use this folder. Choose another one, or allow access in System Settings under "
+                    + "Privacy & Security.", details: failure.words)
+        }
+    }
+
+    static func diskIsFull(details: String? = nil) -> SetupProblem {
         SetupProblem(
-            "Backfetch cannot use this folder: \(String(cString: strerror(failure.code))). Choose another "
-                + "one, or allow access in System Settings under Privacy & Security.")
+            "This disk is full, so there is no room for backups. Nothing was changed. Choose another disk, or delete "
+                + "files on this one and empty the Trash. Then try again.", details: details)
     }
 
     static let missingKey = SetupProblem(
@@ -614,11 +641,11 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
 
     static func unreadableKey(_ failure: KeychainFailure) -> SetupProblem {
         SetupProblem(
-            "There is a recovery key from an earlier setup, but Backfetch cannot read it "
-                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, "
+            "There is a recovery key from an earlier setup, but Backfetch cannot read it. "
+                + "Unlock the login keychain and try again. If that does not help, "
                 + "enter the key again in Settings. If you have no backup location there, "
                 + "open the app Keychain Access, delete the entry “Backfetch” with the account "
                 + "“\(SecretName.recoveryKey)”, and set up Backfetch again. Backups made with the old key can "
-                + "then only be opened with its recovery sheet.")
+                + "then only be opened with its recovery sheet.", details: failure.details)
     }
 }

@@ -44,8 +44,14 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   the snapshot has the contents from the parent.
 - A full disk makes the backup fail with "no space left on device", but sometimes with "unable to save
   snapshot: … no such file or directory" for a temporary file instead. On APFS there may then be no room for
-  the lock that `prune` needs. The message is the same if the disk with `TMPDIR` is full, where restic
+  the lock that `prune` needs. If other files take the last byte of an HFS+ disk, even `check` ends after 0.2 seconds
+  with "unable to create lock in backend: open …/locks/…: no space left on device". On APFS there still was room for
+  that lock. The message is the same if the disk with `TMPDIR` is full, where restic
   writes temporary files.
+- Without a connection, ssh says "Connection refused", "Operation timed out" or "Could not resolve hostname" after
+  "ssh: ", and S3 says "dial tcp". With wrong access keys, S3 storage says "The Access Key Id you provided does not
+  exist" or "The request signature we calculated does not match". `KnownCause` relies on these words. (Tested with
+  `rclone serve s3`. Untested: the words of real providers.)
 - On a read-only disk, restic tries for up to 15 minutes to create its lock. `--no-lock` avoids that.
 - `ls`, `snapshots` and `restore` with `--no-lock` work while another restic holds an exclusive lock, and change nothing
   in the repository. Without the option, `restore` tries for many minutes to create its lock on a server that only

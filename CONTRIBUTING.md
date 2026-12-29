@@ -34,7 +34,9 @@ for where code belongs.
 - Handle every error or pass it on. No `try!` or force unwraps. `try?` only where failure is an
   expected answer, not a problem.
 - Comments say why, not what. Public declarations get one line of documentation.
-- Write messages for users in plain words: what happened, and what to do about it.
+- A message for users says what happened, whether their backups are safe, and what they can do now, in short and
+  plain words. Never guess a cause: if it is unknown, say so and name the most useful next step. The words of restic
+  or macOS only go into the details (`Explanation`, `DetailedError`).
 - No code for later. Add an option, protocol or target when something uses it.
 
 ## Libraries

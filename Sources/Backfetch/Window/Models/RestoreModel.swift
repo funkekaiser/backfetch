@@ -12,7 +12,7 @@ final class RestoreModel {
         case done(RestoreResult, URL)
         case stopped(URL)
         /// Nothing was restored, and why.
-        case failed(String)
+        case failed(Explanation)
     }
 
     /// Newest first, or nil until they are there.
@@ -25,9 +25,9 @@ final class RestoreModel {
     /// Full paths.
     var selected: Set<String> = []
     private(set) var work: Work
-    private(set) var problem: String?
+    private(set) var problem: Explanation?
     /// Why some backups are missing from the list.
-    private(set) var listProblem: String?
+    private(set) var listProblem: Explanation?
     /// All versions of one file, if the user has asked for them. Only set from outside for pictures.
     var versions: VersionsModel?
 
@@ -75,9 +75,9 @@ final class RestoreModel {
         } catch let error as UnreadableBackups where !error.others.isEmpty {
             // One damaged backup does not keep the user from restoring the others.
             snapshots = error.others
-            listProblem = "\(error)"
+            listProblem = mac.explain(error)
         } catch {
-            if !Task.isCancelled { problem = mac.words(for: error) }
+            if !Task.isCancelled { problem = mac.explain(error) }
             return
         }
         guard let snapshots, let newest = snapshots.first else { return }
@@ -120,7 +120,7 @@ final class RestoreModel {
             if case RestoreError.notInSnapshot = error {
                 isFolderMissing = true
             } else if !Task.isCancelled {
-                problem = short(mac.words(for: error))
+                problem = explain(error)
             }
         }
     }
@@ -130,6 +130,14 @@ final class RestoreModel {
 
     /// A path, or a message with paths in it, as people know them.
     func short(_ text: String) -> String { shown(text, home: home) }
+
+    private func explain(_ error: any Error) -> Explanation { Self.explain(error, home: home) }
+
+    private static func explain(_ error: any Error, home: String) -> Explanation {
+        let why = Explanation(error)
+        return Explanation(
+            shown(why.words, home: home), details: why.details.map { shown($0, home: home) })
+    }
 
     /// The backed up folder that everything is in.
     private var top: String? {
@@ -207,7 +215,7 @@ final class RestoreModel {
 
     private func showVersions(of path: String, in snapshots: [Snapshot]) {
         versions = VersionsModel(path: path, backups: backups, snapshots: snapshots) {
-            [mac, home] in shown(mac.words(for: $0), home: home)
+            [home] in Self.explain($0, home: home)
         }
     }
 
@@ -265,7 +273,7 @@ final class RestoreModel {
         } catch {
             work =
                 Task.isCancelled
-                ? .stopped(RestoreResult.unfinished(folder)) : .failed(short(mac.words(for: error)))
+                ? .stopped(RestoreResult.unfinished(folder)) : .failed(explain(error))
         }
     }
 

@@ -40,12 +40,19 @@ public struct BackupWatch: Sendable {
     ) -> String? {
         if let backupDisk, backupDisk.isBelowMargin { return FullDisk.backupDisk.explanation }
         if isDownloading, freeSpace < Self.floor {
-            return "This Mac is running out of space, because files from iCloud have to be "
-                + "downloaded for the backup. Free up some space and try again."
+            return
+                "This Mac has less than 2 GB of free space. Backfetch needs more to download files from iCloud, so it "
+                + "stopped the backup. This does not harm the backups you have. Free up some space on this Mac, and the "
+                + "next backup tries again."
         }
         guard now - lastChange >= Self.stallLimit else { return nil }
         let files = lastProgress?.currentFiles ?? []
-        return "Nothing moved for \(Self.stallLimit.components.seconds / 60) minutes"
-            + (files.isEmpty ? "." : " while reading \(files.joined(separator: ", ")).")
+        return "The backup stood still for \(Self.stallLimit.components.seconds / 60) minutes"
+            + (files.isEmpty ? "" : " while reading \(files.joined(separator: ", "))")
+            + ", so Backfetch ended it. This does not harm the backups you have. "
+            + (files.isEmpty
+                ? "Check that this Mac is online and that the backup location is connected."
+                : "Check that this Mac is online and that you can open this in Finder. If it always stops there, leave "
+                    + "it out in Settings.")
     }
 }

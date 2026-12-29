@@ -51,6 +51,15 @@ struct StatusCommand: AsyncParsableCommand {
         let situation = try await destination.situation()
         print(situation.title(now: .now))
         print(shown(situation.details(now: .now), home: Live.home))
+        if case .incomplete(let missed) = situation.status?.lastAttempt?.outcome {
+            // More would push the rest off the screen.
+            for item in missed.prefix(20) {
+                let why = Explanation(item.explanation, details: item.details)
+                print(shown("\(item.path): \(why.full)", home: Live.home))
+            }
+            if missed.count > 20 { print("The window of Backfetch lists all \(missed.count).") }
+        }
+        if let details = situation.status?.details { print("Details: \(details)") }
         if situation.isDamaged { print("How to repair damaged backups: \(Status.repairGuide)") }
     }
 }

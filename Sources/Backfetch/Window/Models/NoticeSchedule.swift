@@ -60,7 +60,7 @@ struct NoticeSchedule {
         ///   - jobProblem: why macOS may not start its backups.
         init(
             id: UUID, name: String? = nil, state: DestinationModel.State?,
-            jobProblem: String? = nil, now: Date
+            jobProblem: Explanation? = nil, now: Date
         ) {
             self.id = id
             self.name = name
@@ -73,10 +73,10 @@ struct NoticeSchedule {
         }
 
         private mutating func describe(
-            _ state: DestinationModel.State, _ jobProblem: String?, _ now: Date
+            _ state: DestinationModel.State, _ jobProblem: Explanation?, _ now: Date
         ) {
             if case .known(.turnedOff) = state {
-                text = jobProblem ?? ""
+                text = jobProblem?.words ?? ""
                 return
             }
             guard let status = state.status else {
@@ -84,6 +84,8 @@ struct NoticeSchedule {
                 return
             }
             switch status.lastAttempt?.outcome {
+            case .failed(Status.stoppedBackup, _) where status.damage == nil:
+                title = "Your backup was interrupted"
             case .failed where status.damage == nil: title = "Your backup failed"
             case .incomplete where status.damage == nil: title = "Your backup is incomplete"
             default: break
@@ -95,7 +97,7 @@ struct NoticeSchedule {
             {
                 words = Situation.idle(before).words(now: now)
             }
-            text = jobProblem.map { "\($0) \(words)" } ?? words
+            text = jobProblem.map { "\($0.words) \(words)" } ?? words
         }
     }
 

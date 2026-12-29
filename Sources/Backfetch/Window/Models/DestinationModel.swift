@@ -10,10 +10,10 @@ final class DestinationModel: Identifiable {
         /// Not read yet.
         case loading
         case known(Situation)
-        /// The status is damaged, and the technical reason. The next backup solves that.
-        case unreadable(String)
+        /// The status is damaged. The next backup solves that.
+        case unreadable(Explanation)
         /// It cannot be read for another reason, which is said to the user.
-        case unknown(String)
+        case unknown(Explanation)
     }
 
     /// What happens to it at the moment because of a click elsewhere. All of that can take a minute.
@@ -26,15 +26,15 @@ final class DestinationModel: Identifiable {
     /// When the state was read. "2 hours ago" refers to it.
     private(set) var now: Date
     /// Why the last thing that the user asked for did not work.
-    var problem: String?
+    var problem: Explanation?
     /// Why its hourly backups may not run. Stays until it is solved.
-    var jobProblem: String? { repairProblem ?? (isJobSilent ? Self.silence : nil) }
-    private var repairProblem: String?
+    var jobProblem: Explanation? { repairProblem ?? (isJobSilent ? Self.silence : nil) }
+    private var repairProblem: Explanation?
     /// The job cannot always say itself that it fails, for example if there is no space for its small files.
     private var isJobSilent = false
-    private static let silence = """
-        No backup has started for hours. Make sure that this Mac has free space, and restart it if that does \
-        not help.
+    private static let silence: Explanation = """
+        No backup has started for hours, and Backfetch does not know why. This does not harm the backups you have. \
+        Check that this Mac has free space, then restart it.
         """
     private var isRepairing = false
     private(set) var switching: Switch?
@@ -83,12 +83,12 @@ final class DestinationModel: Identifiable {
         do {
             new = .known(try await backend.situation())
         } catch let error as UnreadableStatus {
-            new = .unreadable(mac.short(error.reason))
+            new = .unreadable(mac.explain(error))
         } catch is DamagedSettings {
             // The app says so, and takes this off the screen.
             return
         } catch {
-            new = .unknown(mac.words(for: error))
+            new = .unknown(mac.explain(error))
         }
         // An interrupted read says nothing about the backups.
         guard !Task.isCancelled else { return }
@@ -114,14 +114,14 @@ final class DestinationModel: Identifiable {
             // The app says so already.
             repairProblem = nil
         } catch {
-            repairProblem = mac.words(for: error)
+            repairProblem = mac.explain(error)
         }
     }
 
     /// Follows the first backup.
     ///
     /// - Parameter jobProblem: why macOS may not start it.
-    func setupFinished(jobProblem: String?) {
+    func setupFinished(jobProblem: Explanation?) {
         repairProblem = jobProblem
         // Finishing setup starts it, and launchd may need a moment.
         if jobProblem == nil { request = .start(clock(), lastAttempt: nil) }
@@ -186,7 +186,7 @@ final class DestinationModel: Identifiable {
             await refresh()
         } catch {
             self.request = nil
-            problem = mac.words(for: error)
+            problem = mac.explain(error)
         }
     }
 
@@ -238,7 +238,9 @@ final class DestinationModel: Identifiable {
                 request = nil
             } else if now.timeIntervalSince(date) > 30 {
                 request = nil
-                problem = "The backup has not started. Please try again."
+                problem = """
+                    The backup has not started. Please try again. If that does not help, restart the Mac.
+                    """
             }
         case .stop(let date, let lastAttempt):
             if !isRunning {
@@ -246,7 +248,10 @@ final class DestinationModel: Identifiable {
                 noteStop(after: lastAttempt, wasRunning: true)
             } else if now.timeIntervalSince(date) > 90 {
                 request = nil
-                problem = "The backup is still running. Please try again."
+                problem = """
+                    The backup has not stopped yet. It may be waiting for the disk or for the network. Try again in a \
+                    minute. If that does not help, restart the Mac. This does not harm the backups you have.
+                    """
             }
         case nil: break
         }
@@ -321,7 +326,7 @@ final class DestinationModel: Identifiable {
     }
 
     private func withJobProblem(_ words: String) -> String {
-        mac.short([jobProblem, words].compactMap { $0 }.joined(separator: " "))
+        mac.short([jobProblem?.words, words].compactMap { $0 }.joined(separator: " "))
     }
 
     /// The most important problem in a line of a list, or nil if there is none.
@@ -348,8 +353,15 @@ final class DestinationModel: Identifiable {
     /// The whole message, for a question to somebody else. Only here are the technical reasons.
     var message: String {
         let reason =
-            if case .unreadable(let reason) = state { reason } else { state.status?.damage }
-        return [details, problem, reason].compactMap { $0 }.joined(separator: " ")
+            switch state {
+            case .unreadable(let why), .unknown(let why): why.details
+            case .loading, .known: state.status?.details
+            }
+        let technical = [jobProblem?.details, problem?.details, reason].compactMap { $0 }
+        return Explanation(
+            [details, problem?.words].compactMap { $0 }.joined(separator: " "),
+            details: technical.isEmpty ? nil : technical.joined(separator: "\n")
+        ).full
     }
 
     var isDamaged: Bool { state.status?.damage != nil }
@@ -442,8 +454,8 @@ extension DestinationModel.State {
     func words(now: Date) -> String {
         switch self {
         case .loading: "Looking at your backups."
-        case .unreadable(let reason): UnreadableStatus(reason: reason).description
-        case .unknown(let reason): "Backfetch cannot read how your last backups went. \(reason)"
+        case .unreadable(let why): why.words
+        case .unknown(let why): "Backfetch cannot read how your last backups went. \(why.words)"
         case .known(let situation): situation.words(now: now)
         }
     }

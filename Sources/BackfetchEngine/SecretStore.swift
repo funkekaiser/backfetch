@@ -1,3 +1,4 @@
+import BackfetchCore
 import Foundation
 import Security
 import Synchronization
@@ -15,7 +16,7 @@ public protocol SecretStore: Sendable {
 }
 
 /// There is a secret with this name already.
-public struct SecretExists: Error, Equatable, CustomStringConvertible {
+public struct SecretExists: DetailedError, Equatable {
     /// The name.
     public var account: String
 
@@ -23,7 +24,12 @@ public struct SecretExists: Error, Equatable, CustomStringConvertible {
     public init(account: String) { self.account = account }
 
     /// For the user.
-    public var description: String { "The keychain already has an entry \"\(account)\"." }
+    public var description: String {
+        "The keys were changed meanwhile, so nothing was saved. Please try again."
+    }
+
+    /// For programmers.
+    public var details: String? { "The keychain already has an entry “\(account)”." }
 }
 
 /// Keeps secrets in the user's login keychain, which stays on this Mac.
@@ -47,7 +53,12 @@ public struct KeychainStore: SecretStore {
         let status = try Self.withoutPrompts {
             SecItemCopyMatching(query as CFDictionary, &result)
         }
-        return try Self.secret(status: status, data: result as? Data)
+        do {
+            return try Self.secret(status: status, data: result as? Data)
+        } catch var failure as KeychainFailure {
+            if account.hasPrefix(SecretName.s3Prefix) { failure.attempt = .readLogin }
+            throw failure
+        }
     }
 
     /// Saves a new secret.
@@ -57,7 +68,9 @@ public struct KeychainStore: SecretStore {
         item[kSecValueData] = Data(secret.utf8)
         let status = try Self.withoutPrompts { SecItemAdd(item as CFDictionary, nil) }
         if status == errSecDuplicateItem { throw SecretExists(account: account) }
-        guard status == errSecSuccess else { throw KeychainFailure(status: status) }
+        guard status == errSecSuccess else {
+            throw KeychainFailure(status: status, attempt: .change)
+        }
     }
 
     /// Removes a secret.
@@ -65,7 +78,7 @@ public struct KeychainStore: SecretStore {
         let query = query(for: account)
         let status = try Self.withoutPrompts { SecItemDelete(query as CFDictionary) }
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeychainFailure(status: status)
+            throw KeychainFailure(status: status, attempt: .change)
         }
     }
 
@@ -126,22 +139,34 @@ private enum LoginKeychainPrompts: PromptSwitch {
 }
 
 /// The keychain refused. Contains the error code, never the secret.
-public struct KeychainFailure: Error, Equatable, CustomStringConvertible {
+public struct KeychainFailure: DetailedError, Equatable {
+    /// What did not work.
+    enum Attempt { case readRecoveryKey, readLogin, change }
+
     /// The code from Apple's Security framework.
     public var status: OSStatus
+    var attempt = Attempt.readRecoveryKey
 
-    /// For the user and the log.
+    /// For the user.
     public var description: String {
-        switch status {
-        case errSecInteractionNotAllowed, errSecInteractionRequired, errSecAuthFailed:
-            """
-            Backfetch cannot read the recovery key, because the keychain is locked or does not allow it \
-            (\(status)). Enter the key again in Settings. If that does not work, restart the Mac and try again.
-            """
-        default:
-            "The keychain reported: "
-                + (SecCopyErrorMessageString(status, nil) as String? ?? "unknown error")
-                + " (\(status)). If this stays, enter the recovery key again in Settings."
+        switch attempt {
+        case .readRecoveryKey:
+            "macOS does not let Backfetch read the recovery key at the moment. Your backups are still there. Take your "
+                + "recovery sheet and enter the key again in Settings. If that does not help, restart the Mac and "
+                + "try again."
+        case .readLogin:
+            "macOS does not let Backfetch read the access keys of this location at the moment. Your backups are still "
+                + "there. Click the location in Settings and enter the keys again. If that does not help, restart the "
+                + "Mac and try again."
+        case .change:
+            "macOS did not let Backfetch save or remove a key in the keychain. Your backups are still there. Restart "
+                + "the Mac and try again."
         }
+    }
+
+    /// The words of macOS.
+    public var details: String? {
+        let words = SecCopyErrorMessageString(status, nil) as String? ?? "unknown error"
+        return "The keychain says: \(words) (\(status))"
     }
 }

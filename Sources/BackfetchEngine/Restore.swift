@@ -45,7 +45,9 @@ extension Repository {
         let target = RestoreResult.unfinished(folder).absoluteURL.path
         guard mkdir(target, 0o700) == 0 else {
             let failure = POSIXFailure("mkdir")
-            throw failure.code == EEXIST ? RestoreError.folderExists(target) : failure
+            throw failure.code == EEXIST
+                ? RestoreError.folderExists(target) as any Error
+                : RestoreFolderProblem.notMade(failure, in: folder.deletingLastPathComponent())
         }
         do {
             let (exit, lines) = try output(
@@ -61,7 +63,9 @@ extension Repository {
                 lines: lines, exitCode: exit.code, target: target,
                 absent: paths.filter { !Self.isRestored($0, in: target) })
             // Fails if there is something with this name by now, unless it is an empty folder.
-            guard rename(target, final) == 0 else { throw POSIXFailure("rename") }
+            guard rename(target, final) == 0 else {
+                throw RestoreFolderProblem.notRenamed(POSIXFailure("rename"), target)
+            }
             return result
         } catch {
             rmdir(target)
@@ -75,5 +79,34 @@ extension Repository {
         let stored = try? URL(filePath: target + path).resourceValues(forKeys: [.canonicalPathKey])
         guard let stored = stored?.canonicalPath else { return false }
         return path == "/" || stored.hasSuffix(path)
+    }
+}
+
+/// Something about the new folder did not work.
+enum RestoreFolderProblem: DetailedError {
+    /// Nothing was restored.
+    case notMade(POSIXFailure, in: URL)
+    /// Everything is there, but the folder has the name of an unfinished one.
+    case notRenamed(POSIXFailure, String)
+
+    var description: String {
+        switch self {
+        case .notMade(let failure, let place):
+            "Backfetch cannot make a new folder in “\(place.path)”"
+                + (failure.code == ENOSPC ? ", because the disk is full" : "")
+                + ". Nothing was restored, and your backups were not changed. "
+                + (failure.code == ENOSPC
+                    ? "Free up some space, or choose a folder on another disk."
+                    : "Choose another place, for example your desktop.")
+        case .notRenamed(_, let folder):
+            "What was restored is in “\(folder)”. Only its final name could not be given to that folder: you can rename "
+                + "it yourself. If something is missing in it, try again. Your backups were not changed."
+        }
+    }
+
+    var details: String? {
+        switch self {
+        case .notMade(let failure, _), .notRenamed(let failure, _): failure.words
+        }
     }
 }

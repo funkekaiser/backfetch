@@ -130,6 +130,17 @@ struct PlacesTests {
         #expect(places.second.restoreTitle == "Restore from “backup.example.com”")
     }
 
+    /// "Nothing was found" must say where.
+    @Test func theSearchedPlaceHasANameAlsoIfThereIsOnlyOne() async throws {
+        await show(complete, .notSetUp)
+        #expect(places.first.restoreName == nil && places.first.searchedPlace == "T7")
+        await backend.set(try DemoData.onServer(sizeLimit: 1))
+        await show(complete, complete)
+        #expect(places.second.searchedPlace == "Second place (backup.example.com)")
+        places.showInRestore(HangingBackups())
+        #expect(places.first.searchedPlace == nil)
+    }
+
     /// They can be opened in the setup of either place, also before there is a second one.
     @Test func aRestoreOfOtherBackupsStaysInTheMenu() async throws {
         await show(complete, .notSetUp)

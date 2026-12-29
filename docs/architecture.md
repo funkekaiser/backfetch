@@ -198,6 +198,17 @@ with `restic cat tree`. A version is shown with its newest complete backup, or w
 complete. If backups seem damaged, all are searched once more, because a pulled disk or a clean-up looks the same.
 Those that still are get counted and named, and the others are searched without them.
 
+## Earlier versions from Finder
+
+`NSServices` in `Info.plist` makes the menu item, and macOS starts the app for it if necessary. `FinderService` takes the
+path from the pasteboard, which any program can fill, so only a file URL with a plain path counts. The app offers the
+service only after it has read its state once, because a call can arrive at once. Development builds never offer it.
+
+`FinderItem` turns the path into the one in the backups: it follows all links, because restic saves a link only as a
+link, and takes the spelling of the disk, because restic compares bytes. It never opens the item, so nothing is
+downloaded. `RestoreModel` then opens the versions or the folder. Whether something is outside of what is backed up is
+decided by the folders that the backups name themselves, not by the settings.
+
 ## Decisions
 
 | Decision | Reason |
@@ -249,6 +260,7 @@ Those that still are get counted and named, and the others are searched without 
 | `progress.json` is not flushed to the disk, and problems with it are ignored | it is written about once a second and worth nothing after the run |
 | Backups of another Mac are read and restored without a lock, and `restic unlock` never runs there | restic takes a lock for abandoned if it has the name of this Mac and names a process that does not run here. Two Macs can have the same name, and a running backup that loses its lock can lose data |
 | A restore of our own backups first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
+| Finder gets a Services item, not an extension | an extension is a second, sandboxed program, and Apple means Finder extensions for folders that are synced |
 | Setup saves the recovery key before it creates the repository | broken off in between, it would leave a repository that nobody can open |
 | A setup that was broken off leaves no file with its state | the Keychain and the repository itself say enough, and a file could contradict them |
 | A recovery key that cannot be read is not replaced, not even in setup | a backup may need it, so the user has to delete it |

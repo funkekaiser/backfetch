@@ -297,9 +297,19 @@ final class AppModel {
         show(others, areOthers: true)
     }
 
-    private func show(_ backups: any StoredBackups, areOthers: Bool) {
+    /// Has the restore window show earlier versions of this. A restore that is still running stays there instead.
+    ///
+    /// - Parameter selection: what is backed up, if known.
+    func showInRestore(_ item: FinderItem, selection: Selection?) {
+        show(backend, areOthers: false, item: item, selection: selection)
+    }
+
+    private func show(
+        _ backups: any StoredBackups, areOthers: Bool, item: FinderItem? = nil,
+        selection: Selection? = nil
+    ) {
         guard !restore.isRunning else { return }
-        restore = RestoreModel(backups: backups, mac: mac)
+        restore = RestoreModel(backups: backups, mac: mac, item: item, selection: selection)
         restoresOthers = areOthers
     }
 
@@ -311,6 +321,9 @@ final class AppModel {
         if restoresOthers { return nil }
         return isCoveredByFirst ? savedName ?? "Second place" : name
     }
+
+    /// What to call the place in the restore window if something is not there. Also if there is only one.
+    var searchedPlace: String? { restoresOthers ? nil : restoreName ?? savedName }
 
     var restoreTitle: String { restoreName.map { "Restore from “\($0)”" } ?? "Restore" }
 

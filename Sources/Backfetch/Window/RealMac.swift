@@ -20,6 +20,15 @@ final class RealMac: NSObject, Mac {
 
     // MARK: Files
 
+    func offer(_ service: FinderService) {
+        // A development build has the same name for macOS, and would take the calls of the normal app.
+        #if !DEBUG
+            NSApp.servicesProvider = service
+            // Otherwise the entry is only in the menu after the next login.
+            NSUpdateDynamicServices()
+        #endif
+    }
+
     func pickFolder(message: String, button: String) -> URL? {
         let panel = panel(message: message, button: button)
         panel.canChooseFiles = false

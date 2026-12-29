@@ -23,8 +23,6 @@ be built, in this order:
 2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
 
-**Later:** versions of a file in Finder.
-
 **Not planned:** usage data, several backup plans, pausing, other engines, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.
 
@@ -162,6 +160,12 @@ settings controls.
   higher, the menu has one quiet line with a link to it. Any failure is silent. Nothing is installed by itself.
 - **All versions of a file:** the restore window lists the different ones, each once, and restores one of them
   into a new folder. It does not follow a file that was renamed or moved.
+- **In Finder:** "Show Earlier Versions in Backfetch" in the menu of a file or folder opens the restore window. A file
+  shows all its versions. A folder opens in the newest backup, and choosing an older one shows the same folder as it was
+  then, with what was deleted since. Of several selected items, only the first counts. If something is not there, the
+  window says which place was searched, and why if that is known. With several places, it begins with the first and has
+  a button for each other one. It never switches by itself. For a folder, it only says that the chosen backup does not
+  have it: to search all of them for a folder is not built.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
   backups to the old repository and never removes locks of another Mac.
 

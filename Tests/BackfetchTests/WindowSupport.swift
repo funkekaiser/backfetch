@@ -50,6 +50,14 @@ actor TestBackend: Backend {
     var reminder: SheetReminder?
     var cannotSaveReminder = false
 
+    /// A folder that one backup does not have.
+    private var missingFolder: (path: String, snapshot: String)?
+    private var hasNoDisk = false
+    private var isRestoringForEver = false
+
+    func set(missingFolder path: String, in snapshot: String) { missingFolder = (path, snapshot) }
+    func set(hasNoDisk: Bool) { self.hasNoDisk = hasNoDisk }
+    func set(isRestoringForEver: Bool) { self.isRestoringForEver = isRestoringForEver }
     func set(_ reminder: SheetReminder?) { self.reminder = reminder }
     func set(cannotSaveReminder: Bool) { self.cannotSaveReminder = cannotSaveReminder }
     func set(_ situation: Situation) { state = .success(situation) }
@@ -147,12 +155,16 @@ actor TestBackend: Backend {
         state = .success(.notSetUp)
     }
     func snapshots() throws -> [Snapshot] {
+        if hasNoDisk { throw DestinationNotConnected() }
         let snapshots = DemoData.snapshots(now: Date())
         if hasDamagedBackup { throw UnreadableBackups(others: snapshots) }
         return snapshots
     }
-    func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
-        DemoData.files(in: folder, now: Date())
+    func files(in snapshotID: String, folder: String) throws -> [BackedUpItem] {
+        if let missingFolder, missingFolder == (folder, snapshotID) {
+            throw RestoreError.notInSnapshot([folder])
+        }
+        return DemoData.files(in: folder, now: Date())
     }
     func versions(
         of path: String, in snapshots: [Snapshot],
@@ -164,7 +176,8 @@ actor TestBackend: Backend {
     func restore(
         _ paths: [String], from snapshotID: String, into folder: URL,
         onProgress: @escaping @Sendable (RestoreProgress) -> Void
-    ) throws -> RestoreResult {
+    ) async throws -> RestoreResult {
+        if isRestoringForEver { try await Task.sleep(for: .seconds(600)) }
         try note(.restore(paths, snapshotID, folder))
         return try restoreResult.get()
     }
@@ -186,6 +199,7 @@ final class TestMac: Mac {
 
     init(home: String = DemoData.home) { self.home = home }
 
+    func offer(_ service: FinderService) {}
     func pickFolder(message: String, button: String) -> URL? { folder }
     func pickItems(message: String, button: String) -> [URL] { [] }
     func showInFinder(_ urls: [URL]) { inFinder = urls }

@@ -20,6 +20,23 @@ New features add their own lines here when they are built.
 - [ ] The menu opens and closes quickly, also during a backup.
 - [ ] After a release, the version before it says in the menu that there is a newer one, and "Open Page" shows it.
 
+## Finder: "Show Earlier Versions in Backfetch"
+
+With made-up files and `Backfetch.app` in Applications. The try-out app does not have this item.
+
+- [ ] The item appears right after the first start, without logging out or turning anything on. Note whether it is directly
+      in the menu or under "Services".
+- [ ] A file and a folder in Documents, on the Desktop and in iCloud Drive, also with "Desktop & Documents Folders" in
+      iCloud: the window shows the right versions, and the folder in the newest backup.
+- [ ] A file that is only in iCloud is still only there afterwards.
+- [ ] With Backfetch closed, it opens and shows the same.
+- [ ] A deleted file: its folder, then an older backup.
+- [ ] Something on another disk, in a folder that is left out, and a new file: the window says so and names the place.
+- [ ] Several selected items: the first one is shown.
+- [ ] With two places: the button for the other one. With the disk of the first one disconnected too.
+- [ ] While a restore is running: its window comes to the front, and the restore goes on.
+- [ ] With two copies of the app on the Mac, and on macOS 15, 26 and 27.
+
 ## Before the beta
 
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.

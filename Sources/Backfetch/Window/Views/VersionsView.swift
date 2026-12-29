@@ -7,6 +7,9 @@ struct VersionsView: View {
     var restore: RestoreModel
     /// The name of the place, if there are two.
     var name: String?
+    /// See ``RestoreView/place``.
+    var place: String?
+    var others: [OtherPlace] = []
 
     static let mayBeUnusable =
         "This copy may be unusable, because the file may have been in use during the backup."
@@ -25,6 +28,7 @@ struct VersionsView: View {
                         .textSelection(.enabled)
                     PlaceNote("From", name)
                 }
+                OtherPlaces(places: others)
                 if let problem = restore.listProblem { ProblemText(problem) }
                 if let unsearchedText { ProblemText(unsearchedText) }
             }
@@ -72,7 +76,7 @@ struct VersionsView: View {
             .padding(.horizontal, 28)
         case .done(let found):
             if found.versions.isEmpty {
-                Text("No version of this file was found.").textStyle(.body)
+                Text(restore.noVersionsText(of: model.path, place: place)).textStyle(.body)
                     .foregroundStyle(Palette.secondaryText).padding(.horizontal, 28)
             } else {
                 VStack(spacing: 0) {

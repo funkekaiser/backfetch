@@ -9,6 +9,8 @@ protocol Mac: AnyObject {
     /// "Reduce motion" in System Settings.
     var reducesMotion: Bool { get }
 
+    /// Lets Finder call it from now on.
+    func offer(_ service: FinderService)
     /// Lets the user pick one folder or disk. Nil if they cancel.
     func pickFolder(message: String, button: String) -> URL?
     /// Lets the user pick files and folders in the home folder. Empty if they cancel.

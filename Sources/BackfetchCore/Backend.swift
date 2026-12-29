@@ -160,6 +160,8 @@ public protocol StoredBackups: Sendable {
 
     /// What is directly in a folder of one backup, sorted by name.
     ///
+    /// Throws ``RestoreError/notInSnapshot(_:)`` if the backup does not have this folder.
+    ///
     /// - Parameters:
     ///   - snapshotID: from ``snapshots()``.
     ///   - folder: a full path as in the backup, `/` for the top.

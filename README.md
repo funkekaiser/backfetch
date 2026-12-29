@@ -1,37 +1,51 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
+  <img src="docs/images/hero-light.svg" width="100%" alt="Mac backups that work with iCloud. A dog carries locked files from a Mac to a doghouse, which is the backup.">
+</picture>
+
 # Backfetch
 
-A free, open-source Mac backup app, built on [restic](https://restic.net). restic does the hard part: it stores, encrypts
-and checks the backups. Many thanks to everybody who works on it.
+A free, open-source Mac backup app, built on [restic](https://restic.net). It is meant to include the files that are only
+in iCloud, and to tell you plainly whenever something could not be backed up.
 
-**Not ready yet.** The app, its background job and a few Terminal commands exist, but were only tested with
-generated files. Don't trust it with your data.
+> [!WARNING]
+> **Not ready yet.** The app, its background job and a few Terminal commands exist, but were only tested with
+> generated files. Don't trust it with your data.
 
-macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac Storage").
-Backups can miss those files. Backfetch is meant to include them, and to tell you plainly
-whenever something could not be backed up.
+[Website](https://backfetch.app) · [What it will back up](#what-it-will-back-up) ·
+[Where to](#where-you-can-back-up-to) · [What it does not cover](#what-it-does-not-cover) · [Privacy](docs/PRIVACY.md) ·
+[Documentation](#documentation)
 
-- [docs/plan.md](docs/plan.md): the design, what is built and what comes next
-- [docs/icloud-findings.md](docs/icloud-findings.md) and
-  [docs/restic-findings.md](docs/restic-findings.md): what was tested, and what was not
-- [docs/repairing.md](docs/repairing.md): what to do if Backfetch says that your backups are damaged
-- [docs/PRIVACY.md](docs/PRIVACY.md): what leaves your Mac, and what stays on it
-- [docs/architecture.md](docs/architecture.md): how the code is organised
-- [docs/release-checklist.md](docs/release-checklist.md): what is tried by hand before a release
+## Why
+
+macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac Storage"). Backups can miss those files.
+Backfetch is meant to download them for a moment, back them up, and then remove the local copy again.
+
+restic does the hard part: it stores, encrypts and checks the backups. Many thanks to everybody who works on it.
 
 ## What it will back up
 
 The app offers two choices:
 
-- **My files** (the default): your home folder with hidden files, but without `~/Library`. The exception is
-  iCloud Drive and the iCloud folders of apps, which are in there and are included.
-- **Everything** (optional): also the rest of `~/Library`, with Mail, Messages, Safari and app data. This
-  needs Full Disk Access.
-
-In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder shows it as it was in older backups.
+| | What is in it |
+|---|---|
+| **My files**<br>the default | Your home folder with hidden files, but without `~/Library`. The exception is iCloud Drive and the iCloud folders of apps, which are in there and are included. |
+| **Everything**<br>optional | Also the rest of `~/Library`, with Mail, Messages, Safari and app data. This needs Full Disk Access. |
 
 You can leave out files and folders. Other disks and folders outside your home folder are not included.
 
-## A second backup place
+In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder shows it as it was in older backups.
+
+## Where you can back up to
+
+| | Status |
+|---|---|
+| **Disk** connected to the Mac | Works in tests with generated files |
+| **Server** (SFTP) | Works in tests with a simulated server, not yet tried with a real one |
+| **Cloud storage** (S3-compatible) | Works in tests with simulated storage, not yet tried with a real provider |
+| **Network share** (SMB) | Not supported |
+
+### A second backup place
 
 A disk next to the Mac can be stolen or burn together with it. So you can have your backups in two places, for example
 on a disk and on a server. Each gets backups of its own, straight from the Mac, so damage in one cannot reach the other.
@@ -45,60 +59,19 @@ same key. If you stop using it, the backups there stay.
 
 ## What it does not cover
 
-- **It is a backup, not an archive.** Files that you delete on the Mac stay in the backups that are kept,
-  but most backups are removed over time. Don't delete the only copy of something because it is in the
-  backup.
-- **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 24 hours
-  and 30 days that have one, and of every week. It removes the others once a week. A backup that is known to
-  be incomplete never replaces a complete one.
-- **The oldest backups, once space runs out.** When the backup disk is full, or the backups on a server have
-  reached the size limit that you set, Backfetch removes the oldest ones, a few at a time. It never removes
-  those of the last 30 days that have one, or the newest complete one, and none for space before there is a
-  complete one. Nobody knows beforehand how much space a backup needs. So some old ones can be gone although
-  the new one does not fit in the end. Backfetch then tells you.
-- **The last 2% of the backup disk,** but no more than 20 GB. They have to stay free for cleaning up.
-- **No backup is removed at all** unless a check has found no damage right before.
-- **A server or storage plan that is full before the size limit is reached.** Backups then fail, and nothing is
-  removed to make room. So set a limit that is no higher than the space you have there.
-- **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are
-  there. It does not re-read their contents, so it does not notice if a disk or server returns something
-  else than what was saved.
-- **Someone who takes over your Mac.** A person or a harmful program with access to your account may
-  also be able to delete the backup.
-- **Photos that are only in iCloud.** If Photos itself is set to "Optimize Mac Storage", the
-  originals are not files on this Mac.
-- **Other cloud services** such as Dropbox, Google Drive or OneDrive (`~/Library/CloudStorage`).
-- **Files that change while they are being read.** The copy can then be a mixture of old and new.
-  Backfetch checks this only for disk images, encrypted containers and the disks of virtual machines,
-  because such a copy may be unusable: files of at least 10 MB whose names end in `.dmg`,
-  `.sparseimage`, `.img`, `.hc`, `.tc`, `.vmdk`, `.vdi`, `.vhd`, `.vhdx`, `.qcow2`, `.hdd`, `.hds` or
-  `.raw`. If one of them changes during the backup, the copy is kept, but the backup is incomplete and names
-  the file. The next backup reads it again, so close it before then.
-  **All other files that change while being read are not reported.** That includes databases, images made
-  of many small files (`.sparsebundle`), and containers with another ending. Logs and the databases of
-  apps change all the time, so nearly every backup would be incomplete.
-- **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,
-  it has to be downloaded for a moment. If there is no room for that, it is left out and named, and
-  everything else is backed up. With two backup places, each backup uses only half of the free space for
-  this, so a file can be left out that would fit with one. With less than 3 GB of free space, none is downloaded. The exception is a folder whose list of contents is itself only in iCloud:
-  its files are not known beforehand, so a very large one there, or less than 2 GB of free space, can stop
-  the whole backup. Files downloaded from such a folder also stay on this Mac after the backup.
-- **A file that was changed without a new time and moved to iCloud before the next backup.** A few
-  programs keep the size and time of a file on purpose, as some encrypted containers can be set to do.
-  Backfetch notices such a change as long as the file is on this Mac.
+- **It is a backup, not an archive.** Most backups are removed over time. Backfetch keeps the last one of each of the last
+  24 hours and 30 days that have one, and of every week. When space runs out, the oldest ones go first.
+- **Photos that are only in iCloud,** if Photos is set to "Optimize Mac Storage".
+- **Other cloud services** such as Dropbox, Google Drive or OneDrive.
+- **Files that are only in iCloud and too large for the free space on this Mac.** They are left out and named.
+- **Most files that change while they are being read.** The copy can be a mixture of old and new, and Backfetch reports
+  this only for disk images, encrypted containers and the disks of virtual machines.
+- **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are there, but does
+  not re-read their contents.
+- **Someone who takes over your Mac** may also be able to delete the backup.
+- **Trash, caches, logs and temporary files,** and what Xcode and package managers can make or download again.
 
-These places in the home folder are left out with either choice:
-
-| Left out | Why |
-|---|---|
-| `.Trash`<br>`Library/Mobile Documents/com~apple~CloudDocs/.Trash` | Files you have already thrown away |
-| `Library/Caches`<br>`Library/Containers/*/Data/Library/Caches`<br>`Library/Group Containers/*/Library/Caches`<br>`.cache` | Temporary copies that apps make again |
-| `Library/Containers/*/Data/tmp` | Temporary files of apps |
-| `Library/Logs`<br>`Library/Containers/*/Data/Library/Logs` | Technical records for troubleshooting |
-| `Library/CloudStorage` | Other cloud services, see above |
-| `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
-| `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
-| `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |
+**[All limits in detail](docs/limits.md),** with every place that is left out.
 
 ## New versions
 
@@ -106,20 +79,18 @@ Once a day, the app asks GitHub for the number of the latest version, so that th
 It sends nothing about you or your Mac, but GitHub sees your IP address. [docs/PRIVACY.md](docs/PRIVACY.md) says what else
 leaves your Mac, and what stays on it.
 
-## Removing Backfetch
+## Documentation
 
-1. In the settings, click "Turn Backfetch Off…". This ends the hourly backups and the opening at login.
-2. Quit Backfetch in its menu, and move the app to the Trash.
-3. To remove the rest too, delete the folders `~/Library/Application Support/Backfetch` (settings) and
-   `~/Library/Caches/Backfetch`, and the file `~/Library/Preferences/app.backfetch.Backfetch.plist` if it is there.
-   In Finder, "Go to Folder…" in the menu "Go" opens such a path.
-4. The recovery key stays in the login keychain. **Delete it only if you have the recovery sheet at hand:** without
-   the key, nobody can open your backups any more. In the app Keychain Access, delete the entries named "Backfetch".
-
-Your backups stay where they are. To delete them as well, delete the backup folder on the disk or server.
-
-If you have deleted the app without turning it off, delete the files in `~/Library/LaunchAgents` whose names begin with
-`app.backfetch.`, and log out and in again.
+| Document | What it is about |
+|---|---|
+| [Limits](docs/limits.md) | What Backfetch does not cover, in detail |
+| [Privacy](docs/PRIVACY.md) | What leaves your Mac, and what stays on it |
+| [Repairing](docs/repairing.md) | What to do if Backfetch says that your backups are damaged |
+| [Removing](docs/removing.md) | How to remove Backfetch, and what stays |
+| [Plan](docs/plan.md) | The design, what is built and what comes next |
+| [Findings on iCloud](docs/icloud-findings.md) and [on restic](docs/restic-findings.md) | What was tested, and what was not |
+| [Architecture](docs/architecture.md) | How the code is organised |
+| [Release checklist](docs/release-checklist.md) | What is tried by hand before a release |
 
 ## Contributing
 

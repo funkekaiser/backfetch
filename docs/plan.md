@@ -9,7 +9,7 @@ background cannot read those by default and leave them out: about 16,000 files (
 
 How the code does it is in [architecture.md](architecture.md), test results are in
 [icloud-findings.md](icloud-findings.md) and [restic-findings.md](restic-findings.md), and gaps that users
-should know about are in the [README](../README.md#what-it-does-not-cover).
+should know about are in [limits.md](limits.md).
 
 ## What is built, and what comes next
 
@@ -197,7 +197,7 @@ other. The app never hides an outdated one behind a complete one.
 
 ## Known gaps
 
-Besides those in the README:
+Besides those in [limits.md](limits.md):
 
 - If one incomplete backup misses other files than the next, the later one can still replace it.
 - While the files do not fit on the backup disk, each try, up to 6 a day, writes until the disk is full, and also

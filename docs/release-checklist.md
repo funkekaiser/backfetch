@@ -8,7 +8,7 @@ this by hand before each release. Use generated files, except where it says othe
 - [ ] The gate and the last weekly run of `stress` passed on GitHub. GitHub turns weekly runs off when a public
       repository had no commit for 60 days.
 - [ ] `make spike` passes: restic can still read iCloud-only files, also when launchd starts it.
-- [ ] `README.md` describes what this version does and does not cover.
+- [ ] `README.md` and `docs/limits.md` describe what this version does and does not cover.
 - [ ] `docs/PRIVACY.md` and the privacy page of the website are still true: does the app send or store anything new?
 
 Then tag the commit on `main`. The tag is the only place for the version:

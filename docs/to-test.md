@@ -34,7 +34,8 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] Something on another disk, in a folder that is left out, and a new file: the window says so and names the place.
 - [ ] Several selected items: the first one is shown.
 - [ ] With two places: the button for the other one. With the disk of the first one disconnected too.
-- [ ] While a restore is running: its window comes to the front, and the restore goes on.
+- [ ] While a restore is running: its window comes to the front, and the restore goes on. The same with backups opened
+      with a typed recovery key, and while the panel for the new folder is open.
 - [ ] With two copies of the app on the Mac, and on macOS 15, 26 and 27.
 
 ## Before the beta

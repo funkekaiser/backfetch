@@ -293,4 +293,57 @@ struct FinderRestoreTests {
         app.restoreWindowClosed()
         #expect(app.restore.item == nil)
     }
+
+    /// The home folder is in it, so "not in the backups" would be wrong.
+    @Test(arguments: ["/", "/Users"])
+    func aFolderAroundTheHomeFolderShowsTheHomeFolder(path: String) async {
+        let model = await model(path, isFolder: true)
+        #expect(!model.isItemOutside && model.folder == mac.home)
+        #expect(model.items?.isEmpty == false)
+    }
+
+    /// Then the file may be exactly what was missed.
+    @Test func incompleteBackupsAreNamedAsAPossibleReason() async {
+        let model = await model("\(mac.home)/a.txt")
+        #expect(model.snapshots?.contains { !$0.isComplete } == true)
+        let text = model.noVersionsText(of: "\(mac.home)/a.txt", place: "T7")
+        #expect(text.contains("It may be new") && text.contains("backups are incomplete"))
+    }
+
+    /// Typing the recovery key again takes long, and a list of missing files is nowhere else.
+    @Test func whatCannotBeShownAgainStaysInTheWindow() async throws {
+        let item = FinderItem(path: "\(mac.home)/a.txt", isFolder: false)
+        let place = URL(filePath: "/b")
+        let missing = RestoreResult.incomplete(missed: [], reason: nil)
+        for (work, stays) in [
+            (RestoreModel.Work.none, false), (.done(.complete, place), false),
+            (.done(missing, place), true), (.stopped(place), true), (.failed("x"), true),
+        ] {
+            let restore = RestoreModel(backups: backend, mac: mac, work: work)
+            let app = AppModel(backend: backend, mac: mac, restore: restore)
+            app.showInRestore(item, selection: nil)
+            #expect((app.restore === restore) == stays, "\(work)")
+        }
+
+        let app = AppModel(backend: backend, mac: mac)
+        app.showInRestore(TestBackend())
+        let others = app.restore
+        app.showInRestore(item, selection: nil)
+        #expect(app.restore === others)
+        app.restoreWindowClosed()
+        app.showInRestore(item, selection: nil)
+        #expect(app.restore.item == item)
+    }
+
+    /// The restore would go on without a window, and quitting would not warn about it.
+    @Test func aCallWhileTheUserChoosesAFolderChangesNothing() async throws {
+        let app = AppModel(backend: backend, mac: mac)
+        let restore = app.restore
+        await restore.load()
+        mac.onPick = {
+            app.showInRestore(.init(path: "/Users/a", isFolder: false), selection: nil)
+        }
+        restore.pickPlaceAndRestore()
+        #expect(app.restore === restore && restore.isRunning)
+    }
 }

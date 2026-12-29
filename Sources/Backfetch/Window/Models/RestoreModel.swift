@@ -44,6 +44,8 @@ final class RestoreModel {
     @ObservationIgnored private let backups: any StoredBackups
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var restoring: Task<Void, Never>?
+    /// Whether the panel for the new folder is open. Finder can still call meanwhile.
+    @ObservationIgnored private(set) var isChoosingPlace = false
     /// What the last restore was asked for.
     @ObservationIgnored private var requested: [String] = []
 
@@ -80,7 +82,10 @@ final class RestoreModel {
         }
         guard let snapshots, let newest = snapshots.first else { return }
         if let item {
-            isItemOutside = !snapshots.contains { $0.paths.contains(where: item.path.isInside) }
+            // A folder around the home folder is not outside: what is in it is backed up.
+            isItemOutside = !snapshots.contains {
+                $0.paths.contains { item.path.isInside($0) || $0.isInside(item.path) }
+            }
             if !isItemOutside {
                 folder =
                     item.isFolder
@@ -169,7 +174,11 @@ final class RestoreModel {
 
     /// What to say if a search has found no version of a file.
     func noVersionsText(of path: String, place: String?) -> String {
-        "No version of this file was found in \(backups(in: place)). \(reasonMissing(path))"
+        let mayBeMissed =
+            selection?.reasonLeftOut(path, home: home) == nil
+            && snapshots?.contains { !$0.isComplete } == true
+        return "No version of this file was found in \(backups(in: place)). \(reasonMissing(path))"
+            + (mayBeMissed ? " Some backups are incomplete, so they may also have missed it." : "")
     }
 
     private func backups(in place: String?) -> String {
@@ -227,11 +236,15 @@ final class RestoreModel {
     }
 
     private func pickPlaceAndRestore(_ paths: [String], from snapshot: Snapshot) {
+        isChoosingPlace = true
+        defer { isChoosingPlace = false }
         guard
             let place = mac.pickFolder(
                 message: "Backfetch makes a new folder there. It never changes files that exist.",
                 button: "Restore Here")
         else { return }
+        // At once, so that nothing takes the window before the task begins.
+        work = .running(nil)
         restoring = Task { await restore(paths, from: snapshot, into: place) }
     }
 

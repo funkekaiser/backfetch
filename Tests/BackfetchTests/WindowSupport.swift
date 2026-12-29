@@ -189,6 +189,8 @@ final class TestMac: Mac {
     let home: String
     let reducesMotion = true
     var folder: URL? = URL(filePath: "/Volumes/Disk", directoryHint: .isDirectory)
+    /// What happens while the panel is open.
+    var onPick: () -> Void = {}
     var doesPrint = true
     var secrets: [String] = []
     var copied: [String] = []
@@ -200,7 +202,10 @@ final class TestMac: Mac {
     init(home: String = DemoData.home) { self.home = home }
 
     func offer(_ service: FinderService) {}
-    func pickFolder(message: String, button: String) -> URL? { folder }
+    func pickFolder(message: String, button: String) -> URL? {
+        onPick()
+        return folder
+    }
     func pickItems(message: String, button: String) -> [URL] { [] }
     func showInFinder(_ urls: [URL]) { inFinder = urls }
     func openFullDiskAccess() {}

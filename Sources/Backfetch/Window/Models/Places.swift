@@ -23,6 +23,9 @@ final class Places {
     /// Those with something to restore from, also if the menu shows nothing else about them.
     var restorable: [AppModel] { [first, second].filter(\.canOpenRestore) }
 
+    /// Those with backups of this Mac, where an item from Finder can be.
+    var searchable: [AppModel] { [first, second].filter(\.hasBackups) }
+
     /// Has the restore window of the first place show existing backups, whichever setup they were opened in: it is
     /// the one that there always is.
     func showInRestore(_ others: any StoredBackups) { first.showInRestore(others) }

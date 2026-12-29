@@ -141,6 +141,27 @@ struct PlacesTests {
         #expect(places.first.searchedPlace == nil)
     }
 
+    /// Backups opened with a typed key are not those of this Mac.
+    @Test func onlyPlacesWithBackupsOfThisMacAreSearchedForAnItem() async throws {
+        await show(complete, complete)
+        #expect(places.searchable.map(\.place) == [.first, .second])
+        await backend.damageSettings()
+        await secondBackend.damageSettings()
+        await places.refresh()
+        places.showInRestore(HangingBackups())
+        let restore = places.first.restore
+        await restore.load()
+        let snapshot = try #require(restore.snapshot)
+        let work = Task {
+            await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b"))
+        }
+        while !restore.isRunning { await Task.yield() }
+        #expect(places.restorable.map(\.place) == [.first, .second])
+        #expect(places.searchable.map(\.place) == [.second])
+        work.cancel()
+        await work.value
+    }
+
     /// They can be opened in the setup of either place, also before there is a second one.
     @Test func aRestoreOfOtherBackupsStaysInTheMenu() async throws {
         await show(complete, .notSetUp)

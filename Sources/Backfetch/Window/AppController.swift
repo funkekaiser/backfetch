@@ -179,7 +179,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             let item = await Task.detached { [home = mac.home] in
                 FinderItem(at: path, home: home)
             }.value
-            if let place = places.restorable.first?.place {
+            if let place = places.searchable.first?.place {
                 await show(item, from: place)
             } else {
                 open(.setup)
@@ -190,7 +190,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func show(_ item: FinderItem, from place: Place) async {
         let model = places[place]
         let selection = (try? await model.backend.settings())?.selection
-        if !model.restore.isRunning {
+        if !model.keepsRestore {
             window(.restore, place)?.close()
             model.showInRestore(item, selection: selection)
         }
@@ -233,7 +233,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .restore:
             // Only for an item from Finder, for which nobody has chosen a place.
             let others = model.restore.item.map { item in
-                places.restorable.filter { $0.place != place }.map { other in
+                places.searchable.filter { $0.place != place }.map { other in
                     OtherPlace(name: other.restoreName ?? "") { [weak self] in
                         Task { await self?.show(item, from: other.place) }
                     }

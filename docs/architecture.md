@@ -229,6 +229,10 @@ from an NFS server without an extension or an administrator, so a small one runs
 - `VolumeFolder` is where it is mounted, in the temporary folder of the user and so in no backup. A lock on it tells the
   next start whether a crash has left it.
 
+Known limit: if the app crashes, the port is free, and macOS tries to reach the server for some seconds more. Another
+program of the same user could answer instead and keep the volume, with contents of its own. It learns nothing from the
+backups that way. The app's next start removes such a volume.
+
 `scripts/try-volume.sh` shows made-up backups in Finder.
 
 ## Decisions
@@ -309,11 +313,13 @@ from an NFS server without an extension or an administrator, so a small one runs
 | The list of libraries in restic is read from its binary | it cannot be out of date, and it has checksums for the downloads of the licences |
 | The comments in the source files that are in restic are searched for other owners | some libraries contain code of others and name them only there. What is not named in full anywhere is in `packaging/restic-notices.txt`, which has to be looked at again for each restic |
 | Warnings are errors, Swift 6 language mode | the compiler finds data races |
+| The volume comes over TCP on this Mac and not over a Unix socket | with a socket, macOS always calls the server "<" |
+| The server listens until a connection has shown the secret that only macOS gets from us. It serves this one, and ends all others | other programs can connect to a port. If the first one were taken, or the port were free earlier, another program could stand in between and get the secret |
+| The volume is mounted with `mount(2)` and not with `mount_nfs` | that takes the address for the name of the server |
+| The server answers within 3 seconds, if only with "try later" | after 5 seconds without an answer, macOS begins to take the server for gone, and removes the volume some seconds later, also in the middle of a copy |
+| When restic has failed, the volume gives that error for 45 seconds before it tries again | after "try later", macOS asks again only after up to 30 seconds. An error that was forgotten by then would never reach the program, which would wait for ever |
+| The volume leaves 4 GB free, twice as much as a backup | a backup that downloads files stops when space is short, and must not be stopped by somebody who looks at old files |
+| At most 100 files of the volume are open or being fetched | a program may have 256. When they ran out, reads waited for ever, and the volume could not be ejected |
+| The colour of a tag is added to a file or folder that has only its name | on a network volume, Finder seems to draw only the colour |
 
 Add a row when a choice would otherwise puzzle the next reader, and for every library.
-| The volume comes over TCP on this Mac and not over a Unix socket | with a socket, macOS always calls the server "<" |
-| The server takes one connection, the one of macOS, and then stops listening | other programs could connect to a port. Until then, a secret that only macOS gets from us protects the contents |
-| The volume is mounted with `mount(2)` and not with `mount_nfs` | that takes the address for the name of the server |
-| macOS waits for the server without a limit, but we answer within 20 seconds, if only with "try later" | with a limit, a slow server would look like a damaged file. If the app is gone, macOS removes the volume after a few seconds |
-| At most 100 files of the volume are open | a program may have 256. When they ran out, reads waited for ever, and the volume could not be ejected |
-| The colour of a tag is added to a file or folder that has only its name | on a network volume, Finder seems to draw only the colour |

@@ -41,34 +41,41 @@ final class VolumeContents: @unchecked Sendable {
     private static let smallFile: Int64 = 2_000_000
     private static let filesAtOnce = 32
     private static let bytesAtOnce: Int64 = 16_000_000
-    /// Each takes one of the 256 files that a program may have open.
+    /// Complete or coming. Each takes one of the 256 files that a program may have open.
     private static let mostFiles = 100
     private static let mostBytes: Int64 = 2_000_000_000
-    /// In seconds. How long nothing may arrive.
-    private static let patience: TimeInterval = 120
 
     /// For what is just being fetched. Outside of the home folder, so it is in no backup.
     private let folder: URL
     private let repository: Repository
     private let jobs: VolumeJobs
+    /// In seconds. How long nothing may arrive.
+    private let patience: TimeInterval
     /// Bytes that may be used on this Mac.
     private let freeSpace: @Sendable () -> Int64
     /// Those that are complete or coming.
     private var stored: [(node: VolumeNode, lastRead: SuspendingClock.Instant)] = []
 
     init(
-        folder: URL, repository: Repository, jobs: VolumeJobs,
+        folder: URL, repository: Repository, jobs: VolumeJobs, patience: TimeInterval = 120,
         freeSpace: @escaping @Sendable () -> Int64
     ) {
         self.folder = folder
         self.repository = repository
         self.jobs = jobs
+        self.patience = patience
         self.freeSpace = freeSpace
     }
 
     var isEmpty: Bool { stored.isEmpty }
 
     func read(_ node: VolumeNode, from start: UInt64, count: Int) -> Result {
+        let result = stored(node, from: start, count: count)
+        node.isAwaited = result == .notYet
+        return result
+    }
+
+    private func stored(_ node: VolumeNode, from start: UInt64, count: Int) -> Result {
         let size = UInt64(node.data.map { Int64($0.count) } ?? node.entry.size)
         guard start < size else { return .bytes([]) }
         let end = min(start + UInt64(count), size)
@@ -124,25 +131,22 @@ final class VolumeContents: @unchecked Sendable {
         let nodes = node.mustBeAlone || node.entry.size > Self.smallFile ? [node] : neighbours(node)
         let needed = nodes.reduce(0) { $0 + $1.entry.size }
         makeRoom(files: nodes.count, bytes: needed)
-        let isAnythingComing = stored.contains {
-            if case .coming = $0.node.stored { true } else { false }
+        // Too many are coming, or were not read yet.
+        guard stored.count + nodes.count <= Self.mostFiles else { return .notYet }
+        let willThereBeRoom = stored.contains {
+            if case .coming = $0.node.stored { true } else { $0.node.isAwaited }
         }
         // What is coming has not used all of its space yet.
         let coming = stored.reduce(Int64(0)) {
             if case .coming = $1.node.stored { $0 + $1.node.entry.size } else { $0 }
         }
         guard freeSpace() - coming >= needed else {
-            if isAnythingComing { return .notYet }
-            node.failure = (.noSpace, .now)
-            return .failed(.noSpace)
+            return willThereBeRoom ? .notYet : .failed(.noSpace)
         }
 
         let name = folder.appending(path: UUID().uuidString)
         if nodes.count == 1, node.mustBeAlone || node.entry.size > Self.smallFile {
-            guard let file = Self.create(name) else {
-                node.failure = (.unreadable, .now)
-                return .failed(.unreadable)
-            }
+            guard let file = Self.create(name) else { return .failed(.unreadable) }
             let download = Download(file: file)
             begin([node], download)
             fetchAlone(node, path: path, snapshotID: source.snapshotID, into: name, file, download)
@@ -187,7 +191,8 @@ final class VolumeContents: @unchecked Sendable {
             .folding(options: .caseInsensitive, locale: nil)
     }
 
-    /// Removes what was not read for longest, but no large file that somebody may be reading right now.
+    /// Removes what was not read for longest, but no large file that somebody may be reading right now, and nothing
+    /// that somebody waits for: it would be fetched again and again if many files are read at the same time.
     private func makeRoom(files: Int, bytes: Int64) {
         var usedBytes = stored.reduce(0) { $0 + $1.node.entry.size }
         for old in stored.sorted(by: { $0.lastRead < $1.lastRead }) {
@@ -196,9 +201,11 @@ final class VolumeContents: @unchecked Sendable {
                 || freeSpace() < bytes
             guard isTooMuch else { return }
             let isLarge = old.node.entry.size > Self.smallFile
-            guard case .complete = old.node.stored,
-                !isLarge || old.lastRead.duration(to: .now) > .seconds(5)
-            else { continue }
+            let pause =
+                old.node.isAwaited ? VolumeNode.longestPause : isLarge ? .seconds(5) : .zero
+            guard case .complete = old.node.stored, old.lastRead.duration(to: .now) > pause else {
+                continue
+            }
             old.node.stored = .no
             stored.removeAll { $0.node === old.node }
             usedBytes -= old.node.entry.size
@@ -218,13 +225,19 @@ final class VolumeContents: @unchecked Sendable {
         var repository = repository
         let shouldStop = repository.shouldStop
         let progress = Mutex((size: Int64(0), time: SuspendingClock.now))
-        repository.shouldStop = {
+        let isFull = Mutex(false)
+        repository.shouldStop = { [freeSpace, patience] in
             if let reason = shouldStop() { return reason }
             if download.isAbandoned { return "nobody reads it any more" }
+            // Others can fill the disk meanwhile.
+            if freeSpace() < 0 {
+                isFull.withLock { $0 = true }
+                return "no space"
+            }
             let size = Self.size(of: file)
             return progress.withLock { last in
                 if size != last.size { last = (size, .now) }
-                let isStuck = last.time.duration(to: .now) > .seconds(Self.patience)
+                let isStuck = last.time.duration(to: .now) > .seconds(patience)
                 return isStuck ? "no answer" : nil
             }
         }
@@ -241,30 +254,42 @@ final class VolumeContents: @unchecked Sendable {
             unlink(name.path)
             return {
                 self.finish(node, isRight ? file : nil)
-                if !isRight, !download.isAbandoned { node.failure = (.unreadable, .now) }
+                if !isRight, !download.isAbandoned {
+                    node.failure = (isFull.withLock { $0 } ? .noSpace : .unreadable, .now)
+                }
             }
         }
     }
 
     private func fetchTogether(_ nodes: [VolumeNode], snapshotID: String, into target: URL) {
         let paths = nodes.compactMap(\.path)
+        // Even at 100 KB per second it has to be enough.
+        let timeLimit =
+            patience + Double(nodes.reduce(0) { $0 + $1.entry.size }) / 100_000
         jobs.add(isForContents: true) { [repository, folder] in
             let files: [FileHandle?]
+            var isAnswering = true
             do {
                 try repository.restoreContents(
                     paths, from: snapshotID, into: target, temporaryFolder: folder,
-                    // Even at 100 KB per second it has to be enough.
-                    timeLimit: Self.patience + Double(Self.bytesAtOnce) / 100_000)
+                    timeLimit: timeLimit)
                 files = nodes.map { Self.restored($0, in: target) }
             } catch {
                 // Some of them can be right, but not even their size would say which.
                 files = nodes.map { _ in nil }
+                if case RepositoryError.noAnswer = error { isAnswering = false }
             }
             try? FileManager.default.removeItem(at: target)
-            return {
+            return { [isAnswering] in
                 for (node, file) in zip(nodes, files) {
                     self.finish(node, file)
-                    if file == nil { node.mustBeAlone = true }
+                    guard file == nil else { continue }
+                    // One damaged file spoils all of them. But if restic hangs, it would do so for each.
+                    if isAnswering {
+                        node.mustBeAlone = true
+                    } else {
+                        node.failure = (.unreadable, .now)
+                    }
                 }
             }
         }

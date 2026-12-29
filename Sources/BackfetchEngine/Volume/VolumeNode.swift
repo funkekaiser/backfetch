@@ -34,6 +34,8 @@ final class VolumeNode: @unchecked Sendable {
     var isLoading = false
     var isLoaded = false
     private(set) var children: [VolumeNode] = []
+    /// What the folder shows, made by ``VolumeTree/list(_:)`` when it is needed.
+    var list: [VolumeNode]?
     /// Counts the changes of the list.
     private(set) var version: UInt32 = 0
     private var byName: [Data: VolumeNode] = [:]
@@ -44,8 +46,10 @@ final class VolumeNode: @unchecked Sendable {
     var stored = VolumeContents.Stored.no
     /// Fetching it together with others did not work.
     var mustBeAlone = false
+    /// Somebody was told to wait and has not got anything since.
+    var isAwaited = false
 
-    /// Why and when the last try to load it has failed.
+    /// Why and when restic has failed to load it.
     var failure: (error: NFSError, time: SuspendingClock.Instant)?
     /// The file `._<name>` for its attributes, once somebody has asked for it.
     var attributeFile: VolumeNode?
@@ -66,15 +70,20 @@ final class VolumeNode: @unchecked Sendable {
 
     var isFolder: Bool { entry.kind == .folder }
 
-    /// A failure counts for a few seconds, so that all who are waiting hear of it, and is then tried again.
+    /// Longer than macOS waits after "try later" until it asks again, which is at most 30 seconds.
+    static let longestPause: Duration = .seconds(45)
+
+    /// A failure counts until all who are waiting have heard of it, and is then tried again. Otherwise restic would
+    /// be started again and again, and nobody would ever get the error.
     var recentFailure: NFSError? {
-        guard let failure, failure.time.duration(to: .now) < .seconds(5) else { return nil }
+        guard let failure, failure.time.duration(to: .now) < Self.longestPause else { return nil }
         return failure.error
     }
 
     /// Replaces the whole list.
     func setChildren(_ children: [VolumeNode]) {
         self.children = children
+        list = nil
         byName = Dictionary(children.map { ($0.name, $0) }) { first, _ in first }
         byText = Dictionary(
             children.compactMap { child in
@@ -92,12 +101,9 @@ final class VolumeNode: @unchecked Sendable {
     /// In front of the name of the file with the attributes of another one.
     static let attributePrefix = Data("._".utf8)
 
-    /// The child whose attributes a file with this name has. macOS takes every "._X" next to an "X" for that. So a
-    /// real file with such a name would, if we showed it, make "X" impossible to copy.
-    func childWithAttributes(in name: Data) -> VolumeNode? {
-        guard name.starts(with: Self.attributePrefix), let child = child(name.dropFirst(2)) else {
-            return nil
-        }
-        return child.entry.attributes.isEmpty && byName[name] == nil ? nil : child
+    /// The child whose attributes macOS would look for in a file with this name: "X" for "._X". So a real file with
+    /// such a name is never shown. It would give "X" wrong attributes, or make it impossible to copy.
+    func ownerOfAttributes(in name: Data) -> VolumeNode? {
+        name.starts(with: Self.attributePrefix) ? child(name.dropFirst(2)) : nil
     }
 }

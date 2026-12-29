@@ -112,6 +112,53 @@ struct VolumeTests {
         }
     }
 
+    /// macOS takes "._X" for the attributes of "X". One that is shown would give "X" wrong ones.
+    @Test func hidesFilesThatLookLikeAttributes() async throws {
+        let backups = try MadeUpBackups()
+        let folder = backups.home.appending(path: "Documents")
+        try backups.write("real", to: "Documents/._a.txt")
+        try backups.write("b", to: "Documents/b.txt")
+        try setAttribute("x", Data([1]), on: folder.appending(path: "b.txt"))
+        try backups.write("real", to: "Documents/._b.txt")
+        try backups.backUp()
+        try await backups.withVolume { _, volume in
+            let copy = try MadeUpBackups.newest(in: volume).appending(path: "Home Folder/Documents")
+            #expect(try namesOfTheSystem(in: copy) == [".", "..", "._b.txt", "a.txt", "b.txt"])
+            let error = #expect(throws: POSIXFailure.self) {
+                try readFile(copy.appending(path: "._a.txt"))
+            }
+            #expect(error?.code == ENOENT)
+            #expect(try attributes(of: copy.appending(path: "a.txt")) == [:])
+            #expect(try attributes(of: copy.appending(path: "b.txt")) == ["x": Data([1])])
+        }
+    }
+
+    /// macOS asks for a long list in hundreds of parts, and everything else waits while one is made.
+    @Test func makesTheListOfAFolderOnlyOnce() {
+        let folder = VolumeNode(
+            id: 0, name: Data(), parent: nil, entry: .ours(.folder, modified: .now))
+        let jobs = VolumeJobs(lock: NSCondition())
+        let runner = ResticRunner(
+            executable: URL(filePath: "/nowhere"), repository: "", password: "",
+            cacheDirectory: URL(filePath: "/nowhere"))
+        let tree = VolumeTree(
+            moments: [], repository: Repository(restic: runner), jobs: jobs,
+            listLimit: .seconds(300))
+        func child(_ name: String) -> VolumeNode {
+            VolumeNode(
+                id: 1, name: Data(name.utf8), parent: folder, entry: .ours(.file, modified: .now))
+        }
+        func place(_ list: [VolumeNode]) -> UnsafePointer<VolumeNode>? {
+            list.withUnsafeBufferPointer(\.baseAddress)
+        }
+        folder.setChildren([child("a"), child("b")])
+        let first = tree.list(folder)
+        let second = tree.list(folder)
+        #expect(place(first) == place(second))
+        folder.setChildren([child("c")])
+        #expect(tree.list(folder).map(\.name) == [Data("c".utf8)])
+    }
+
     /// A disk allows names that are three times as long as in NFS. One would hide the whole folder.
     @Test func shortensNamesThatAreTooLong() async throws {
         let backups = try MadeUpBackups()
@@ -208,6 +255,94 @@ struct VolumeTests {
         }
     }
 
+    /// Otherwise another program could take the port over, and macOS would send the secret to it.
+    @Test func nobodyCanGetBetweenMacOSAndTheServer() throws {
+        let backups = try MadeUpBackups()
+        try backups.backUp()
+        let server = try backups.server()
+        let end = DispatchSemaphore(value: 0)
+        server.start { end.signal() }
+        defer {
+            server.disconnect()
+            end.wait()
+        }
+        // One that only asks for nothing, one that never finishes, one that guesses, and more than have a place.
+        let first = try #require(connection(to: server.port))
+        defer { close(first) }
+        #expect(try answer(from: first, to: 0, [], user: getuid()) == 0)
+        let slow = try #require(connection(to: server.port))
+        defer { close(slow) }
+        #expect(send(slow, [0x80, 0], 2, 0) == 2)
+        let guessing = try #require(connection(to: server.port))
+        defer { close(guessing) }
+        let guess = Array(repeating: UInt8(0), count: server.rootHandle.count)
+        try call(1, guess, user: getuid(), from: guessing)
+        #expect(isEnded(guessing))
+        for _ in 0..<20 { close(try #require(connection(to: server.port))) }
+
+        let thief = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(thief) }
+        var on: Int32 = 1
+        setsockopt(thief, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
+        #expect(withAddress(of: server.port) { bind(thief, $0, $1) } == -1)
+        #expect(errno == EADDRINUSE)
+
+        let folder = try VolumeFolder(name: "Volume", in: backups.volumes)
+        defer { folder.remove() }
+        try NFSMount.mount(
+            name: "Volume", port: server.port, root: server.rootHandle, at: folder.mountPoint,
+            isHidden: true)
+        let file = try MadeUpBackups.newest(in: folder.mountPoint)
+            .appending(path: "Home Folder/Documents/a.txt")
+        #expect(try readFile(file) == Data("hello".utf8))
+        // Now only macOS is left.
+        #expect(isEnded(first))
+        #expect(isEnded(slow))
+        #expect(connection(to: server.port) == nil)
+    }
+
+    /// The first message can come in pieces, and the next one directly behind it.
+    @Test func takesMessagesInPieces() throws {
+        let backups = try MadeUpBackups()
+        let server = try backups.server()
+        server.start {}
+        defer { server.disconnect() }
+        let client = try #require(connection(to: server.port))
+        defer { close(client) }
+        let message = callMessage(1, server.rootHandle, user: getuid())
+        let both = message + message
+        for part in [both[..<3], both[3..<50], both[50..<(message.count + 9)]] {
+            #expect(send(client, Array(part), part.count, 0) == part.count)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        #expect(try receiveAnswer(from: client) == 0)
+        let rest = Array(both[(message.count + 9)...])
+        #expect(send(client, rest, rest.count, 0) == rest.count)
+        #expect(try receiveAnswer(from: client) == 0)
+    }
+
+    @Test func aConnectionThatNeverReadsHoldsNothingUp() async throws {
+        let backups = try MadeUpBackups()
+        let server = try backups.server()
+        server.start {}
+        let client = try #require(connection(to: server.port))
+        let message = callMessage(1, server.rootHandle, user: getuid())
+        // Until the server ends it, because its answers do not fit any more.
+        let isEnded = Mutex(false)
+        Thread.detachNewThread {
+            while send(client, message, message.count, 0) == message.count {}
+            isEnded.withLock { $0 = true }
+        }
+        do {
+            try await wait { isEnded.withLock { $0 } }
+        } catch {
+            shutdown(client, SHUT_RDWR)
+            throw error
+        }
+        server.disconnect()
+        close(client)
+    }
+
     /// Whoever is quicker than macOS, or gets hold of the handle, must not see anything.
     @Test func theServerRefusesStrangersAndChanges() throws {
         let backups = try MadeUpBackups()
@@ -280,6 +415,124 @@ struct VolumeTests {
             #expect(error?.code == ENOSPC)
             #expect(try readFile(copy.appending(path: "a.txt")) == Data("hello".utf8))
         }
+    }
+
+    /// The volume has to give way before a backup does.
+    @Test func stopsFetchingWhenTheDiskGetsFull() async throws {
+        #expect(BackupVolume.reserve > DownloadPlan.floor)
+        var backups = try MadeUpBackups()
+        try backups.scratch.writeRandomFile("home/Documents/large", megabytes: 30)
+        try backups.backUp()
+        backups.runner = try backups.steppingIn(
+            """
+            case "$*" in *" dump "*)
+              for i in $(seq 300); do
+                head -c 50000 /dev/zero >> "$target"; touch "$folder/begun"; sleep 0.1
+              done
+              exit 0 ;;
+            esac
+            """)
+        let begun = backups.scratch.url.appending(path: "begun").path
+        // Somebody else needs the space as soon as the file is coming.
+        let volume = backups.volume(freeSpace: {
+            FileManager.default.fileExists(atPath: begun) ? -1 : 1_000_000_000
+        })
+        try await backups.withVolume(volume) { _, folder in
+            let copy = try MadeUpBackups.newest(in: folder)
+                .appending(path: "Home Folder/Documents/large")
+            let error = #expect(throws: POSIXFailure.self) { try readFile(copy) }
+            #expect(error?.code == ENOSPC)
+        }
+    }
+
+    /// A program may have 256 open files, and a backup in the same one needs some of them.
+    @Test func neverHasMoreThanAHundredFilesOpen() async throws {
+        let backups = try MadeUpBackups()
+        // Such a size tells the files from those of other tests.
+        let size = 7919
+        for folder in 1...12 {
+            for number in 1...40 {
+                try backups.write(
+                    String(repeating: "x", count: size), to: "Pictures/\(folder)/\(number)")
+            }
+        }
+        try backups.backUp()
+        func openFiles() -> Int {
+            (0..<getdtablesize()).count {
+                var info = stat()
+                // Ours have no name any more.
+                return fstat($0, &info) == 0 && info.st_size == size && info.st_nlink == 0
+            }
+        }
+        try await backups.withVolume { _, volume in
+            let pictures = try MadeUpBackups.newest(in: volume)
+                .appending(path: "Home Folder/Pictures")
+            let done = Mutex(0)
+            let most = try await withThrowingTaskGroup(of: Int.self) { group in
+                for folder in 1...12 {
+                    for number in [1, 40] {
+                        group.addTask {
+                            try await onOwnThread { _ in
+                                defer { done.withLock { $0 += 1 } }
+                                return try readFile(
+                                    pictures.appending(path: "\(folder)/\(number)")
+                                ).count
+                            }
+                        }
+                    }
+                }
+                var most = 0
+                while done.withLock({ $0 }) < 24 {
+                    most = max(most, openFiles())
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                for try await count in group { #expect(count == size) }
+                return max(most, openFiles())
+            }
+            #expect((1...100).contains(most))
+        }
+    }
+
+    /// macOS removes a volume whose server says nothing for some seconds.
+    @Test func staysWhileResticIsSlow() async throws {
+        var backups = try MadeUpBackups()
+        try backups.backUp()
+        backups.runner = try backups.steppingIn(#"case "$*" in *" restore "*) sleep 25 ;; esac"#)
+        try await backups.withVolume { volume, folder in
+            let time = try MadeUpBackups.newest(in: folder)
+            let file = time.appending(path: "Home Folder/Documents/a.txt")
+            #expect(try readFile(file) == Data("hello".utf8))
+            #expect(volume.state == .mounted(folder, areSomeUnreadable: false))
+        }
+    }
+
+    /// With "try later", macOS asks again only after a while. The error must still be there then.
+    @Test(arguments: ["tree", "restore", "dump"])
+    func aHangingResticIsAnErrorInTheEnd(command: String) async throws {
+        var backups = try MadeUpBackups()
+        try backups.scratch.writeRandomFile("home/Documents/large", megabytes: 3)
+        try backups.backUp()
+        backups.runner = try backups.steppingIn(
+            #"case "$*" in *" \#(command) "*) echo x >> "$folder/starts"; exec sleep 600 ;; esac"#)
+        try await backups.withVolume(backups.volume(patience: 8)) { volume, folder in
+            let home = try MadeUpBackups.newest(in: folder).appending(path: "Home Folder")
+            let name = command == "dump" ? "large" : "a.txt"
+            let result = Mutex<Int32?>(nil)
+            Thread.detachNewThread {
+                var code: Int32 = 0
+                do {
+                    _ = try readFile(home.appending(path: "Documents/\(name)"))
+                } catch {
+                    code = (error as? POSIXFailure)?.code ?? -1
+                }
+                result.withLock { $0 = code }
+            }
+            try await wait(seconds: 150) { result.withLock { $0 != nil } }
+            #expect(result.withLock { $0 } == EIO)
+            #expect(volume.state == .mounted(folder, areSomeUnreadable: false))
+        }
+        let starts = try Data(contentsOf: backups.scratch.url.appending(path: "starts"))
+        #expect(starts.count == 2, "only one start of restic")
     }
 
     /// The other files have to stay readable, and a damaged one must never look shorter or empty.
@@ -452,27 +705,59 @@ extension MadeUpBackups {
     }
 }
 
-/// A connection to a port on this Mac, or nil if nobody takes it.
-private func connection(to port: UInt16) -> Int32? {
-    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+/// Also those that Foundation leaves out.
+private func namesOfTheSystem(in folder: URL) throws -> [String] {
+    guard let stream = opendir(folder.path) else { throw POSIXFailure("opendir") }
+    defer { closedir(stream) }
+    var names: [String] = []
+    while let entry = readdir(stream) {
+        names.append(
+            withUnsafeBytes(of: entry.pointee.d_name) {
+                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+            })
+    }
+    return names.sorted()
+}
+
+private func withAddress(
+    of port: UInt16, _ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32
+) -> Int32 {
     var address = sockaddr_in()
     address.sin_family = sa_family_t(AF_INET)
     address.sin_port = port.bigEndian
     address.sin_addr.s_addr = inet_addr("127.0.0.1")
-    let result = withUnsafePointer(to: &address) {
+    return withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            body($0, socklen_t(MemoryLayout<sockaddr_in>.size))
         }
     }
-    if result == 0 { return descriptor }
-    close(descriptor)
-    return nil
 }
 
-/// Sends one call as macOS does, and returns the first number of the answer: 0, or the error.
-private func answer(
-    from client: Int32, to procedure: UInt32, _ handle: [UInt8], user: UInt32?
-) throws -> UInt32 {
+/// A connection to a port on this Mac, or nil if nobody takes it.
+private func connection(to port: UInt16) -> Int32? {
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    guard withAddress(of: port, { connect(descriptor, $0, $1) }) == 0 else {
+        close(descriptor)
+        return nil
+    }
+    var on: Int32 = 1
+    setsockopt(
+        descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    var limit = timeval(tv_sec: 60, tv_usec: 0)
+    setsockopt(
+        descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+    return descriptor
+}
+
+/// Whether the other side has ended a connection. Waits for that.
+private func isEnded(_ connection: Int32) -> Bool {
+    var byte: UInt8 = 0
+    let count = recv(connection, &byte, 1, 0)
+    return count == 0 || count < 0 && errno == ECONNRESET
+}
+
+/// One call as macOS sends it.
+private func callMessage(_ procedure: UInt32, _ handle: [UInt8], user: UInt32?) -> [UInt8] {
     var call = NFSWriter()
     call.add(1, 0, 2, 100_003, 3, procedure)
     if let user {
@@ -490,10 +775,25 @@ private func answer(
     var message = NFSWriter()
     message.add(1 << 31 | UInt32(call.bytes.count))
     message.add(call)
-    #expect(send(client, message.bytes, message.bytes.count, 0) == message.bytes.count)
+    return message.bytes
+}
 
-    var limit = timeval(tv_sec: 60, tv_usec: 0)
-    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+private func call(
+    _ procedure: UInt32, _ handle: [UInt8], user: UInt32?, from client: Int32
+) throws {
+    let message = callMessage(procedure, handle, user: user)
+    #expect(send(client, message, message.count, 0) == message.count)
+}
+
+/// Sends one call, and returns the first number of the answer: 0, or the error.
+private func answer(
+    from client: Int32, to procedure: UInt32, _ handle: [UInt8], user: UInt32?
+) throws -> UInt32 {
+    try call(procedure, handle, user: user, from: client)
+    return try receiveAnswer(from: client)
+}
+
+private func receiveAnswer(from client: Int32) throws -> UInt32 {
     func receive(_ count: Int) throws -> [UInt8] {
         var buffer = [UInt8](repeating: 0, count: count)
         try #require(recv(client, &buffer, count, MSG_WAITALL) == count)
@@ -501,6 +801,8 @@ private func answer(
     }
     var header = NFSReader(try receive(4))
     var reader = NFSReader(try receive(Int(try header.number() & 0x7FFF_FFFF)))
-    for _ in 0..<6 { _ = try reader.number() }
-    return try reader.number()
+    // The answer to the empty call has nothing after its beginning.
+    for _ in 0..<5 { _ = try reader.number() }
+    let status = try reader.number()
+    return (try? reader.number()) ?? status
 }

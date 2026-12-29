@@ -24,6 +24,8 @@ public final class BackupVolume: Sendable {
     /// See ``NFSMount``. Tests must not open anything in Finder.
     private let isHidden: Bool
     private let listLimit: Duration
+    /// In seconds. See ``VolumeContents``.
+    private let patience: TimeInterval
     private let freeSpace: (@Sendable () -> Int64)?
     private let current = Mutex<(state: State, server: VolumeServer?)>((.stopped, nil))
 
@@ -38,7 +40,8 @@ public final class BackupVolume: Sendable {
 
     init(
         repository: Repository, place: String, folder: URL, isHidden: Bool = false,
-        listLimit: Duration = .seconds(5 * 60), freeSpace: (@Sendable () -> Int64)? = nil
+        listLimit: Duration = .seconds(5 * 60), patience: TimeInterval = 120,
+        freeSpace: (@Sendable () -> Int64)? = nil
     ) {
         var repository = repository
         // It leaves nothing behind that it would have to tidy up.
@@ -47,6 +50,7 @@ public final class BackupVolume: Sendable {
         self.folder = folder
         self.isHidden = isHidden
         self.listLimit = listLimit
+        self.patience = patience
         self.freeSpace = freeSpace
         name = VolumeLayout.volumeName(for: place)
     }
@@ -117,10 +121,12 @@ public final class BackupVolume: Sendable {
                 jobs: jobs,
                 tree: VolumeTree(
                     moments: VolumeLayout.moments(for: snapshots, timeZone: .current),
-                    repository: repository, jobs: jobs, listLimit: listLimit),
+                    repository: repository, jobs: jobs, listLimit: listLimit,
+                    // Nobody should wait for a folder as long as for a file.
+                    folderLimit: patience / 2),
                 contents: VolumeContents(
                     folder: folder.contents, repository: repository, jobs: jobs,
-                    freeSpace: freeSpace ?? { Self.usableSpace(at: contents) }))
+                    patience: patience, freeSpace: freeSpace ?? { Self.usableSpace(at: contents) }))
             current.withLock { $0.server = server }
             // From here on, the end of the connection tidies up, whatever ends it.
             ours = nil
@@ -152,11 +158,13 @@ public final class BackupVolume: Sendable {
         }
     }
 
-    /// Without the space that a Mac needs to work.
+    /// The space that a Mac needs to work. More than for a backup, so that the volume gives way first.
+    static let reserve = 2 * BackupWatch.floor
+
     private static func usableSpace(at path: String) -> Int64 {
         var info = statfs()
         guard statfs(path, &info) == 0 else { return 0 }
-        return Int64(info.f_bavail) * Int64(info.f_bsize) - BackupWatch.floor
+        return Int64(info.f_bavail) * Int64(info.f_bsize) - reserve
     }
 }
 

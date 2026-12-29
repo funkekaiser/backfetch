@@ -46,11 +46,28 @@ struct MadeUpBackups {
 
     func volume(
         place: String = "T7", listLimit: Duration = .seconds(300),
+        patience: TimeInterval = 120,
         freeSpace: @escaping @Sendable () -> Int64 = { 1_000_000_000 }
     ) -> BackupVolume {
         BackupVolume(
             repository: repository, place: place, folder: volumes, isHidden: true,
-            listLimit: listLimit, freeSpace: freeSpace)
+            listLimit: listLimit, patience: patience, freeSpace: freeSpace)
+    }
+
+    /// Only the server, without mounting it.
+    func server() throws -> VolumeServer {
+        let jobs = VolumeJobs(lock: NSCondition())
+        let moments = VolumeLayout.moments(
+            for: try repository.readableSnapshots().snapshots, timeZone: .current)
+        let contents = scratch.url.appending(path: "contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        return try VolumeServer(
+            jobs: jobs,
+            tree: VolumeTree(
+                moments: moments, repository: repository, jobs: jobs, listLimit: .seconds(300)),
+            contents: VolumeContents(
+                folder: contents, repository: repository, jobs: jobs,
+                freeSpace: { 1_000_000_000 }))
     }
 
     /// Where the volumes are mounted.

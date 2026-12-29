@@ -53,6 +53,13 @@ struct NFSWriter {
     }
 
     mutating func add(_ other: NFSWriter) { bytes += other.bytes }
+
+    /// All of it as it is sent: in one part, with its size and the mark of the last part in front.
+    var asMessage: [UInt8] {
+        var header = NFSWriter()
+        header.add(1 << 31 | UInt32(bytes.count))
+        return header.bytes + bytes
+    }
 }
 
 /// The errors of NFS that we use. macOS passes most of them on under the same number.

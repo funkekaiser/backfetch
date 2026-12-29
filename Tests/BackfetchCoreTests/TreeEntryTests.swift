@@ -38,6 +38,7 @@ import Testing
         #""name":"a","type":"file","content":["00"]"#,
         #""name":"a","type":"file","size":3,"content":[]"#,
         #""name":"a","type":"file","size":3"#,
+        #""name":"a","type":"file","size":-5"#,
         #""name":"a","type":"new""#,
         #""name":"a","type":"symlink""#,
         #""name":"a/b","type":"dir""#,

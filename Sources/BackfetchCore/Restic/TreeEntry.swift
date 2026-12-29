@@ -63,13 +63,14 @@ public struct TreeEntry: Equatable, Sendable {
                 throw UnknownFormat("the date \(node.mtime)")
             }
             // restic leaves out a size of 0.
-            if kind == .file, (node.size ?? 0 > 0) != (node.content?.isEmpty == false) {
+            let size = node.size ?? 0
+            if kind == .file, size < 0 || (size > 0) != (node.content?.isEmpty == false) {
                 throw UnknownFormat("the size of \(node.name)")
             }
             let target = node.linktargetRaw ?? node.linktarget.map { Data($0.utf8) }
             if kind == .link, target == nil { throw UnknownFormat("the link \(node.name)") }
             return TreeEntry(
-                name: name, kind: kind, size: kind == .file ? node.size ?? 0 : 0,
+                name: name, kind: kind, size: kind == .file ? size : 0,
                 modified: Timestamp.date(time), isExecutable: node.mode & 0o100 != 0,
                 linkTarget: target ?? Data(),
                 attributes: (node.extendedAttributes ?? [])

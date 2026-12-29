@@ -11,8 +11,6 @@ final class VolumeTree: @unchecked Sendable {
         case failed(NFSError)
     }
 
-    /// In seconds. A server can be slow, but a program that waits for a folder should not wait for ever.
-    private static let folderLimit: TimeInterval = 60
     /// The longest name that NFS allows, in bytes. A Mac disk allows three times as much.
     private static let longestName = 255
 
@@ -20,6 +18,8 @@ final class VolumeTree: @unchecked Sendable {
     private let jobs: VolumeJobs
     /// How old the list of backups may become. It is read again when somebody looks at the volume.
     private let listLimit: Duration
+    /// In seconds. A server can be slow, but a program that waits for a folder should not wait for ever.
+    private let folderLimit: TimeInterval
     /// Each one at the position of its ID. They stay until the volume goes, because macOS remembers the IDs.
     private var nodes: [VolumeNode] = []
     private var isReadingList = false
@@ -30,11 +30,12 @@ final class VolumeTree: @unchecked Sendable {
 
     init(
         moments: [VolumeLayout.Moment], repository: Repository, jobs: VolumeJobs,
-        listLimit: Duration
+        listLimit: Duration, folderLimit: TimeInterval = 60
     ) {
         self.repository = repository
         self.jobs = jobs
         self.listLimit = listLimit
+        self.folderLimit = folderLimit
         root = VolumeNode(id: 0, name: Data(), parent: nil, entry: .ours(.folder, modified: .now))
         nodes = [root]
         show(moments)
@@ -62,7 +63,10 @@ final class VolumeTree: @unchecked Sendable {
             }
             let id = source.snapshotID
             load(
-                node, read: { try $0.tree(in: id, folder: path, timeLimit: Self.folderLimit) },
+                node,
+                read: { [folderLimit] in
+                    try $0.tree(in: id, folder: path, timeLimit: folderLimit)
+                },
                 show: { self.show($0, in: node, source: source, path: path == "/" ? "" : path) })
         }
         return .notYet
@@ -149,7 +153,9 @@ final class VolumeTree: @unchecked Sendable {
     /// The file for the attributes of another one, if that has any.
     func attributeFile(of node: VolumeNode) -> VolumeNode? {
         if let file = node.attributeFile { return file }
-        guard let parent = node.parent, node.name.count <= Self.longestName - 2 else { return nil }
+        guard let parent = node.parent, !node.entry.attributes.isEmpty,
+            node.name.count <= Self.longestName - 2
+        else { return nil }
         let data = AttributeFile.contents(of: node.entry.attributes)
         let file = add(
             VolumeNode.attributePrefix + node.name, to: parent,
@@ -160,14 +166,13 @@ final class VolumeTree: @unchecked Sendable {
     }
 
     /// What a folder shows. The files for attributes have to be in it: once macOS has the whole list, it never asks
-    /// for others.
+    /// for others. The list is kept, because macOS asks for a long one in hundreds of parts.
     func list(_ folder: VolumeNode) -> [VolumeNode] {
-        let children = folder.children
-        return children.filter { folder.childWithAttributes(in: $0.name) == nil }
-            + children.filter {
-                folder.childWithAttributes(in: VolumeNode.attributePrefix + $0.name) != nil
-            }
-            .compactMap(attributeFile)
+        if let list = folder.list { return list }
+        let shown = folder.children.filter { folder.ownerOfAttributes(in: $0.name) == nil }
+        let list = shown + shown.compactMap(attributeFile)
+        folder.list = list
+        return list
     }
 
     // MARK: - Backups

@@ -4,12 +4,14 @@ import Foundation
 
 /// Answers macOS when somebody looks at the volume: a small NFS server (version 3, RFC 1813) that only reads.
 ///
-/// It listens on this Mac only and takes exactly one connection, the one that macOS makes while we mount the
-/// volume. After that nobody can connect any more, so other programs only get what the volume lets them have.
-/// Whoever is quicker than macOS learns nothing, without the secret in ``rootHandle``.
+/// It listens on this Mac only and serves exactly one connection: the first that knows the secret in ``rootHandle``,
+/// which only macOS gets from us. After that nobody can connect any more, so other programs only get what the volume
+/// lets them have.
 final class VolumeServer: @unchecked Sendable {
-    /// In seconds. macOS waits for 60, and then takes the connection for broken.
-    private static let longestWait: Duration = .seconds(20)
+    /// After 5 seconds without an answer, macOS begins to take the server for gone, and soon removes the volume.
+    private static let longestWait: Duration = .seconds(3)
+    /// How many may be connected before macOS has shown that it is the right one.
+    private static let mostStrangers = 8
 
     /// The address of the server on this Mac.
     let port: UInt16
@@ -46,7 +48,7 @@ final class VolumeServer: @unchecked Sendable {
         let result = withUnsafeMutablePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 // The system chooses the port.
-                bind(listener, $0, size) == 0 && listen(listener, 1) == 0
+                bind(listener, $0, size) == 0 && listen(listener, Int32(Self.mostStrangers)) == 0
                     && getsockname(listener, $0, &size) == 0
             }
         }
@@ -65,15 +67,15 @@ final class VolumeServer: @unchecked Sendable {
     /// Waits for macOS on a thread of its own, and serves it until the volume is gone. Then calls `onEnd`.
     func start(onEnd: @escaping @Sendable () -> Void) {
         Thread.detachNewThread {
-            if let connection = self.accept() {
+            if var connection = self.accept() {
                 Thread.detachNewThread { self.answerWaiting() }
-                while let message = Self.receive(from: connection) { self.handle(message) }
+                self.serve(&connection)
                 self.lock.withLock {
                     self.isEnded = true
                     self.connection = -1
                     self.lock.broadcast()
                 }
-                close(connection)
+                close(connection.descriptor)
             }
             self.stop()
             onEnd()
@@ -100,51 +102,78 @@ final class VolumeServer: @unchecked Sendable {
         }
     }
 
-    private func accept() -> Int32? {
-        defer { close(listener) }
+    /// Waits for whoever knows the secret. Until then we keep listening. Otherwise another program could connect first,
+    /// take over the port, and get the secret from macOS.
+    private func accept() -> NFSConnection? {
+        var strangers: [NFSConnection] = []
+        defer {
+            close(listener)
+            for stranger in strangers { close(stranger.descriptor) }
+        }
         while !lock.withLock({ jobs.isStopping }) {
-            var event = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
-            guard poll(&event, 1, 100) > 0 else { continue }
-            let connection = Darwin.accept(listener, nil, nil)
-            guard connection >= 0 else { continue }
-            _ = fcntl(connection, F_SETFD, FD_CLOEXEC)
-            var on: Int32 = 1
-            let size = socklen_t(MemoryLayout<Int32>.size)
-            setsockopt(connection, IPPROTO_TCP, TCP_NODELAY, &on, size)
-            setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &on, size)
-            lock.withLock { self.connection = connection }
-            return connection
+            var events = ([listener] + strangers.map(\.descriptor)).map {
+                pollfd(fd: $0, events: Int16(POLLIN), revents: 0)
+            }
+            guard poll(&events, UInt32(events.count), 100) > 0 else { continue }
+            for index in strangers.indices.reversed() where events[index + 1].revents != 0 {
+                switch greet(&strangers[index]) {
+                case .isMacOS: return strangers.remove(at: index)
+                case .isUnknown: break
+                case .isStranger: close(strangers.remove(at: index).descriptor)
+                }
+            }
+            guard events[0].revents != 0, let next = NFSConnection(acceptedFrom: listener) else {
+                continue
+            }
+            // Whoever fills all places can only prevent that the volume is mounted.
+            if strangers.count == Self.mostStrangers { close(strangers.removeFirst().descriptor) }
+            strangers.append(next)
         }
         return nil
     }
 
+    private enum Greeting {
+        case isMacOS
+        case isUnknown
+        case isStranger
+    }
+
+    /// Reads what has arrived, without waiting. The only call that is answered without the secret is the empty one,
+    /// with which macOS begins.
+    private func greet(_ connection: inout NFSConnection) -> Greeting {
+        guard connection.receive(canWait: false) else { return .isStranger }
+        while let message = try? connection.nextMessage() {
+            guard let call = try? NFSCall(message), call.isForNFS else { return .isStranger }
+            if call.procedure == NFSCall.Procedure.nothing.rawValue {
+                let answer = call.answer.asMessage
+                let count = Darwin.send(
+                    connection.descriptor, answer, answer.count, MSG_DONTWAIT)
+                guard count == answer.count else { return .isStranger }
+                continue
+            }
+            var arguments = call.arguments
+            guard let handle = try? arguments.bytes(), hasSecret(handle) else {
+                return .isStranger
+            }
+            lock.withLock { self.connection = connection.descriptor }
+            self.handle(message)
+            return .isMacOS
+        }
+        // None of the first calls of macOS is as long.
+        return connection.waitingBytes <= 4096 ? .isUnknown : .isStranger
+    }
+
     // MARK: - Messages
 
-    /// One call, or nil at the end. A call can come in several parts, each with its size in front of it.
-    private static func receive(from connection: Int32) -> [UInt8]? {
-        func read(_ count: Int) -> [UInt8]? {
-            var buffer = [UInt8](repeating: 0, count: count)
-            var done = 0
-            while done < count {
-                let result = buffer.withUnsafeMutableBytes {
-                    Darwin.recv(connection, $0.baseAddress?.advanced(by: done), count - done, 0)
-                }
-                if result < 0, errno == EINTR { continue }
-                guard result > 0 else { return nil }
-                done += result
+    /// Until the connection ends or something wrong arrives.
+    private func serve(_ connection: inout NFSConnection) {
+        repeat {
+            do {
+                while let message = try connection.nextMessage() { handle(message) }
+            } catch {
+                return
             }
-            return buffer
-        }
-        var message: [UInt8] = []
-        while true {
-            guard let header = read(4) else { return nil }
-            let size = header.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-            let count = Int(size & 0x7FFF_FFFF)
-            // Nothing that we answer needs more.
-            guard message.count + count <= 1 << 20, let part = read(count) else { return nil }
-            message += part
-            if size >> 31 == 1 { return message }
-        }
+        } while connection.receive(canWait: true)
     }
 
     private func handle(_ message: [UInt8]) {
@@ -161,17 +190,17 @@ final class VolumeServer: @unchecked Sendable {
 
     /// While holding the lock.
     private func send(_ answer: NFSWriter) {
-        var writer = NFSWriter()
-        writer.add(1 << 31 | UInt32(answer.bytes.count))
-        writer.add(answer)
-        var rest = writer.bytes[...]
+        var rest = answer.asMessage[...]
         while !rest.isEmpty, connection >= 0 {
             let count = rest.withUnsafeBytes {
                 Darwin.send(connection, $0.baseAddress, $0.count, 0)
             }
             if count < 0, errno == EINTR { continue }
-            // The connection is gone, and the thread that reads from it notices that.
-            guard count > 0 else { return }
+            // It is gone, or nobody has read from it for seconds. The thread that reads from it notices the end.
+            guard count > 0 else {
+                shutdown(connection, SHUT_RDWR)
+                return
+            }
             rest = rest.dropFirst(count)
         }
     }
@@ -204,10 +233,12 @@ final class VolumeServer: @unchecked Sendable {
         return secret + writer.bytes
     }
 
+    private func hasSecret(_ handle: [UInt8]) -> Bool {
+        handle.count == secret.count + 8 && handle.starts(with: secret)
+    }
+
     private func node(for handle: [UInt8]) throws -> VolumeNode {
-        guard handle.count == secret.count + 8, handle.starts(with: secret) else {
-            throw NFSError.badHandle
-        }
+        guard hasSecret(handle) else { throw NFSError.badHandle }
         var reader = NFSReader(Array(handle.dropFirst(secret.count)))
         guard let node = tree.node(try reader.long()) else { throw NFSError.badHandle }
         return node
@@ -321,7 +352,7 @@ final class VolumeServer: @unchecked Sendable {
     private func find(_ name: Data, in folder: VolumeNode) -> VolumeNode? {
         if name == Data(".".utf8) { return folder }
         if name == Data("..".utf8) { return folder.parent ?? folder }
-        if let owner = folder.childWithAttributes(in: name) { return tree.attributeFile(of: owner) }
+        if let owner = folder.ownerOfAttributes(in: name) { return tree.attributeFile(of: owner) }
         return folder.child(name)
     }
 
@@ -335,16 +366,21 @@ final class VolumeServer: @unchecked Sendable {
         if hasAttributes { limit = Int(try arguments.number()) }
         guard start == 0 || version == UInt64(folder.version) else { throw NFSError.oldPosition }
 
-        let entries =
-            [(Data(".".utf8), folder), (Data("..".utf8), folder.parent ?? folder)]
-            + tree.list(folder).map { ($0.name, $0) }
+        let first = [(Data(".".utf8), folder), (Data("..".utf8), folder.parent ?? folder)]
+        let list = tree.list(folder)
+        let count = first.count + list.count
         addAttributes(of: folder, to: &writer, isOptional: true)
         writer.add(long: UInt64(folder.version))
         // The beginning of the answer and its end count too.
         var size = 200
-        var position = Int(min(start, UInt64(entries.count)))
-        while position < entries.count {
-            let (name, node) = entries[position]
+        var position = Int(min(start, UInt64(count)))
+        while position < count {
+            let (name, node) =
+                if position < first.count {
+                    first[position]
+                } else {
+                    (list[position - first.count].name, list[position - first.count])
+                }
             var entry = NFSWriter()
             entry.add(1)
             entry.add(long: node.id + 1)
@@ -360,7 +396,7 @@ final class VolumeServer: @unchecked Sendable {
             writer.add(entry)
             position += 1
         }
-        writer.add(0, position == entries.count ? 1 : 0)
+        writer.add(0, position == count ? 1 : 0)
     }
 
     private func addAttributes(

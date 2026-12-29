@@ -19,7 +19,9 @@ together, tested with stand-ins for launchd and the Keychain, and also with the 
 [made-up files](try-out.md), except for clicks in the real windows and a second place. This document describes the goal. What is still to
 be built, in this order:
 
-1. **The menu item for the volume with all backups,** and trying it in Finder.
+1. **The menu item for the volume with all backups,** and trying it in Finder. With it, the app has to call
+   `BackupVolume.removeLeftovers()` when it starts: after a crash, a few files from the backups can still be in the
+   temporary folder, readable only by the user.
 2. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 3. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
@@ -241,10 +243,12 @@ Besides those in the README:
   backup tries it again.
 
 - The volume in Finder leaves out sockets, devices and what restic itself does not save. A real file "._X" next to an "X"
-  is not shown, because macOS takes it for the attributes of "X". Names of more than 255 bytes are shortened, and
+  is not shown, because macOS takes it for the attributes of "X". If "X" has attributes, a file with these is there
+  instead. Names of more than 255 bytes are shortened, and
   those of more than 253 bytes lose their attributes. Copies have the usual permissions, and hard links become separate
-  files. The restore window has none of these limits except restic's.
-- To read a file on the volume, this Mac needs as much free space as the file has, and 2 GB more.
+  files. Dates before 1970 are shown as 1970, and those after February 2106 as that. `cp -Rp` in Terminal also copies
+  the "._" files with the attributes, Finder does not. The restore window has none of these limits except restic's.
+- To read a file on the volume, this Mac needs as much free space as the file has, and 4 GB more.
 - While a program reads from the volume, Finder cannot eject it, like any other disk.
 
 **Not tested yet:** the volume with the backups in real Finder windows, two backups at the same time with real iCloud files, and their memory on a Mac with 8 GB (one first backup of

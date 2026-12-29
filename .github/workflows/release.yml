@@ -112,7 +112,10 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Backfetch $VERSION" \
-            --notes "Not tested yet. Go through docs/release-checklist.md, then replace this text and publish." \
+            --notes "Not tested yet. Go through docs/release-checklist.md, then replace this line and publish.
+
+          The source code of exactly this version is below, under Assets, and at
+          https://github.com/$GH_REPO/tree/$GITHUB_REF_NAME" \
             "Backfetch-$VERSION.zip" "Backfetch-$VERSION.zip.sha256"
         env:
           VERSION: ${{ needs.tag.outputs.version }}

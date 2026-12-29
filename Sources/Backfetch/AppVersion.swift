@@ -17,4 +17,19 @@ enum AppVersion {
     static func text(for info: [String: Any]) -> String {
         number(in: info).map { "Backfetch \($0)" } ?? "Backfetch, development version"
     }
+
+    // MARK: Pages about this version
+
+    private static let repository = "https://github.com/funkekaiser/backfetch"
+
+    /// The source code. For a development version, the newest there is.
+    static func source(of version: String? = number) -> URL? {
+        URL(string: version.map { "\(repository)/tree/v\($0)" } ?? repository)
+    }
+
+    /// What this version sends and stores.
+    static func privacyNotice(of version: String? = number) -> URL? {
+        let branch = version.map { "v\($0)" } ?? "main"
+        return URL(string: "\(repository)/blob/\(branch)/docs/PRIVACY.md")
+    }
 }

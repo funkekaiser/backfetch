@@ -1,79 +1,82 @@
-restic contains Go and these libraries. The numbers name the texts below that belong to each.
-The source code of a library is at https://proxy.golang.org/<name>/@v/<version>.zip, with
-"!" and the small letter for each capital letter. That of Go is at https://go.dev/dl/.
+restic 0.20.0 is built with Go and these libraries. The numbers say
+which of the texts below belong to each.
 
-Go go1.27.4: 1, 2
-cloud.google.com/go v0.123.0: 3, 4
-cloud.google.com/go/auth v0.24.1-0.20261001053825-dbc26066f70a: 3
-cloud.google.com/go/auth/oauth2adapt v0.3.1: 3
-cloud.google.com/go/compute/metadata v0.10.0: 3
-cloud.google.com/go/iam v1.14.0: 3
-cloud.google.com/go/monitoring v1.30.0: 3
-cloud.google.com/go/storage v1.69.0: 3
-github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.1: 5
-github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.14.1: 5
-github.com/Azure/azure-sdk-for-go/sdk/internal v1.12.0: 5
-github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.1: 6
-github.com/AzureAD/microsoft-authentication-library-for-go v1.8.0: 7
-github.com/Backblaze/blazer v0.9.0: 8
-github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.35.0: 3
-github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.57.0: 3
-github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.57.0: 3
-github.com/ProtonMail/go-crypto v1.5.2: 9, 2
-github.com/anacrolix/fuse v0.3.1: 10, 11
-github.com/apache/arrow-go/v18 v18.7.0: 12, 13
-github.com/cenkalti/backoff/v4 v4.3.0: 14
-github.com/cespare/xxhash/v2 v2.3.0: 15
-github.com/cloudflare/circl v1.6.3: 16, 17
-github.com/cpuguy83/go-md2man/v2 v2.0.6: 18
-github.com/dustin/go-humanize v1.0.1: 19
-github.com/elithrar/simple-scrypt v1.4.1: 20
-github.com/felixge/httpsnoop v1.1.0: 21
-github.com/go-logr/logr v1.4.4: 22
-github.com/go-logr/stdr v1.2.2: 3
-github.com/goccy/go-json v0.10.6: 23
-github.com/golang-jwt/jwt/v5 v5.3.1: 24
-github.com/google/flatbuffers v25.12.19+incompatible: 3, 25
-github.com/google/s2a-go v0.1.11: 3
-github.com/google/uuid v1.6.0: 26
-github.com/googleapis/enterprise-certificate-proxy v0.3.25: 3
-github.com/googleapis/gax-go/v2 v2.27.0: 27
-github.com/hashicorp/golang-lru/v2 v2.0.7: 28, 29
-github.com/klauspost/compress v1.20.3: 30, 31, 32, 33, 34, 35, 36, 37, 15
-github.com/klauspost/cpuid/v2 v2.4.0: 36
-github.com/klauspost/crc32 v1.3.0: 38
-github.com/kr/fs v0.1.0: 38
-github.com/kylelemons/godebug v1.1.0: 3
-github.com/minio/crc64nvme v1.1.1: 3
-github.com/minio/md5-simd v1.1.2: 3, 9
-github.com/minio/minio-go/v7 v7.4.1: 3, 39
-github.com/ncw/swift/v2 v2.0.5: 40
-github.com/peterbourgon/unixtransport v0.0.7: 3
-github.com/philhofer/fwd v1.2.0: 41
-github.com/pierrec/lz4/v4 v4.1.28: 32
-github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c: 42
-github.com/pkg/errors v0.9.1: 43
-github.com/pkg/sftp v1.13.11: 44
-github.com/pkg/xattr v0.4.12: 45
-github.com/restic/chunker v0.5.0: 46
-github.com/rs/xid v1.6.0: 47
-github.com/russross/blackfriday/v2 v2.1.0: 48
-github.com/spf13/cobra v1.10.2: 49
-github.com/spf13/pflag v1.0.10: 50
-github.com/tinylib/msgp v1.6.4: 51
-github.com/zeebo/xxh3 v1.1.0: 52
-go.opentelemetry.io/auto/sdk v1.2.1: 3
-go.opentelemetry.io/contrib/detectors/gcp v1.45.0: 53
-go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.68.0: 53
-go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.69.0: 53
-go.opentelemetry.io/otel v1.47.0: 53
-go.opentelemetry.io/otel/log v1.47.0: 53
-go.opentelemetry.io/otel/metric v1.47.0: 53
-go.opentelemetry.io/otel/sdk v1.47.0: 53
-go.opentelemetry.io/otel/sdk/metric v1.47.0: 53
-go.opentelemetry.io/otel/trace v1.47.0: 53
-go.uber.org/automaxprocs v1.6.0: 54
-go.yaml.in/yaml/v3 v3.0.5: 55, 56
+The source code of Go is at https://go.dev/dl/. That of a library is at
+https://proxy.golang.org/<name>/@v/<version>.zip, where each capital letter
+becomes "!" and the small letter.
+
+Go go1.27.4: 1, 2, 3, 4, 5, 6, 7, 8
+cloud.google.com/go v0.123.0: 9, 10
+cloud.google.com/go/auth v0.24.1-0.20261001053825-dbc26066f70a: 9
+cloud.google.com/go/auth/oauth2adapt v0.3.1: 9
+cloud.google.com/go/compute/metadata v0.10.0: 9
+cloud.google.com/go/iam v1.14.0: 9
+cloud.google.com/go/monitoring v1.30.0: 9
+cloud.google.com/go/storage v1.69.0: 9
+github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.1: 11
+github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.14.1: 11
+github.com/Azure/azure-sdk-for-go/sdk/internal v1.12.0: 11
+github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.1: 12
+github.com/AzureAD/microsoft-authentication-library-for-go v1.8.0: 13
+github.com/Backblaze/blazer v0.9.0: 14
+github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.35.0: 9
+github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.57.0: 9
+github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.57.0: 9
+github.com/ProtonMail/go-crypto v1.5.2: 15, 2, 16, 17, 18, 19
+github.com/anacrolix/fuse v0.3.1: 20, 21
+github.com/apache/arrow-go/v18 v18.7.0: 22, 23
+github.com/cenkalti/backoff/v4 v4.3.0: 24
+github.com/cespare/xxhash/v2 v2.3.0: 25
+github.com/cloudflare/circl v1.6.3: 26, 27
+github.com/cpuguy83/go-md2man/v2 v2.0.6: 28
+github.com/dustin/go-humanize v1.0.1: 29
+github.com/elithrar/simple-scrypt v1.4.1: 30
+github.com/felixge/httpsnoop v1.1.0: 31
+github.com/go-logr/logr v1.4.4: 32
+github.com/go-logr/stdr v1.2.2: 9
+github.com/goccy/go-json v0.10.6: 33, 34, 35
+github.com/golang-jwt/jwt/v5 v5.3.1: 36
+github.com/google/flatbuffers v25.12.19+incompatible: 9, 37
+github.com/google/s2a-go v0.1.11: 9
+github.com/google/uuid v1.6.0: 38
+github.com/googleapis/enterprise-certificate-proxy v0.3.25: 9
+github.com/googleapis/gax-go/v2 v2.27.0: 39
+github.com/hashicorp/golang-lru/v2 v2.0.7: 40, 41
+github.com/klauspost/compress v1.20.3: 42, 43, 44, 45, 46, 47, 48, 49, 25, 50
+github.com/klauspost/cpuid/v2 v2.4.0: 48
+github.com/klauspost/crc32 v1.3.0: 51
+github.com/kr/fs v0.1.0: 51
+github.com/kylelemons/godebug v1.1.0: 9
+github.com/minio/crc64nvme v1.1.1: 9, 52
+github.com/minio/md5-simd v1.1.2: 9, 15, 53
+github.com/minio/minio-go/v7 v7.4.1: 9, 54, 55
+github.com/ncw/swift/v2 v2.0.5: 56
+github.com/peterbourgon/unixtransport v0.0.7: 9
+github.com/philhofer/fwd v1.2.0: 57
+github.com/pierrec/lz4/v4 v4.1.28: 44
+github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c: 58
+github.com/pkg/errors v0.9.1: 59
+github.com/pkg/sftp v1.13.11: 60
+github.com/pkg/xattr v0.4.12: 61
+github.com/restic/chunker v0.5.0: 62
+github.com/rs/xid v1.6.0: 63
+github.com/russross/blackfriday/v2 v2.1.0: 64, 65
+github.com/spf13/cobra v1.10.2: 66
+github.com/spf13/pflag v1.0.10: 67
+github.com/tinylib/msgp v1.6.4: 68
+github.com/zeebo/xxh3 v1.1.0: 69
+go.opentelemetry.io/auto/sdk v1.2.1: 9
+go.opentelemetry.io/contrib/detectors/gcp v1.45.0: 70
+go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.68.0: 70
+go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.69.0: 70
+go.opentelemetry.io/otel v1.47.0: 70
+go.opentelemetry.io/otel/log v1.47.0: 70
+go.opentelemetry.io/otel/metric v1.47.0: 70
+go.opentelemetry.io/otel/sdk v1.47.0: 70
+go.opentelemetry.io/otel/sdk/metric v1.47.0: 70
+go.opentelemetry.io/otel/trace v1.47.0: 70
+go.uber.org/automaxprocs v1.6.0: 71
+go.yaml.in/yaml/v3 v3.0.5: 72, 73
 golang.org/x/crypto v0.58.0: 1, 2
 golang.org/x/exp v0.0.0-20260813180055-c1d0aacb2297: 1, 2
 golang.org/x/net v0.62.0: 1, 2
@@ -83,13 +86,14 @@ golang.org/x/sys v0.49.0: 1, 2
 golang.org/x/term v0.47.0: 1, 2
 golang.org/x/text v0.43.0: 1, 2
 golang.org/x/time v0.16.0: 1, 2
-google.golang.org/api v0.313.0: 57, 58
-google.golang.org/genproto v0.0.0-20261012220534-4341edf3f941: 3
-google.golang.org/genproto/googleapis/api v0.0.0-20261012220534-4341edf3f941: 3
-google.golang.org/genproto/googleapis/rpc v0.0.0-20261104224025-d1e00e9f33ab: 3
-google.golang.org/grpc v1.85.0: 3, 59
-google.golang.org/protobuf v1.36.12: 60, 2
-gopkg.in/ini.v1 v1.67.3: 61
+google.golang.org/api v0.313.0: 74, 75, 76
+google.golang.org/genproto v0.0.0-20261012220534-4341edf3f941: 9
+google.golang.org/genproto/googleapis/api v0.0.0-20261012220534-4341edf3f941: 9
+google.golang.org/genproto/googleapis/rpc v0.0.0-20261104224025-d1e00e9f33ab: 9
+google.golang.org/grpc v1.85.0: 9, 77
+google.golang.org/protobuf v1.36.12: 78, 2, 79, 80
+gopkg.in/ini.v1 v1.67.3: 81
+Others: 82
 
 ================================================================================
 Text 1
@@ -152,6 +156,332 @@ shall terminate as of the date such litigation is filed.
 
 ================================================================================
 Text 3
+================================================================================
+
+The field implementation in scalar_fiat.go is generated by the fiat-crypto
+project (https://github.com/mit-plv/fiat-crypto) at version v0.0.9 (23d2dbc)
+from a formally verified model.
+
+fiat-crypto code comes under the following license.
+
+    Copyright (c) 2015-2020 The fiat-crypto Authors. All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+        1. Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+    THIS SOFTWARE IS PROVIDED BY the fiat-crypto authors "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+    THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+    PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL Berkeley Software Design,
+    Inc. BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+    EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+    PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+Text 4
+================================================================================
+
+The code below was generated by Fiat Cryptography v0.1.6-63-g92ee794c2, and
+then manually formatted and optimized.
+
+word-by-word-montgomery --lang Go --no-wide-int
+--relax-primitive-carry-to-bitwidth 32,64 --cmovznz-by-mul --static
+--package-case flatcase --private-function-case camelCase --private-type-case
+camelCase --no-prefix-fiat --package-name nistec p256Ord 64
+2^256-2^224+2^192-89188191075325690597107910205041859247
+ mul square from_montgomery to_montgomery
+
+https://mit-plv.github.io/fiat-crypto/
+
+ Copyright (c) 2015-2020 the fiat-crypto authors (see the AUTHORS file)
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+
+ 	1. Redistributions of source code must retain the above copyright
+ 	notice, this list of conditions and the following disclaimer.
+
+ THIS SOFTWARE IS PROVIDED BY the fiat-crypto authors "AS IS"
+ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+ THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL Berkeley Software Design,
+ Inc. BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+Text 5
+================================================================================
+
+The original C code, the long comment, and the constants
+below are from FreeBSD's /usr/src/lib/msun/src/e_exp.c
+and came with this notice. The go code is a simplified
+version of the original C.
+
+====================================================
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================
+
+
+exp(x)
+Returns the exponential of x.
+
+Method
+  1. Argument reduction:
+     Reduce x to an r so that |r| <= 0.5*ln2 ~ 0.34658.
+     Given x, find r and integer k such that
+
+              x = k*ln2 + r,  |r| <= 0.5*ln2.
+
+     Here r will be represented as r = hi-lo for better
+     accuracy.
+
+  2. Approximation of exp(r) by a special rational function on
+     the interval [0,0.34658]:
+     Write
+         R(r**2) = r*(exp(r)+1)/(exp(r)-1) = 2 + r*r/6 - r**4/360 + ...
+     We use a special Remez algorithm on [0,0.34658] to generate
+     a polynomial of degree 5 to approximate R. The maximum error
+     of this polynomial approximation is bounded by 2**-59. In
+     other words,
+         R(z) ~ 2.0 + P1*z + P2*z**2 + P3*z**3 + P4*z**4 + P5*z**5
+     (where z=r*r, and the values of P1 to P5 are listed below)
+     and
+         |                  5          |     -59
+         | 2.0+P1*z+...+P5*z   -  R(z) | <= 2
+         |                             |
+     The computation of exp(r) thus becomes
+                            2*r
+             exp(r) = 1 + -------
+                           R - r
+                                r*R1(r)
+                    = 1 + r + ----------- (for better accuracy)
+                               2 - R1(r)
+     where
+                              2       4             10
+             R1(r) = r - (P1*r  + P2*r  + ... + P5*r   ).
+
+  3. Scale back to obtain exp(x):
+     From step 1, we have
+        exp(x) = 2**k * exp(r)
+
+Special cases:
+     exp(INF) is INF, exp(NaN) is NaN;
+     exp(-INF) is 0, and
+     for finite argument, only exp(0)=1 is exact.
+
+Accuracy:
+     according to an error analysis, the error is always less than
+     1 ulp (unit in the last place).
+
+Misc. info.
+     For IEEE double
+         if x >  7.09782712893383973096e+02 then exp(x) overflow
+         if x < -7.45133219101941108420e+02 then exp(x) underflow
+
+Constants:
+The hexadecimal values are the intended ones for the following
+constants. The decimal values may be used, provided that the
+compiler will convert from decimal to binary accurately enough
+to produce the hexadecimal values shown.
+
+================================================================================
+Text 6
+================================================================================
+
+The original C code, the long comment, and the constants
+below are from FreeBSD's /usr/src/lib/msun/src/e_log.c
+and came with this notice. The go code is a simpler
+version of the original C.
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================
+
+__ieee754_log(x)
+Return the logarithm of x
+
+Method :
+  1. Argument Reduction: find k and f such that
+		x = 2**k * (1+f),
+   where  sqrt(2)/2 < 1+f < sqrt(2) .
+
+  2. Approximation of log(1+f).
+Let s = f/(2+f) ; based on log(1+f) = log(1+s) - log(1-s)
+	 = 2s + 2/3 s**3 + 2/5 s**5 + .....,
+     	 = 2s + s*R
+     We use a special Reme algorithm on [0,0.1716] to generate
+a polynomial of degree 14 to approximate R.  The maximum error
+of this polynomial approximation is bounded by 2**-58.45. In
+other words,
+	        2      4      6      8      10      12      14
+    R(z) ~ L1*s +L2*s +L3*s +L4*s +L5*s  +L6*s  +L7*s
+(the values of L1 to L7 are listed in the program) and
+    |      2          14          |     -58.45
+    | L1*s +...+L7*s    -  R(z) | <= 2
+    |                             |
+Note that 2s = f - s*f = f - hfsq + s*hfsq, where hfsq = f*f/2.
+In order to guarantee error in log below 1ulp, we compute log by
+	log(1+f) = f - s*(f - R)		(if f is not too large)
+	log(1+f) = f - (hfsq - s*(hfsq+R)).	(better accuracy)
+
+3. Finally,  log(x) = k*Ln2 + log(1+f).
+		    = k*Ln2_hi+(f-(hfsq-(s*(hfsq+R)+k*Ln2_lo)))
+   Here Ln2 is split into two floating point number:
+		Ln2_hi + Ln2_lo,
+   where n*Ln2_hi is always exact for |n| < 2000.
+
+Special cases:
+log(x) is NaN with signal if x < 0 (including -INF) ;
+log(+INF) is +INF; log(0) is -INF with signal;
+log(NaN) is that NaN with no signal.
+
+Accuracy:
+according to an error analysis, the error is always less than
+1 ulp (unit in the last place).
+
+Constants:
+The hexadecimal values are the intended ones for the following
+constants. The decimal values may be used, provided that the
+compiler will convert from decimal to binary accurately enough
+to produce the hexadecimal values shown.
+
+================================================================================
+Text 7
+================================================================================
+
+The original C code and the long comment below are
+from FreeBSD's /usr/src/lib/msun/src/e_sqrt.c and
+came with this notice. The go code is a simplified
+version of the original C.
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================
+
+__ieee754_sqrt(x)
+Return correctly rounded sqrt.
+          -----------------------------------------
+          | Use the hardware sqrt if you have one |
+          -----------------------------------------
+Method:
+  Bit by bit method using integer arithmetic. (Slow, but portable)
+  1. Normalization
+     Scale x to y in [1,4) with even powers of 2:
+     find an integer k such that  1 <= (y=x*2**(2k)) < 4, then
+             sqrt(x) = 2**k * sqrt(y)
+  2. Bit by bit computation
+     Let q  = sqrt(y) truncated to i bit after binary point (q = 1),
+          i                                                   0
+                                    i+1         2
+         s  = 2*q , and      y  =  2   * ( y - q  ).          (1)
+          i      i            i                 i
+
+     To compute q    from q , one checks whether
+                 i+1       i
+
+                           -(i+1) 2
+                     (q + 2      )  <= y.                     (2)
+                       i
+                                                           -(i+1)
+     If (2) is false, then q   = q ; otherwise q   = q  + 2      .
+                            i+1   i             i+1   i
+
+     With some algebraic manipulation, it is not difficult to see
+     that (2) is equivalent to
+                            -(i+1)
+                     s  +  2       <= y                       (3)
+                      i                i
+
+     The advantage of (3) is that s  and y  can be computed by
+                                   i      i
+     the following recurrence formula:
+         if (3) is false
+
+         s     =  s  ,       y    = y   ;                     (4)
+          i+1      i          i+1    i
+
+     otherwise,
+                        -i                      -(i+1)
+         s     =  s  + 2  ,  y    = y  -  s  - 2              (5)
+          i+1      i          i+1    i     i
+
+     One may easily use induction to prove (4) and (5).
+     Note. Since the left hand side of (3) contain only i+2 bits,
+           it is not necessary to do a full (53-bit) comparison
+           in (3).
+  3. Final rounding
+     After generating the 53 bits result, we compute one more bit.
+     Together with the remainder, we can decide whether the
+     result is exact, bigger than 1/2ulp, or less than 1/2ulp
+     (it will never equal to 1/2ulp).
+     The rounding mode can be detected by checking whether
+     huge + tiny is equal to huge, and whether huge - tiny is
+     equal to huge for some floating point number "huge" and "tiny".
+
+
+Notes:  Rounding mode detection omitted. The constants "mask", "shift",
+and "bias" are found in src/math/bits.go
+
+================================================================================
+Text 8
+================================================================================
+
+Derived from Inferno's libkern/memmove-386.s (adapted for amd64)
+https://bitbucket.org/inferno-os/inferno-os/src/master/libkern/memmove-386.s
+
+        Copyright © 1994-1999 Lucent Technologies Inc. All rights reserved.
+        Revisions Copyright © 2000-2007 Vita Nuova Holdings Limited (www.vitanuova.com).  All rights reserved.
+        Portions Copyright 2009 The Go Authors. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+================================================================================
+Text 9
 ================================================================================
 
                                  Apache License
@@ -357,7 +687,7 @@ Text 3
    limitations under the License.
 
 ================================================================================
-Text 4
+Text 10
 ================================================================================
 
 Copyright (c) 2020 The Go Authors. All rights reserved.
@@ -389,7 +719,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 5
+Text 11
 ================================================================================
 
 MIT License
@@ -415,7 +745,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE
 
 ================================================================================
-Text 6
+Text 12
 ================================================================================
 
     MIT License
@@ -441,7 +771,7 @@ Text 6
     SOFTWARE
 
 ================================================================================
-Text 7
+Text 13
 ================================================================================
 
     MIT License
@@ -467,7 +797,7 @@ Text 7
     SOFTWARE
 
 ================================================================================
-Text 8
+Text 14
 ================================================================================
 
 Copyright 2016, the Blazer authors
@@ -485,7 +815,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-Text 9
+Text 15
 ================================================================================
 
 Copyright (c) 2009 The Go Authors. All rights reserved.
@@ -517,7 +847,58 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 10
+Text 16
+================================================================================
+
+Copyright 2014 Matthew Endsley
+All rights reserved
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted providing that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+Text 17
+================================================================================
+
+Copyright 2010 The Go Authors. All rights reserved.
+Copyright 2011 ThePiachu. All rights reserved.
+Use of this source code is governed by a BSD-style
+license that can be found in the LICENSE file.
+
+================================================================================
+Text 18
+================================================================================
+
+Copyright (C) 2019 ProtonTech AG
+
+================================================================================
+Text 19
+================================================================================
+
+Copyright 2023 Proton AG. All rights reserved.
+Use of this source code is governed by a BSD-style
+license that can be found in the LICENSE file.
+
+================================================================================
+Text 20
 ================================================================================
 
 Copyright (c) 2021, 2023 Matt Joiner <anacrolix@gmail.com>.
@@ -616,7 +997,7 @@ File fuse_kernel.go:
 */
 
 ================================================================================
-Text 11
+Text 21
 ================================================================================
 
 BSD 3-Clause License
@@ -650,7 +1031,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 12
+Text 22
 ================================================================================
 
                                  Apache License
@@ -911,7 +1292,7 @@ Copyright: 2013 Google Inc. All Rights Reserved
 Distributed under MIT License.
 
 ================================================================================
-Text 13
+Text 23
 ================================================================================
 
 Apache Arrow Go
@@ -921,7 +1302,7 @@ This product includes software developed at
 The Apache Software Foundation (http://www.apache.org/).
 
 ================================================================================
-Text 14
+Text 24
 ================================================================================
 
 The MIT License (MIT)
@@ -946,7 +1327,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 15
+Text 25
 ================================================================================
 
 Copyright (c) 2016 Caleb Spare
@@ -973,7 +1354,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 16
+Text 26
 ================================================================================
 
 Copyright (c) 2019 Cloudflare. All rights reserved.
@@ -1035,7 +1416,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 17
+Text 27
 ================================================================================
 
 Copyright (c) 2018, Brendan McMillion. All rights reserved.
@@ -1066,7 +1447,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 18
+Text 28
 ================================================================================
 
 The MIT License (MIT)
@@ -1092,7 +1473,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 19
+Text 29
 ================================================================================
 
 Copyright (c) 2005-2008  Dustin Sallings <dustin@spy.net>
@@ -1118,7 +1499,7 @@ SOFTWARE.
 <http://www.opensource.org/licenses/mit-license.php>
 
 ================================================================================
-Text 20
+Text 30
 ================================================================================
 
 The MIT License (MIT)
@@ -1144,7 +1525,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 21
+Text 31
 ================================================================================
 
 Copyright (c) 2016 Felix Geisendörfer (felix@debuggable.com)
@@ -1168,7 +1549,7 @@ Copyright (c) 2016 Felix Geisendörfer (felix@debuggable.com)
  THE SOFTWARE.
 
 ================================================================================
-Text 22
+Text 32
 ================================================================================
 
                                  Apache License
@@ -1374,7 +1755,7 @@ Text 22
    limitations under the License.
 
 ================================================================================
-Text 23
+Text 33
 ================================================================================
 
 MIT License
@@ -1400,7 +1781,65 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 24
+Text 34
+================================================================================
+
+This files's processing codes are inspired by https://github.com/segmentio/encoding.
+The license notation is as follows.
+
+# MIT License
+
+Copyright (c) 2019 Segment.io, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+Text 35
+================================================================================
+
+This files's string processing codes are inspired by https://github.com/segmentio/encoding.
+The license notation is as follows.
+
+# MIT License
+
+Copyright (c) 2019 Segment.io, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+Text 36
 ================================================================================
 
 Copyright (c) 2012 Dave Grijalva
@@ -1413,7 +1852,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 25
+Text 37
 ================================================================================
 
                                  Apache License
@@ -1619,7 +2058,7 @@ Text 25
    limitations under the License.
 
 ================================================================================
-Text 26
+Text 38
 ================================================================================
 
 Copyright (c) 2009,2014 Google Inc. All rights reserved.
@@ -1651,7 +2090,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 27
+Text 39
 ================================================================================
 
 Copyright 2016, Google Inc.
@@ -1683,7 +2122,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 28
+Text 40
 ================================================================================
 
 Copyright (c) 2014 HashiCorp, Inc.
@@ -2052,7 +2491,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
       the Mozilla Public License, v. 2.0.
 
 ================================================================================
-Text 29
+Text 41
 ================================================================================
 
 This license applies to simplelru/list.go
@@ -2086,7 +2525,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 30
+Text 42
 ================================================================================
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -2395,7 +2834,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 31
+Text 43
 ================================================================================
 
                                  Apache License
@@ -2601,7 +3040,7 @@ Text 31
    limitations under the License.
 
 ================================================================================
-Text 32
+Text 44
 ================================================================================
 
 Copyright (c) 2015, Pierre Curto
@@ -2633,7 +3072,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 33
+Text 45
 ================================================================================
 
 Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.
@@ -2665,7 +3104,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 34
+Text 46
 ================================================================================
 
 Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.
@@ -2698,7 +3137,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 35
+Text 47
 ================================================================================
 
 Copyright 2016 The filepathx Authors
@@ -2710,7 +3149,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 36
+Text 48
 ================================================================================
 
 The MIT License (MIT)
@@ -2736,7 +3175,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 37
+Text 49
 ================================================================================
 
 The MIT License (MIT)
@@ -2763,7 +3202,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 38
+Text 50
+================================================================================
+
+Copyright 2018 Klaus Post. All rights reserved.
+Use of this source code is governed by a BSD-style
+license that can be found in the LICENSE file.
+Based on work Copyright (c) 2013, Yann Collet, released under BSD License.
+
+================================================================================
+Text 51
 ================================================================================
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -2795,7 +3243,23 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 39
+Text 52
+================================================================================
+
+Copyright (c) 2025 Minio Inc. All rights reserved.
+Use of this source code is governed by a license that can be
+found in the LICENSE file.
+
+================================================================================
+Text 53
+================================================================================
+
+Copyright (c) 2020 MinIO Inc. All rights reserved.
+Use of this source code is governed by a license that can be
+found in the LICENSE file.
+
+================================================================================
+Text 54
 ================================================================================
 
 MinIO Cloud Storage, (C) 2014-2020 MinIO, Inc.
@@ -2809,7 +3273,15 @@ code for these subcomponents is subject to the terms and conditions
 of Apache License Version 2.0
 
 ================================================================================
-Text 40
+Text 55
+================================================================================
+
+Copyright 2013 The Go Authors. All rights reserved.
+Use of this source code is governed by a BSD-style
+license that can be found in the LICENSE file.
+
+================================================================================
+Text 56
 ================================================================================
 
 Copyright (C) 2012 by Nick Craig-Wood http://www.craig-wood.com/nick/
@@ -2833,7 +3305,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Text 41
+Text 57
 ================================================================================
 
 Copyright (c) 2014-2015, Philip Hofer
@@ -2845,7 +3317,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 42
+Text 58
 ================================================================================
 
 Copyright (c) 2014, Dave Cheney <dave@cheney.net>
@@ -2873,7 +3345,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 43
+Text 59
 ================================================================================
 
 Copyright (c) 2015, Dave Cheney <dave@cheney.net>
@@ -2901,7 +3373,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 44
+Text 60
 ================================================================================
 
 Copyright (c) 2013, Dave Cheney
@@ -2915,7 +3387,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 45
+Text 61
 ================================================================================
 
 Copyright (c) 2012 Dave Cheney. All rights reserved.
@@ -2945,7 +3417,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 46
+Text 62
 ================================================================================
 
 Copyright (c) 2014, Alexander Neumann <alexander@bumpern.de>
@@ -2973,7 +3445,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 47
+Text 63
 ================================================================================
 
 Copyright (c) 2015 Olivier Poitrey <rs@dailymotion.com>
@@ -2997,7 +3469,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Text 48
+Text 64
 ================================================================================
 
 Blackfriday is distributed under the Simplified BSD License:
@@ -3031,7 +3503,18 @@ Blackfriday is distributed under the Simplified BSD License:
 > POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 49
+Text 65
+================================================================================
+
+Blackfriday Markdown Processor
+Available at http://github.com/russross/blackfriday
+
+Copyright © 2011 Russ Ross <russ@russross.com>.
+Distributed under the Simplified BSD License.
+See README.md for details.
+
+================================================================================
+Text 66
 ================================================================================
 
                                 Apache License
@@ -3210,7 +3693,7 @@ Text 49
       of your accepting any such warranty or additional liability.
 
 ================================================================================
-Text 50
+Text 67
 ================================================================================
 
 Copyright (c) 2012 Alex Ogier. All rights reserved.
@@ -3243,7 +3726,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 51
+Text 68
 ================================================================================
 
 Copyright (c) 2014 Philip Hofer
@@ -3256,7 +3739,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 52
+Text 69
 ================================================================================
 
 BSD 2-Clause License
@@ -3289,7 +3772,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 53
+Text 70
 ================================================================================
 
                                  Apache License
@@ -3525,7 +4008,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 54
+Text 71
 ================================================================================
 
 Copyright (c) 2017 Uber Technologies, Inc.
@@ -3549,7 +4032,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Text 55
+Text 72
 ================================================================================
 
 This project is covered by two different licenses: MIT and Apache.
@@ -3603,7 +4086,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-Text 56
+Text 73
 ================================================================================
 
 Copyright 2011-2016 Canonical Ltd.
@@ -3621,7 +4104,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-Text 57
+Text 74
 ================================================================================
 
 Copyright (c) 2011 Google Inc. All rights reserved.
@@ -3653,7 +4136,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 58
+Text 75
 ================================================================================
 
 Copyright (c) 2013 Joshua Tacoma. All rights reserved.
@@ -3685,7 +4168,15 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 59
+Text 76
+================================================================================
+
+Copyright 2016 The Go Authors. All rights reserved.
+Use of this source code is governed by a BSD-style
+license that can be found in the LICENSE file.
+
+================================================================================
+Text 77
 ================================================================================
 
 Copyright 2014 gRPC authors.
@@ -3703,7 +4194,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-Text 60
+Text 78
 ================================================================================
 
 Copyright (c) 2018 The Go Authors. All rights reserved.
@@ -3735,7 +4226,92 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 61
+Text 79
+================================================================================
+
+Protocol Buffers - Google's data interchange format
+Copyright 2008 Google Inc.  All rights reserved.
+https://developers.google.com/protocol-buffers/
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+Text 80
+================================================================================
+
+Protocol Buffers - Google's data interchange format
+Copyright 2008 Google Inc.  All rights reserved.
+https://developers.google.com/protocol-buffers/
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Wrappers for primitive (non-message) types. These types were needed
+for legacy reasons and are not recommended for use in new APIs.
+
+Historically these wrappers were useful to have presence on proto3 primitive
+fields, but proto3 syntax has been updated to support the `optional` keyword.
+Using that keyword is now the strongly preferred way to add presence to
+proto3 primitive fields.
+
+A secondary usecase was to embed primitives in the `google.protobuf.Any`
+type: it is now recommended that you embed your value in your own wrapper
+message which can be specifically documented.
+
+These wrappers have no meaningful use within repeated fields as they lack
+the ability to detect presence on individual elements.
+These wrappers have no meaningful use within a map or a oneof since
+individual entries of a map or fields of a oneof can already detect presence.
+
+================================================================================
+Text 81
 ================================================================================
 
 Apache License
@@ -3929,3 +4505,89 @@ third-party archives.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+================================================================================
+Text 82
+================================================================================
+
+For restic 0.20.0. It also contains these parts, which its libraries and source
+code do not name in full.
+
+
+Two functions in internal/debug/debug.go of restic come from
+https://github.com/VividCortex/trace:
+
+The MIT License (MIT)
+
+Copyright (c) 2014 VividCortex
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+golang.org/x/net contains data of the Public Suffix List, which is under the
+Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/). Its source, at the
+revision that is used here, is at
+https://github.com/publicsuffix/list/tree/d6c92f1bbb7433e5db7b8405c25d4035fb8ff376
+
+
+github.com/hashicorp/golang-lru/v2 is under the same licence. Its source is at
+https://github.com/hashicorp/golang-lru/tree/v2.0.7
+
+
+Go and golang.org/x/text contain tables made from the data files of Unicode:
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.

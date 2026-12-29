@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The end of the settings: turning Backfetch off, and on again.
+/// The end of the settings: turning Backfetch off and on again, and what is there to know about this app.
 struct TurnOffSection: View {
     var app: AppModel
     @State private var isAsking = false
+    @State private var isShowingCredits = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,8 +32,17 @@ struct TurnOffSection: View {
                     ProblemText(problem).padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
-            Text(AppVersion.text).textStyle(.small).foregroundStyle(Palette.secondaryText)
-                .textSelection(.enabled)
+            HStack(spacing: 18) {
+                Text(AppVersion.text).textStyle(.small).foregroundStyle(Palette.secondaryText)
+                    .textSelection(.enabled)
+                Spacer()
+                Button("Credits and Licences") { isShowingCredits = true }
+                if let page = AppVersion.privacyNotice() { Link("Privacy", destination: page) }
+            }
+            .buttonStyle(.textLink)
+            .sheet(isPresented: $isShowingCredits) {
+                CreditsView { isShowingCredits = false }
+            }
         }
         .sheet(isPresented: $isAsking) { TurnOffView(app: app) { isAsking = false } }
     }

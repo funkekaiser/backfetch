@@ -383,6 +383,16 @@
                 let view = TurnOffSection(app: app).padding(28).frame(width: 580)
                 try await save(view, "settings-end-\(name)", into: folder)
             }
+            try await save(CreditsView(close: {}), "credits", into: folder)
+            let credits = try Credits.load()
+            for file in credits.others.map(\.file) + [Credits.ownLicence] {
+                try await save(
+                    CreditsView(shown: file, close: {}),
+                    "credits-\(file.replacing(".txt", with: "").lowercased())", into: folder)
+            }
+            try await save(
+                CreditsView(credits: .failure(Credits.Missing()), close: {}),
+                "credits-problem", into: folder)
             try await window(
                 SettingsView(model: model, app: app, changePlace: { _ in }), .settings, "settings",
                 into: folder)

@@ -1,5 +1,4 @@
-/// One entry of the list of things that Backfetch leaves out unless told otherwise. `docs/limits.md`
-/// lists them, and the app will.
+/// One entry of the list of things that Backfetch always leaves out. `docs/limits.md` and the settings show them.
 public struct DefaultExclusion: Sendable {
     /// What is left out.
     public var exclusion: Exclusion
@@ -8,8 +7,8 @@ public struct DefaultExclusion: Sendable {
 
     /// The list for one home folder, given as an absolute path.
     ///
-    /// Only things that the Mac or an app makes again by itself belong here, plus the Trash and the
-    /// known gap of other cloud services. When in doubt, a folder is backed up.
+    /// Only things that the Mac or an app makes again by itself belong here, plus the Trash, the known gap of
+    /// other cloud services and our own SSH key. When in doubt, a folder is backed up.
     public static func all(home: String) -> [DefaultExclusion] {
         let home = home.hasSuffix("/") ? home : home + "/"
         return entries.compactMap { path, reason in
@@ -56,5 +55,11 @@ public struct DefaultExclusion: Sendable {
         (".pub-cache/hosted", "Downloads that Dart and Flutter fetch again when they need them."),
         (".swiftpm/cache", "Downloads that Swift fetches again when it needs them."),
         (".android/cache", "Downloads that the Android tools fetch again when they need them."),
+        (
+            // A backup and its recovery key must not open the server as well.
+            "Library/Application Support/Backfetch/\(Destination.SFTP.keyFile)",
+            "The SSH key with which Backfetch logs in to your server. If it is gone, Backfetch makes a new one, "
+                + "which you then have to add to the server."
+        ),
     ]
 }

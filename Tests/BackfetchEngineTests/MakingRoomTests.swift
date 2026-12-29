@@ -111,7 +111,8 @@ extension BackupJobTests {
         withExtendedLifetime(disk) {}
     }
 
-    /// Slowly, because the space is measured once a second.
+    /// Slowly, because the space is measured once a second. After the stop, restic first finishes the files that it is
+    /// just writing. Over one connection that is a single file, which takes 5 of the 10 seconds until restic is killed.
     @Test func theBackupStopsBeforeTheDiskIsFull() throws {
         let disk = try setUpOnDisk()
         // The margin is 4 MB.
@@ -123,15 +124,15 @@ extension BackupJobTests {
             1,
             """
             if [ $command = backup ]; then
-              '\(scratch.restic().executable.path)' --limit-upload 1000 "$@" > '\(log)' 2>&1 <&0 &
-              restic=$!; trap 'kill -INT $restic' INT; wait $restic
-              while kill -0 $restic 2>/dev/null; do sleep 0.1; done
-              exit 130
+              exec '\(scratch.restic().executable.path)' -o local.connections=1 --limit-upload 1000 \\
+                "$@" > '\(log)' 2>&1
             fi
             """)
         #expect(status.lastAttempt?.outcome == full)
         let output = try String(contentsOfFile: log, encoding: .utf8)
         #expect(!output.contains("no space left"))
+        // It ended by itself. A killed one leaves unfinished files that restic never removes.
+        #expect(output.contains(#""code":130"#))
         // Only one backup, so nothing can be removed.
         #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
         // What the stopped one had written is gone.

@@ -196,6 +196,9 @@ Besides those in the README:
 - A backup that ends while a restore from the same place is running gets no label, so it is kept for good.
 - The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next
   clean-up.
+- If restic has to be killed, because it has not ended 10 seconds after a stop, the few data files that it was just
+  writing stay in the repository, unfinished. With a slow connection, that can happen with each stop. They harm no
+  backup, but [restic never removes them](restic-findings.md#running-restic).
 - What disappears without a message counts as deleted, such as a disk mounted inside the home folder. The
   backup is called complete and can replace fuller ones of the same hour, day or week.
 - If the clock was wrong, a later change that keeps the size and time of a file can be missed, and once the

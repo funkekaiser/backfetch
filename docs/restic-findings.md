@@ -27,6 +27,10 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   download.) SIGKILL works, but leaves a lock: the next backup still runs, and `forget` ends with 11
   until `restic unlock`. After a killed `forget`, `snapshots` ends with 11 too, unless it runs with
   `--no-lock`.
+- After SIGINT, restic removes its lock at once, but first finishes the data files that it is just writing: two on a
+  disk, up to five on a server, each about 16 MB. Killed before that, it leaves them unfinished, with `-tmp-` or
+  `-restic-temp-` in their names. Neither `check` nor `prune` removes them. On a disk, each can take the space of a
+  whole one.
 - `unlock` removes every lock with the name of this computer whose process it cannot find or signal, also
   of another user, or another Mac with the same name. `prune` then deleted what a running backup had just
   saved. That backup still ended with 0, and `check` found missing data.

@@ -23,7 +23,9 @@ The short version is in the [README](../README.md#what-it-does-not-cover).
   clean-up can start, because restic has to write a small file first. Backfetch says so and makes no backups until
   there is space again. Move other files off this disk, or delete those you no longer need and empty the
   Trash. The stored backups are not affected. Never delete anything in the backup folder itself: that can destroy all your
-  backups.
+  backups. You can still restore files from it, but not while a backup to it runs or waits.
+- **A server or storage plan that is full to the last byte.** Then "Restore…" may not work either, because restic cannot
+  write its lock there. "Browse Backups in Finder" needs no lock.
 
 ## Files in iCloud and other clouds
 

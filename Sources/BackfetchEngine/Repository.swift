@@ -17,6 +17,8 @@ public struct Repository: Sendable {
     /// Off for a repository that another Mac may be using. Then a restore works without a lock and removes none:
     /// `restic unlock` takes a lock for abandoned if it has the name of this Mac and names a process that does
     /// not run here. Two Macs can have the same name, and without its lock a running backup can lose data.
+    ///
+    /// Also off for a restore from a disk that is too full for a lock.
     var mayLock = true
 
     /// Creates a value. Nothing is started yet.
@@ -329,6 +331,9 @@ public struct Repository: Sendable {
     }
 
     // MARK: - Running restic
+
+    /// Whether the repository is in a folder of this Mac, and not on a server.
+    var isOnDisk: Bool { restic.repository.hasPrefix("local:") }
 
     /// Whether the repository is in a folder that we can read but not change. restic would not say
     /// so, but keep trying for 15 minutes to create a lock there.

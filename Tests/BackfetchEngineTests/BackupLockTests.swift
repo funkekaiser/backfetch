@@ -77,6 +77,23 @@ struct BackupLockTests {
         #expect(throws: Never.self) { try BackupLock.run(in: store) {} }
     }
 
+    /// A restore from a full disk rules out a backup, but is none itself. The app would otherwise show one.
+    @Test func restoresShareTheLockAndLookLikeNoBackup() throws {
+        try BackupLock.withoutJob(in: store) {
+            try BackupLock.withoutJob(in: store) {}
+            let isHeld = try BackupLock.isHeld(in: store)
+            #expect(!isHeld)
+            _ = #expect(throws: BackupLock.Busy.self) {
+                try BackupLock.run(in: store) { Issue.record("ran meanwhile") }
+            }
+        }
+        try BackupLock.run(in: store) {
+            _ = #expect(throws: BackupLock.Busy.self) {
+                try BackupLock.withoutJob(in: store) { Issue.record("ran meanwhile") }
+            }
+        }
+    }
+
     // MARK: - Taking turns
 
     private func turn<T>(

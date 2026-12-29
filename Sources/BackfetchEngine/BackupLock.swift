@@ -5,11 +5,11 @@ import Foundation
 /// One in the folder of each destination says that its job is there. Another one, for all of them, lets only one backup
 /// run at a time: so downloads from iCloud never get in each other's way, and restic needs its memory only once.
 public enum BackupLock {
-    /// Another job for the same destination is there.
+    /// Another job for the same destination is there, or a restore that rules one out.
     public struct Busy: Error, CustomStringConvertible {
         /// For the user.
         public var description: String {
-            "Another backup is already running. Stop it, or try again when it has ended."
+            "A backup to this location or a restore from it is already running. Stop it, or try again when it has ended."
         }
     }
 
@@ -24,6 +24,17 @@ public enum BackupLock {
     public static func run<T>(in store: JSONStore, _ body: () throws -> T) throws -> T {
         try withFile(lockFile, in: store) { descriptor in
             guard try take(descriptor) else { throw Busy() }
+            return try holding(descriptor, body)
+        }
+    }
+
+    /// Runs `body` while no job for this destination is there, and none can begin. Throws ``Busy`` at once if there is one.
+    ///
+    /// For a restore that cannot lock the repository itself. Several can run at the same time, and ``isHeld(in:)`` does
+    /// not take them for a backup.
+    static func withoutJob<T>(in store: JSONStore, _ body: () throws -> T) throws -> T {
+        try withFile(lockFile, in: store) { descriptor in
+            guard try take(descriptor, LOCK_SH) else { throw Busy() }
             return try holding(descriptor, body)
         }
     }
@@ -72,7 +83,8 @@ public enum BackupLock {
         var lock = flock()
         lock.l_type = Int16(F_WRLCK)
         guard fcntl(descriptor, F_GETLK, &lock) == 0 else { throw POSIXFailure("fcntl") }
-        return lock.l_type != Int16(F_UNLCK)
+        // A restore only shares it.
+        return lock.l_type == Int16(F_WRLCK)
     }
 
     private static func withFile<T>(
@@ -88,8 +100,8 @@ public enum BackupLock {
         return try body(descriptor)
     }
 
-    private static func take(_ descriptor: Int32) throws -> Bool {
-        if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { return true }
+    private static func take(_ descriptor: Int32, _ kind: Int32 = LOCK_EX) throws -> Bool {
+        if flock(descriptor, kind | LOCK_NB) == 0 { return true }
         guard errno == EWOULDBLOCK else { throw POSIXFailure("flock") }
         return false
     }

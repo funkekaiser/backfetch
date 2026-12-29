@@ -220,6 +220,14 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
   to our SSH key, because the backups of this Mac may go to another server.
 - A damaged backup is reported, and the others can still be restored.
 
+## The lock of a restore
+
+A restore locks the repository, so that no clean-up removes what it still needs. restic has to write a file for that. On a
+backup disk without any space it cannot, although all backups can be read. The restore then does without, but takes a
+share of `backup.lock`, so that no job of this destination begins meanwhile. `isHeld` does not count that as a backup. If
+somebody else has locked the repository, restic says so before it tries to write, and nothing is restored. On a disk that
+can only be read, nobody can clean up, so no lock is needed. On a server, restic tries for many minutes and then gives up.
+
 ## The folder of a restore
 
 Every restore makes a new folder. While it runs, and for good if it is stopped, the name ends with "(not finished)". If

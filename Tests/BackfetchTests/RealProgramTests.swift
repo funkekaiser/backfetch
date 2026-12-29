@@ -341,7 +341,11 @@ struct RealProgramTests {
         let outputs = try jobs.map { try String(contentsOf: $0.output, encoding: .utf8) }
         #expect(outputs.contains(""))
         #expect(
-            outputs.allSatisfy { $0.isEmpty || $0.hasPrefix("Another backup is already running.") })
+            outputs.allSatisfy {
+                $0.isEmpty
+                    || $0.hasPrefix(
+                        "A backup to this location or a restore from it is already running.")
+            })
     }
 
     @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {

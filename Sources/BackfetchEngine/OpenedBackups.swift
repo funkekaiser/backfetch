@@ -46,11 +46,34 @@ struct OpenedBackups: StoredBackups {
             }
             do {
                 return try Power.keepingAwake("Backfetch is restoring files") {
-                    try repository.restore(paths, from: snapshotID, into: folder)
+                    do {
+                        return try repository.restore(paths, from: snapshotID, into: folder)
+                    } catch RepositoryError.restic(.other, let reason?)
+                        where repository.isOnDisk && FullDisk.hasStoppedLock(reason: reason)
+                    {
+                        return try restoreWithoutLock(
+                            paths, from: snapshotID, into: folder, repository)
+                    }
                 }
             } catch RepositoryError.restic(.locked, _) {
                 throw RestoreError.beingChecked
             }
+        }
+    }
+
+    /// For a disk without space for a lock, after nothing was restored. The lock would keep a clean-up from removing what
+    /// the restore still needs. Nobody can begin one there now, and later, when there is space again, our job cannot.
+    private func restoreWithoutLock(
+        _ paths: [String], from snapshotID: String, into folder: URL, _ repository: Repository
+    ) throws -> RestoreResult {
+        var repository = repository
+        repository.mayLock = false
+        do {
+            return try BackupLock.withoutJob(in: connection.store) {
+                try repository.restore(paths, from: snapshotID, into: folder)
+            }
+        } catch is BackupLock.Busy {
+            throw RestoreError.backupRunning
         }
     }
 

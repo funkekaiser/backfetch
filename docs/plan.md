@@ -73,7 +73,7 @@ same files or take each other's space, and restic needs its memory only once.
 - After a backup, its destination is not due for an hour, and longer after failures. If a backup was over within an hour,
   with its wait, the hour counts from when it asked, or one of ten minutes would run only every other hour. Otherwise it
   counts from its end.
-- While a backup waits, that is shown, and it can be stopped. If a first backup has not had its turn for three days, that
+- While a backup waits, that is shown, and it can be stopped. If a first backup has not had its turn for a week, that
   is a problem that the app names, like a complete one that is too old.
 - The wait is not a part of the backup: its time counts from the turn, and a stop while it waits is no failed try. A disk
   that is not connected does not wait for a turn. If the last complete backup is too old, that is said also during a wait.
@@ -189,7 +189,8 @@ settings controls.
   notification ask whether it is still there. "I Have It" or showing it ends that. With several destinations,
   only "I Have Them" does, because the question is about all sheets. It waits while there is a problem. A date from a wrong clock can make it come late or once too early, but not again and again.
 - **One status text** names every problem, the most important one first. A notification comes when a problem
-  starts or changes its kind, then once a day. Also a problem: the last complete backup is too old.
+  starts or changes its kind, then once a day. Also a problem: the last complete backup is over a week old. If
+  that is the only one, the reminder comes once a week.
 - **The menu bar icon is a dog:** asleep, running, or asking for attention.
 - **A newer version:** the app, never the job, asks GitHub at most once a day for the latest release. If its number is
   higher, the menu has one quiet line, "New version available", with a link to it. Any failure is silent. Nothing is
@@ -258,8 +259,9 @@ hides an outdated one behind a complete one.
   short row for each, with its state, its problem and "Stop". It says "Backed up" only if that is true for all, and
   otherwise names the one that is meant. The dog shows the worst of them.
 - A new problem is said at once, with the name of its destination. The daily reminder is one for all.
-- The limit of three days without a complete backup is the same for all, so a disk kept elsewhere has to come home
-  that often.
+- The limit of a week without a complete backup is the same for all, so a disk kept elsewhere has to come home
+  that often. If nothing else is wrong there, the reminder comes once a week and not every day: a disk or a server that is
+  away for some days is normal, and a warning that comes too often is no longer read.
 
 ## Known gaps
 
@@ -267,7 +269,7 @@ Besides those in [limits.md](limits.md):
 
 - If macOS itself hangs while it reads from a disk, even killing the backup may not end it. It then keeps its turn, and no
   other backup runs until it is stopped, the disk is pulled out or the Mac restarts. The menu shows which one is running, and the
-  others warn once their last complete backup is three days old.
+  others warn once their last complete backup is a week old.
 - Only the backups of one user account take turns. Those of another account on the same Mac can run at the same time.
 - If one incomplete backup misses other files than the next, the later one can still replace it.
 - While the files do not fit on the backup disk, each try, up to 6 a day, writes until the disk is full, and also

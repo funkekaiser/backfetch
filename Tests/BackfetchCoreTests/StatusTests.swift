@@ -75,7 +75,7 @@ struct StatusTests {
         #expect(status.lastAttempt == nil && status.lastSnapshot == nil)
         #expect(status.isCompleteBackupTooOld(now: now))
         #expect(status.summary(now: now) == Status().summary(now: now))
-        #expect(status.shown(addedOn: now - 4 * 24 * 3600, now: now).isFirstBackupOverdue == true)
+        #expect(status.shown(addedOn: now - 8 * 24 * 3600, now: now).isFirstBackupOverdue == true)
         #expect(Schedule.isDue(now: now, status: status))
     }
 
@@ -115,15 +115,15 @@ struct StatusTests {
         #expect(status.lastAttempt?.outcome == outcome)
     }
 
-    @Test(arguments: [(1, false), (72, false), (72.1, true), (-1, true)] as [(Double, Bool)])
-    func warnsAfterThreeDays(hours: Double, tooOld: Bool) {
+    @Test(arguments: [(1, false), (168, false), (168.1, true), (-1, true)] as [(Double, Bool)])
+    func warnsAfterAWeek(hours: Double, tooOld: Bool) {
         let status = status((hours, .complete(vanished: [])))
         #expect(status.isCompleteBackupTooOld(now: now) == tooOld)
     }
 
     @Test func newerIncompleteBackupsDoNotHideThatTheCompleteOneIsTooOld() {
         #expect(
-            status((100, .complete(vanished: [])), (1, .incomplete(missed: [missed])))
+            status((200, .complete(vanished: [])), (1, .incomplete(missed: [missed])))
                 .isCompleteBackupTooOld(now: now))
         #expect(status((1, .incomplete(missed: []))).isCompleteBackupTooOld(now: now))
         #expect(Status().isCompleteBackupTooOld(now: now))
@@ -202,7 +202,7 @@ struct StatusTests {
                 .summary(now: now).contains(words))
     }
 
-    /// Otherwise unplugging the disk would hide it for up to three days.
+    /// Otherwise unplugging the disk would hide it for up to a week.
     @Test func withoutTheDiskTheLastFailureIsStillNamed() {
         let failed = Status.Outcome.failed(reason: "no space")
         let words = "The last backup failed (2 hours ago): no space."
@@ -315,8 +315,8 @@ struct StatusTests {
                 or moved while it ran.
                 """)
         #expect(
-            status((100, .complete(vanished: []))).summary(now: now)
-                == "The last backup was complete (4 days ago). A new one is overdue.")
+            status((200, .complete(vanished: []))).summary(now: now)
+                == "The last backup was complete (8 days ago). A new one is overdue.")
         #expect(
             status((13 * 24, .complete(vanished: [])), (1, .incomplete(missed: [missed, missed])))
                 .summary(now: now)
@@ -344,9 +344,9 @@ struct StatusTests {
                 Connect the backup disk to go on. Last complete backup: 2 days ago.
                 """)
         #expect(
-            status((100, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
+            status((200, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
                 == """
-                Connect the backup disk to go on. Last complete backup: 4 days ago. \
+                Connect the backup disk to go on. Last complete backup: 8 days ago. \
                 A new one is overdue.
                 """)
     }

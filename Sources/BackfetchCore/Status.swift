@@ -121,8 +121,9 @@ public struct Status: Codable, Equatable, Sendable {
 }
 
 extension Status {
-    /// How old the last complete backup may get before the user is warned: 3 days.
-    private static let limit: TimeInterval = 3 * day
+    /// How old the last complete backup may get before the user is warned: a week. A disk or a server that is away for
+    /// some days is normal, and a warning that comes too often is no longer read.
+    private static let limit: TimeInterval = 7 * day
     private static let day: TimeInterval = 24 * 60 * 60
 
     /// Whether to tidy up after this backup: once a week, and at once if space runs out. While a problem is

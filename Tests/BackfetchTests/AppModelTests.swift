@@ -241,7 +241,7 @@ struct AppModelTests {
         #expect(model.needsAttention && model.text.contains("damaged"))
 
         // Too old is a problem too.
-        let old = (now - 80 * 3600, Status.Outcome.complete(vanished: []))
+        let old = (now - 200 * 3600, Status.Outcome.complete(vanished: []))
         let late = await self.model(.running(nil, .after(old)))
         await late.one.stop()
         await backend.set(.idle(.after(old, (now - 60, .failed(reason: "It was stopped.")))))
@@ -301,14 +301,14 @@ struct AppModelTests {
         var uptime: TimeInterval = 1000
         var time = now
         let model = AppModel(backend: backend, mac: mac, clock: { time }, uptime: { uptime })
-        for hour in 0...80 {
+        for hour in 0...180 {
             await model.refresh()
             #expect(!model.text.contains("No backup has started"))
             #expect(
                 model.title
                     == (model.needsAttention ? "Needs your attention" : "Waiting for its turn"))
-            // Three days.
-            #expect(model.needsAttention == (hour >= 72))
+            // A week.
+            #expect(model.needsAttention == (hour >= 168))
             time += 60 * 60
             uptime += 60 * 60
         }
@@ -343,7 +343,7 @@ struct AppModelTests {
             await wait(hours: hours)
             #expect(model.one.jobProblem == nil && model.needsAttention)
         }
-        // Now, after one and after two days. It is overdue after three.
+        // Now, after one and after two days. The backup is not overdue yet.
         #expect(mac.notices.count == 3)
         await wait(hours: 3)
         #expect(model.one.jobProblem != nil)

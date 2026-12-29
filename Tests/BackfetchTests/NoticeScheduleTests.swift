@@ -100,7 +100,15 @@ struct NoticeScheduleTests {
 
     @Test func whenTheLastCompleteBackupIsTooOld() {
         let old = Status.after((start - 60, .complete(vanished: [])), (start, .waitingForDisk))
-        #expect(hours({ _ in .known(.idle(old)) }, count: 100) == [72, 96])
+        #expect(hours({ _ in .known(.idle(old)) }, count: 400) == [168, 336])
+    }
+
+    /// Only a location that is just away is reminded of so rarely.
+    @Test func whatFailsIsStillSaidEveryDay() {
+        let old = Status.after(
+            (start - 60, .complete(vanished: [])), (start, .failed(reason: "Broken.")))
+        let found = hours({ _ in .known(.idle(old)) }, count: 220)
+        #expect(found == [0, 24, 48, 72, 96, 120, 144, 168, 192, 216])
     }
 
     @Test func aFirstBackupThatNeverStartsIsNoticedAfterADay() {
@@ -112,8 +120,8 @@ struct NoticeScheduleTests {
             { hour in
                 let status = Status().shown(addedOn: start, now: start + Double(hour) * self.hour)
                 return .known(.running(.init(phase: .waiting), status))
-            }, count: 100)
-        #expect(found == [73, 97])
+            }, count: 400)
+        #expect(found == [169, 337])
     }
 
     /// With one destination there is no name to say.

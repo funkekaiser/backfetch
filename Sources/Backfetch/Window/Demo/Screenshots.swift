@@ -17,7 +17,7 @@
             try await save(DogSheet(), "dog", into: folder)
             let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
-                picture(of: SheetPage.view(for: sheet, width: 495)),
+                picture(of: SheetPage(sheet: sheet, paper: NSSize(width: 595, height: 842))),
                 to: folder.appending(path: "recovery-sheet-printed.png"))
         }
 

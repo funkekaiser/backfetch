@@ -835,8 +835,9 @@ struct ServerSetupTests {
         try fixture.secrets.add("old", for: SecretName.s3Secret)
         try await setup.prepare(.s3(bucket, right))
         let sheet = try await setup.recoverySheet(forSetup: true)
-        #expect(sheet.text.contains("eu-central-1"))
-        #expect(!sheet.text.contains("test-secret"))
+        let text = "\(sheet.place) \(sheet.steps)"
+        #expect(text.contains("eu-central-1"))
+        #expect(!text.contains("test-secret"))
         // Backups in another place may still need the old ones.
         #expect(try fixture.secrets.secret(for: SecretName.s3Secret) == "old")
         try await setup.finishSetup(

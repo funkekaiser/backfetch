@@ -18,6 +18,8 @@ enum Palette {
     /// The top of the menu and the side of a window. Text on it is ``onPanel``.
     static let panel = Pair(0x5B548F, 0x37325C)
     static let onPanel = Pair(0xFFFFFF, 0xFFFFFF)
+    /// Behind the recovery key on the printed sheet, which is always light.
+    static let printedCard = Pair(0xE5E3F2, 0xE5E3F2)
     /// The main button, links and symbols. Text on it is ``onAccent``.
     static let accent = Pair(0x544B93, 0xC0B8F0)
     static let onAccent = Pair(0xFFFFFF, 0x1A1924)

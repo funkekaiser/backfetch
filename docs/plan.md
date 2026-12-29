@@ -9,7 +9,7 @@ background cannot read those by default and leave them out: about 16,000 files (
 
 How the code does it is in [architecture.md](architecture.md), test results are in
 [icloud-findings.md](icloud-findings.md) and [restic-findings.md](restic-findings.md), and gaps that users
-should know about are in the [README](../README.md#what-it-does-not-cover).
+should know about are in [limits.md](limits.md).
 
 ## What is built, and what comes next
 
@@ -22,6 +22,8 @@ be built, in this order:
 1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
+3. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
+   when a share disappears during a backup, and how the Mac connects to it again.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.
@@ -172,6 +174,8 @@ settings controls.
 - **A newer version:** the app, never the job, asks GitHub at most once a day for the latest release. If its number is
   higher, the menu has one quiet line, "New version available", with a link to it. Any failure is silent. Nothing is
   installed by itself.
+- **Credits:** the end of the settings leads to everything the app is made with, restic first, with all licences, and to
+  [the privacy notice](PRIVACY.md). The build stops if something in the app has no licence.
 - **All versions of a file:** the restore window lists the different ones, each once, and restores one of them
   into a new folder. It does not follow a file that was renamed or moved.
 - **In Finder:** "Show Earlier Versions in Backfetch" in the menu of a file or folder opens the restore window. A file
@@ -215,7 +219,7 @@ hides an outdated one behind a complete one.
 
 ## Known gaps
 
-Besides those in the README:
+Besides those in [limits.md](limits.md):
 
 - If one incomplete backup misses other files than the next, the later one can still replace it.
 - While the files do not fit on the backup disk, each try, up to 6 a day, writes until the disk is full, and also

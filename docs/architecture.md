@@ -94,8 +94,10 @@ If the menu would be higher than the screen, the part about the destinations scr
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
-contains the texts for the questions of macOS, the entitlement for the photo library and the licences of all libraries
-in restic. `make app` fails if those do not belong to the restic that goes into the app. Tests run the real program in a temporary folder,
+contains the texts for the questions of macOS, the entitlement for the photo library and all licences. `make licences`
+collects those of restic, of Go and the libraries in it, and of the Swift packages; the licence of a font is put there
+together with the font. The app shows the list that it writes, `credits.json`. `make app` fails, without needing the
+network, if a program, Swift package or font has no licence or the list is out of date. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
 for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, except for the
 made-up data of `--demo`, so none can touch the real settings. They also refuse a folder whose `home` is a link, or is
@@ -300,6 +302,7 @@ decided by the folders that the backups name themselves, not by the settings.
 | The version is only in the Git tag. `Info.plist` has 0.0.0, which the app shows as "development version" | two places would contradict each other sooner or later |
 | Releases are a zip file for Apple and Intel processors in one | macOS 15 runs on both, and restic exists for both. A disk image would have to be signed and notarised as well |
 | The list of libraries in restic is read from its binary | it cannot be out of date, and it has checksums for the downloads of the licences |
+| The comments in the source files that are in restic are searched for other owners | some libraries contain code of others and name them only there. What is not named in full anywhere is in `packaging/restic-notices.txt`, which has to be looked at again for each restic |
 | Warnings are errors, Swift 6 language mode | the compiler finds data races |
 
 Add a row when a choice would otherwise puzzle the next reader, and for every library.

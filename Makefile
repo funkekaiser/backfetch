@@ -16,6 +16,7 @@ app:  ## build build/Backfetch.app (SIGN_ID=<name of a certificate>, VERSION=, A
 	scripts/build-app.sh
 
 test: restic  ## run all tests (with the real restic, in temporary folders)
+	scripts/licences-test.py
 	scripts/test.sh $(STRICT)
 
 stress: restic  ## run many long random histories (SEEDS=, FIRST=, STEPS=, THREADS=)
@@ -48,8 +49,9 @@ hooks:  ## turn on the git hooks for this clone
 restic:  ## download the pinned restic, if it is not there yet
 	scripts/fetch-restic.sh
 
-licences: restic  ## collect the licences of the libraries in restic again, after an update of restic
-	scripts/restic-licences.py
+licences: restic  ## collect all licences again, after a change of restic, a Swift package or a font
+	swift package resolve
+	scripts/licences.py
 
 spike:  ## rerun the iCloud proof (needs iCloud Drive; about a minute)
 	spike/run.sh

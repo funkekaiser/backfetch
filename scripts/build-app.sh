@@ -16,7 +16,7 @@ build=(-c release --product Backfetch -Xswiftc -warnings-as-errors)
 for arch in ${ARCHS:-}; do build+=(--arch "$arch"); done
 
 scripts/fetch-restic.sh
-scripts/restic-licences.py --check
+scripts/licences.py --check
 swift build "${build[@]}"
 BIN=$(swift build "${build[@]}" --show-bin-path)
 
@@ -34,12 +34,10 @@ cp "$BIN/Backfetch" "$APP/Contents/MacOS/"
 cp vendor/restic/restic "$APP/Contents/Helpers/"
 cp packaging/backfetch art/AppIcon.icns "$APP/Contents/Resources/"
 cp packaging/fonts/*.ttf "$APP/Contents/Resources/Fonts/"
-cp packaging/fonts/*-OFL.txt "$APP/Contents/Resources/Licences/"
+cp packaging/licences/* "$APP/Contents/Resources/Licences/"
 cp LICENSE "$APP/Contents/Resources/Licences/Backfetch.txt"
-cp packaging/restic-LICENSE.txt "$APP/Contents/Resources/Licences/restic.txt"
-cp packaging/restic-libraries.txt "$APP/Contents/Resources/Licences/"
-cp .build/checkouts/swift-argument-parser/LICENSE.txt \
-  "$APP/Contents/Resources/Licences/swift-argument-parser.txt"
+# Now also whether each program and font that was put into the app has one.
+scripts/licences.py --check "$APP"
 
 # With it, another program could make Backfetch use a password that everybody knows.
 if grep -q BACKFETCH_TEST "$APP/Contents/MacOS/Backfetch"; then

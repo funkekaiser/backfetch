@@ -745,8 +745,9 @@ struct ServerSetupTests {
 
         try await setup.prepare(.s3(bucket, right))
         let sheet = try await setup.newRecoverySheet()
-        #expect(sheet.text.contains("eu-central-1"))
-        #expect(!sheet.text.contains("test-secret"))
+        let text = "\(sheet.place) \(sheet.steps)"
+        #expect(text.contains("eu-central-1"))
+        #expect(!text.contains("test-secret"))
         #expect(try fixture.secrets.secret(for: SecretName.s3Secret) == nil)
         _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: 7)

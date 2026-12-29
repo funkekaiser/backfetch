@@ -27,8 +27,7 @@ struct RecoverySheetCommandsTests {
         try scratch.write("newer, but incomplete", to: "source/file.txt")
         try run("backup", "--tag", Retention.tag, source)
 
-        let sheet = RecoverySheet(folder: folder, key: key).text
-        let commands = sheet.split(separator: "\n").filter { $0.hasPrefix("    ") }
+        let commands = RecoverySheet(folder: folder, key: key).steps.flatMap(\.commands)
         #expect(commands.count == 4)
         let home = scratch.url.appending(path: "home")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)

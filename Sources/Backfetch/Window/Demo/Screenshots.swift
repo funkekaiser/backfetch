@@ -17,7 +17,7 @@
             try await save(DogSheet(), "dog", into: folder)
             let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
-                picture(of: SheetPage.view(for: sheet, width: 495)),
+                picture(of: SheetPage(sheet: sheet, paper: NSSize(width: 595, height: 842))),
                 to: folder.appending(path: "recovery-sheet-printed.png"))
         }
 
@@ -330,6 +330,16 @@
                 try await dialog(
                     TurnOffSection(app: app).padding(28).frame(width: 580), "end-\(name)")
             }
+            try await dialog(CreditsView(close: {}), "credits")
+            let credits = try Credits.load()
+            for file in credits.others.map(\.file) + [Credits.ownLicence] {
+                try await dialog(
+                    CreditsView(shown: file, close: {}),
+                    "credits-\(file.replacing(".txt", with: "").lowercased())")
+            }
+            try await dialog(
+                CreditsView(credits: .failure(Credits.Missing()), close: {}),
+                "credits-problem")
             try await save(view(app), "")
             for (scene, chosen) in [
                 (DemoScene.two, Int?.none), (.two, 1), (.five, 2), (.fiveRunning, nil),

@@ -14,11 +14,11 @@ struct FragileFileTests {
         }
     }
 
-    @Test func theReadmeListsAllOfThem() throws {
-        let readme = URL(filePath: #filePath)
+    @Test func theLimitsPageListsAllOfThem() throws {
+        let page = URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "README.md")
-        let text = try String(contentsOf: readme, encoding: .utf8)
+            .appending(path: "docs/limits.md")
+        let text = try String(contentsOf: page, encoding: .utf8)
         for name in FragileFile.extensions { #expect(text.contains("`.\(name)`"), "\(name)") }
         #expect(text.contains("\(FragileFile.minimumSize / 1_000_000) MB"))
     }

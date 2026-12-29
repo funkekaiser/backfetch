@@ -9,7 +9,7 @@ import Foundation
 public enum FragileFile {
     /// Smaller ones are read in an instant.
     static let minimumSize: Int64 = 10_000_000
-    /// The README lists them.
+    /// `docs/limits.md` lists them.
     static let extensions = [
         "dmg", "sparseimage", "img", "hc", "tc",
         "vmdk", "vdi", "vhd", "vhdx", "qcow2", "hdd", "hds", "raw",

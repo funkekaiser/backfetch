@@ -72,14 +72,14 @@ final class RealMac: NSObject, Mac {
     // MARK: The recovery sheet
 
     func print(_ sheet: RecoverySheet) -> Bool {
+        // The page has margins of its own. macOS makes it a little smaller where the printer cannot reach the edge.
         let info = NSPrintInfo()
         info.horizontalPagination = .fit
         info.verticalPagination = .fit
-        info.isVerticallyCentered = false
         for margin in [\NSPrintInfo.leftMargin, \.rightMargin, \.topMargin, \.bottomMargin] {
-            info[keyPath: margin] = 50
+            info[keyPath: margin] = 0
         }
-        let page = SheetPage.view(for: sheet, width: info.paperSize.width - 100)
+        let page = SheetPage(sheet: sheet, paper: info.paperSize)
         let operation = NSPrintOperation(view: page, printInfo: info)
         operation.jobTitle = "Backfetch recovery sheet"
         return operation.run()
@@ -128,29 +128,4 @@ extension RealMac: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
-}
-
-/// The recovery sheet as it is printed.
-@MainActor
-enum SheetPage {
-    static func view(for sheet: RecoverySheet, width: Double) -> NSView {
-        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 10))
-        // Black on white, also in dark mode.
-        view.appearance = NSAppearance(named: .aqua)
-        view.textContainerInset = .zero
-        view.textContainer?.lineFragmentPadding = 0
-        let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .regular)
-        let text = NSMutableAttributedString(
-            string: sheet.text, attributes: [.font: font, .foregroundColor: NSColor.black])
-        // What a reader looks for first is larger.
-        for (part, size) in [("Backfetch recovery sheet", 18.0), (sheet.key.text, 12.0)] {
-            text.addAttribute(
-                .font, value: NSFont.monospacedSystemFont(ofSize: size, weight: .bold),
-                range: (sheet.text as NSString).range(of: part))
-        }
-        view.textStorage?.setAttributedString(text)
-        if let container = view.textContainer { view.layoutManager?.ensureLayout(for: container) }
-        view.sizeToFit()
-        return view
-    }
 }

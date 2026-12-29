@@ -40,7 +40,13 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
       with a typed recovery key, and while the panel for the new folder is open.
 - [ ] With two copies of the app on the Mac, and on macOS 15, 26 and 27.
 
+- [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
+      "Done" work with the keyboard too, and the links open.
+
 ## Before the beta
+
+- [ ] Record what the finished app sends during a setup, a backup and a restore, with a server and with S3: only what
+      [PRIVACY.md](PRIVACY.md) says.
 
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.
 - [ ] Three backup locations at once with real iCloud files: one runs, the others wait, and all become complete.

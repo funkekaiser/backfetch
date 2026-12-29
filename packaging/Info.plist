@@ -40,7 +40,7 @@
 	<key>NSFileProviderDomainUsageDescription</key>
 	<string>Backfetch backs up your files in iCloud Drive.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Free software under the GNU General Public License, version 3 or later.</string>
+	<string>Copyright © 2026 The Backfetch authors. Free software under the GNU General Public License, version 3 or later. It comes without any warranty.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Backfetch saves your backups to a server in your network, if you choose one.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

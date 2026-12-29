@@ -1,0 +1,42 @@
+[
+  {
+    "kind": "program",
+    "name": "restic",
+    "version": "0.20.0",
+    "link": "https://restic.net",
+    "file": "restic.txt",
+    "sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897"
+  },
+  {
+    "kind": "libraries",
+    "name": "Go and the libraries in restic",
+    "version": "0.20.0",
+    "link": "https://go.dev",
+    "file": "restic-libraries.txt",
+    "sha256": "7f59368b933b29420a56675e5d63bf853ff6e03d19220b127dfb1c4061e9f389"
+  },
+  {
+    "kind": "package",
+    "name": "swift-argument-parser",
+    "version": "1.8.2",
+    "link": "https://github.com/apple/swift-argument-parser",
+    "file": "swift-argument-parser.txt",
+    "sha256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
+  },
+  {
+    "kind": "font",
+    "name": "Atkinson Hyperlegible Next",
+    "version": null,
+    "link": "https://github.com/googlefonts/atkinson-hyperlegible-next",
+    "file": "AtkinsonHyperlegibleNext.txt",
+    "sha256": "aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030"
+  },
+  {
+    "kind": "font",
+    "name": "Fredoka",
+    "version": null,
+    "link": "https://github.com/hafontia/Fredoka-One",
+    "file": "Fredoka.txt",
+    "sha256": "5c9e7eee5c6b25f4b05b8d53b2e470ea4962f9ced742d044a98f7d95d1375bab"
+  }
+]

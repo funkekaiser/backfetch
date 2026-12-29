@@ -1,0 +1,71 @@
+# What Backfetch does not cover
+
+The short version is in the [README](../README.md#what-it-does-not-cover).
+
+## How long backups are kept
+
+- **It is a backup, not an archive.** Files that you delete on the Mac stay in the backups that are kept,
+  but most backups are removed over time. Don't delete the only copy of something because it is in the
+  backup.
+- **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 24 hours
+  and 30 days that have one, and of every week. It removes the others once a week. A backup that is known to
+  be incomplete never replaces a complete one.
+- **The oldest backups, once space runs out.** When the backup disk is full, or the backups on a server have
+  reached the size limit that you set, Backfetch removes the oldest ones, a few at a time. It never removes
+  those of the last 30 days that have one, or the newest complete one, and none for space before there is a
+  complete one. Nobody knows beforehand how much space a backup needs. So some old ones can be gone although
+  the new one does not fit in the end. Backfetch then tells you.
+- **No backup is removed at all** unless a check has found no damage right before.
+- **A server or storage plan that is full before the size limit is reached.** Backups then fail, and nothing is
+  removed to make room. So set a limit that is no higher than the space you have there.
+- **The last 2% of the backup disk,** but no more than 20 GB. They have to stay free for cleaning up.
+
+## Files in iCloud and other clouds
+
+- **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,
+  it has to be downloaded for a moment. If there is no room for that, it is left out and named, and
+  everything else is backed up. With less than 3 GB of free space, none is downloaded. The exception is a folder whose list of contents is itself only in iCloud:
+  its files are not known beforehand, so a very large one there, or less than 2 GB of free space, can stop
+  the whole backup. Files downloaded from such a folder also stay on this Mac after the backup.
+- **A file that was changed without a new time and moved to iCloud before the next backup.** A few
+  programs keep the size and time of a file on purpose, as some encrypted containers can be set to do.
+  Backfetch notices such a change as long as the file is on this Mac.
+- **Photos that are only in iCloud.** If Photos itself is set to "Optimize Mac Storage", the
+  originals are not files on this Mac.
+- **Other cloud services** such as Dropbox, Google Drive or OneDrive (`~/Library/CloudStorage`).
+
+## Files that change while they are being read
+
+The copy can then be a mixture of old and new. Backfetch checks this only for disk images, encrypted containers and the
+disks of virtual machines of at least 10 MB, because such a copy may be unusable. If one of them changes during the
+backup, the copy is kept, but the backup is incomplete and names the file. The next backup reads it again, so close it
+before then.
+
+These endings are checked: `.dmg`, `.sparseimage`, `.img`, `.hc`, `.tc`, `.vmdk`, `.vdi`, `.vhd`, `.vhdx`, `.qcow2`, `.hdd`, `.hds` or `.raw`.
+
+**All other files that change while being read are not reported.** That includes databases, images made of many small files
+(`.sparsebundle`), and containers with another ending. Logs and the databases of apps change all the time, so nearly
+every backup would be incomplete.
+
+## Damage and access
+
+- **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are
+  there. It does not re-read their contents, so it does not notice if a disk or server returns something
+  else than what was saved.
+- **Someone who takes over your Mac.** A person or a harmful program with access to your account may
+  also be able to delete the backup.
+
+## Places that are always left out
+
+These places in the home folder are left out with either choice, "My files" or "Everything":
+
+| Left out | Why |
+|---|---|
+| `.Trash`<br>`Library/Mobile Documents/com~apple~CloudDocs/.Trash` | Files you have already thrown away |
+| `Library/Caches`<br>`Library/Containers/*/Data/Library/Caches`<br>`Library/Group Containers/*/Library/Caches`<br>`.cache` | Temporary copies that apps make again |
+| `Library/Containers/*/Data/tmp` | Temporary files of apps |
+| `Library/Logs`<br>`Library/Containers/*/Data/Library/Logs` | Technical records for troubleshooting |
+| `Library/CloudStorage` | Other cloud services, see above |
+| `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
+| `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
+| `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |

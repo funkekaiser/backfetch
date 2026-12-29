@@ -19,6 +19,7 @@ make help     # all targets
 
 swift run Backfetch --demo    # the app with made-up data; it touches none of your files
 scripts/try-out.sh start      # the app with made-up files and real backups, see docs/try-out.md
+scripts/try-volume.sh         # made-up backups as a volume in Finder
 make screenshots              # every window as a picture, in build/screenshots
 ```
 

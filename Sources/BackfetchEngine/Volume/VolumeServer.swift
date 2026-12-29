@@ -1,0 +1,388 @@
+import BackfetchCore
+import Darwin
+import Foundation
+
+/// Answers macOS when somebody looks at the volume: a small NFS server (version 3, RFC 1813) that only reads.
+///
+/// It listens on this Mac only and takes exactly one connection, the one that macOS makes while we mount the
+/// volume. After that nobody can connect any more, so other programs only get what the volume lets them have.
+/// Whoever is quicker than macOS learns nothing, without the secret in ``rootHandle``.
+final class VolumeServer: @unchecked Sendable {
+    /// In seconds. macOS waits for 60, and then takes the connection for broken.
+    private static let longestWait: Duration = .seconds(20)
+
+    /// The address of the server on this Mac.
+    let port: UInt16
+    private let listener: Int32
+    private let secret = (0..<16).map { _ in UInt8.random(in: .min ... .max) }
+    private let user = getuid()
+    /// Tells two volumes apart.
+    private let volumeID = UInt64.random(in: 1...UInt64(Int64.max))
+
+    /// Protects everything below, the tree and the contents.
+    private let lock: NSCondition
+    private let jobs: VolumeJobs
+    private let tree: VolumeTree
+    private let contents: VolumeContents
+    private var connection: Int32 = -1
+    /// Calls that cannot be answered yet.
+    private var waiting: [(call: NFSCall, since: SuspendingClock.Instant)] = []
+    private var isEnded = false
+
+    init(jobs: VolumeJobs, tree: VolumeTree, contents: VolumeContents) throws {
+        lock = jobs.lock
+        self.jobs = jobs
+        self.tree = tree
+        self.contents = contents
+
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        guard listener >= 0 else { throw POSIXFailure("socket") }
+        // Nothing in restic's processes, or they would keep the connection open.
+        _ = fcntl(listener, F_SETFD, FD_CLOEXEC)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                // The system chooses the port.
+                bind(listener, $0, size) == 0 && listen(listener, 1) == 0
+                    && getsockname(listener, $0, &size) == 0
+            }
+        }
+        guard result else {
+            let failure = POSIXFailure("listen")
+            close(listener)
+            throw failure
+        }
+        self.listener = listener
+        port = UInt16(bigEndian: address.sin_port)
+    }
+
+    /// How macOS has to call the top folder.
+    var rootHandle: [UInt8] { handle(of: tree.root) }
+
+    /// Waits for macOS on a thread of its own, and serves it until the volume is gone. Then calls `onEnd`.
+    func start(onEnd: @escaping @Sendable () -> Void) {
+        Thread.detachNewThread {
+            if let connection = self.accept() {
+                Thread.detachNewThread { self.answerWaiting() }
+                while let message = Self.receive(from: connection) { self.handle(message) }
+                self.lock.withLock {
+                    self.isEnded = true
+                    self.connection = -1
+                    self.lock.broadcast()
+                }
+                close(connection)
+            }
+            self.stop()
+            onEnd()
+        }
+    }
+
+    /// Ends restic and every wait with an error. The connection stays, because macOS still needs it to unmount.
+    func stop() { lock.withLock { jobs.stop() } }
+
+    /// Whether restic has ended. Waits for that, but not longer than a few seconds.
+    func isResticGone() -> Bool {
+        let limit = Date.now + 5
+        return lock.withLock {
+            while !jobs.isIdle, lock.wait(until: limit) {}
+            return jobs.isIdle
+        }
+    }
+
+    /// Ends the connection as well.
+    func disconnect() {
+        lock.withLock {
+            jobs.stop()
+            if connection >= 0 { shutdown(connection, SHUT_RDWR) }
+        }
+    }
+
+    private func accept() -> Int32? {
+        defer { close(listener) }
+        while !lock.withLock({ jobs.isStopping }) {
+            var event = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+            guard poll(&event, 1, 100) > 0 else { continue }
+            let connection = Darwin.accept(listener, nil, nil)
+            guard connection >= 0 else { continue }
+            _ = fcntl(connection, F_SETFD, FD_CLOEXEC)
+            var on: Int32 = 1
+            let size = socklen_t(MemoryLayout<Int32>.size)
+            setsockopt(connection, IPPROTO_TCP, TCP_NODELAY, &on, size)
+            setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &on, size)
+            lock.withLock { self.connection = connection }
+            return connection
+        }
+        return nil
+    }
+
+    // MARK: - Messages
+
+    /// One call, or nil at the end. A call can come in several parts, each with its size in front of it.
+    private static func receive(from connection: Int32) -> [UInt8]? {
+        func read(_ count: Int) -> [UInt8]? {
+            var buffer = [UInt8](repeating: 0, count: count)
+            var done = 0
+            while done < count {
+                let result = buffer.withUnsafeMutableBytes {
+                    Darwin.recv(connection, $0.baseAddress?.advanced(by: done), count - done, 0)
+                }
+                if result < 0, errno == EINTR { continue }
+                guard result > 0 else { return nil }
+                done += result
+            }
+            return buffer
+        }
+        var message: [UInt8] = []
+        while true {
+            guard let header = read(4) else { return nil }
+            let size = header.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+            let count = Int(size & 0x7FFF_FFFF)
+            // Nothing that we answer needs more.
+            guard message.count + count <= 1 << 20, let part = read(count) else { return nil }
+            message += part
+            if size >> 31 == 1 { return message }
+        }
+    }
+
+    private func handle(_ message: [UInt8]) {
+        guard let call = try? NFSCall(message) else { return }
+        lock.withLock {
+            if let answer = answer(call) {
+                send(answer)
+            } else {
+                waiting.append((call, .now))
+                lock.broadcast()
+            }
+        }
+    }
+
+    /// While holding the lock.
+    private func send(_ answer: NFSWriter) {
+        var writer = NFSWriter()
+        writer.add(1 << 31 | UInt32(answer.bytes.count))
+        writer.add(answer)
+        var rest = writer.bytes[...]
+        while !rest.isEmpty, connection >= 0 {
+            let count = rest.withUnsafeBytes {
+                Darwin.send(connection, $0.baseAddress, $0.count, 0)
+            }
+            if count < 0, errno == EINTR { continue }
+            // The connection is gone, and the thread that reads from it notices that.
+            guard count > 0 else { return }
+            rest = rest.dropFirst(count)
+        }
+    }
+
+    /// Tries all calls that wait again and again, until each has its answer.
+    private func answerWaiting() {
+        lock.lock()
+        defer { lock.unlock() }
+        while !isEnded {
+            waiting = waiting.filter { call, since in
+                var answer = answer(call)
+                if answer == nil, since.duration(to: .now) > Self.longestWait {
+                    answer = failure(.tryLater, for: call)
+                }
+                if let answer { send(answer) }
+                return answer == nil
+            }
+            contents.removeUnused()
+            // Signalled when restic has finished something. A large file can be read before that.
+            let pause: TimeInterval = waiting.isEmpty ? (contents.isEmpty ? 3600 : 10) : 0.1
+            _ = lock.wait(until: Date.now + pause)
+        }
+    }
+
+    // MARK: - Answers
+
+    private func handle(of node: VolumeNode) -> [UInt8] {
+        var writer = NFSWriter()
+        writer.add(long: node.id)
+        return secret + writer.bytes
+    }
+
+    private func node(for handle: [UInt8]) throws -> VolumeNode {
+        guard handle.count == secret.count + 8, handle.starts(with: secret) else {
+            throw NFSError.badHandle
+        }
+        var reader = NFSReader(Array(handle.dropFirst(secret.count)))
+        guard let node = tree.node(try reader.long()) else { throw NFSError.badHandle }
+        return node
+    }
+
+    private func failure(_ error: NFSError, for call: NFSCall) -> NFSWriter {
+        var writer = call.answer
+        writer.add(error.rawValue)
+        for _ in 0..<call.emptyAttributes { writer.add(0) }
+        return writer
+    }
+
+    /// Nil if it has to wait for restic.
+    private func answer(_ call: NFSCall) -> NFSWriter? {
+        guard call.isForNFS else { return call.answer }
+        do {
+            guard let result = try result(of: call) else {
+                return jobs.isStopping ? failure(.unreadable, for: call) : nil
+            }
+            var writer = call.answer
+            writer.add(result)
+            return writer
+        } catch {
+            return failure(error as? NFSError ?? .unreadable, for: call)
+        }
+    }
+
+    private func isReady(_ folder: VolumeNode) throws -> Bool {
+        switch tree.load(folder) {
+        case .ready: return true
+        case .notYet: return false
+        case .failed(let error): throw error
+        }
+    }
+
+    private func result(of call: NFSCall) throws -> NFSWriter? {
+        var writer = NFSWriter()
+        guard let procedure = NFSCall.Procedure(rawValue: call.procedure) else {
+            throw NFSError.readOnly
+        }
+        if procedure == .nothing { return writer }
+        var arguments = call.arguments
+        let node = try node(for: try arguments.bytes())
+        switch procedure {
+        case .attributes, .volumeSpace, .volumeInfo, .limits:
+            break
+        default:
+            // Like the home folder: for its user only, not even for the system.
+            guard call.user == user else { throw NFSError.notAllowed }
+        }
+        tree.updateListIfNeeded(isShown: node === tree.root)
+
+        writer.add(0)
+        switch procedure {
+        case .nothing:
+            break
+        case .attributes:
+            addAttributes(of: node, to: &writer)
+        case .lookUp:
+            guard try isReady(node) else { return nil }
+            guard let child = find(Data(try arguments.bytes()), in: node) else {
+                throw NFSError.notFound
+            }
+            writer.add(counted: handle(of: child))
+            addAttributes(of: child, to: &writer, isOptional: true)
+            addAttributes(of: node, to: &writer, isOptional: true)
+        case .access:
+            addAttributes(of: node, to: &writer, isOptional: true)
+            // Read (1), look into (2) and run (32). All others would change something.
+            let canRun = node.isFolder || node.entry.isExecutable
+            writer.add(try arguments.number() & (canRun ? 0x23 : 0x03))
+        case .readLink:
+            addAttributes(of: node, to: &writer, isOptional: true)
+            writer.add(counted: node.entry.linkTarget)
+        case .read:
+            let start = try arguments.long()
+            let count = Int(min(try arguments.number(), 1 << 20))
+            switch contents.read(node, from: start, count: count) {
+            case .notYet: return nil
+            case .failed(let error): throw error
+            case .bytes(let bytes):
+                let size = node.data.map { UInt64($0.count) } ?? UInt64(node.entry.size)
+                addAttributes(of: node, to: &writer, isOptional: true)
+                writer.add(
+                    UInt32(bytes.count), start + UInt64(bytes.count) >= size ? 1 : 0)
+                writer.add(counted: bytes)
+            }
+        case .list, .listWithAttributes:
+            guard try isReady(node) else { return nil }
+            try list(node, &arguments, to: &writer, hasAttributes: procedure == .listWithAttributes)
+        case .volumeSpace:
+            addAttributes(of: node, to: &writer, isOptional: true)
+            // 256 GB, all of them used, and a million files. Nobody knows the real numbers.
+            writer.add(long: 1 << 38, 0, 0, 1 << 20, 0, 0)
+            writer.add(0)
+        case .volumeInfo:
+            addAttributes(of: node, to: &writer, isOptional: true)
+            // The most and the preferred sizes for reading, writing and lists, and the largest file.
+            writer.add(1 << 20, 1 << 20, 4096, 1 << 20, 1 << 20, 4096, 1 << 16)
+            writer.add(long: 1 << 50)
+            // Dates are exact to the nanosecond, and there are links.
+            writer.add(0, 1, 0x1A)
+        case .limits:
+            addAttributes(of: node, to: &writer, isOptional: true)
+            // Names have at most 255 bytes, and capital letters are kept and matter.
+            writer.add(1, 255, 1, 1, 0, 1)
+        }
+        return writer
+    }
+
+    private func find(_ name: Data, in folder: VolumeNode) -> VolumeNode? {
+        if name == Data(".".utf8) { return folder }
+        if name == Data("..".utf8) { return folder.parent ?? folder }
+        if let owner = folder.childWithAttributes(in: name) { return tree.attributeFile(of: owner) }
+        return folder.child(name)
+    }
+
+    private func list(
+        _ folder: VolumeNode, _ arguments: inout NFSReader, to writer: inout NFSWriter,
+        hasAttributes: Bool
+    ) throws {
+        let start = try arguments.long()
+        let version = try arguments.long()
+        var limit = Int(try arguments.number())
+        if hasAttributes { limit = Int(try arguments.number()) }
+        guard start == 0 || version == UInt64(folder.version) else { throw NFSError.oldPosition }
+
+        let entries =
+            [(Data(".".utf8), folder), (Data("..".utf8), folder.parent ?? folder)]
+            + tree.list(folder).map { ($0.name, $0) }
+        addAttributes(of: folder, to: &writer, isOptional: true)
+        writer.add(long: UInt64(folder.version))
+        // The beginning of the answer and its end count too.
+        var size = 200
+        var position = Int(min(start, UInt64(entries.count)))
+        while position < entries.count {
+            let (name, node) = entries[position]
+            var entry = NFSWriter()
+            entry.add(1)
+            entry.add(long: node.id + 1)
+            entry.add(counted: name)
+            entry.add(long: UInt64(position + 1))
+            if hasAttributes {
+                addAttributes(of: node, to: &entry, isOptional: true)
+                entry.add(1)
+                entry.add(counted: handle(of: node))
+            }
+            size += entry.bytes.count
+            if size > limit { break }
+            writer.add(entry)
+            position += 1
+        }
+        writer.add(0, position == entries.count ? 1 : 0)
+    }
+
+    private func addAttributes(
+        of node: VolumeNode, to writer: inout NFSWriter, isOptional: Bool = false
+    ) {
+        if isOptional { writer.add(1) }
+        let kind: UInt32
+        let permissions: UInt32
+        // Writable for the owner, or copies would be locked. The volume itself is read-only.
+        switch node.entry.kind {
+        case .file: (kind, permissions) = (1, node.entry.isExecutable ? 0o700 : 0o600)
+        case .folder: (kind, permissions) = (2, 0o700)
+        case .link: (kind, permissions) = (5, 0o755)
+        }
+        let size = UInt64(node.isFolder ? 4096 : max(0, node.entry.size))
+        writer.add(kind, permissions, 1, user, getgid())
+        writer.add(long: size, size, 0, volumeID, node.id + 1)
+        let time = max(0, node.entry.modified.timeIntervalSince1970)
+        let seconds = UInt32(min(time, Double(UInt32.max)))
+        // macOS reads a list again only if the date of the folder has changed.
+        let nanoseconds =
+            UInt32((time - time.rounded(.down)) * 1e9) &+ (node.isFolder ? node.version : 0)
+        for _ in 0..<3 { writer.add(seconds, nanoseconds % 1_000_000_000) }
+    }
+}

@@ -211,6 +211,26 @@ link, and takes the spelling of the disk, because restic compares bytes. It neve
 downloaded. `RestoreModel` then opens the versions or the folder. Whether something is outside of what is backed up is
 decided by the folders that the backups name themselves, not by the settings.
 
+## All backups as a volume
+
+`BackupVolume` gets a repository and the name of its place, and has `start`, `stop` and `state`. macOS can mount a folder
+from an NFS server without an extension or an administrator, so a small one runs inside the app, in `Volume/`:
+
+- `VolumeLayout` in Core decides which folders there are, and from which snapshot and folder each gets its contents.
+- `VolumeServer` answers macOS, `VolumeTree` has the lists of folders, and `VolumeContents` the contents of files.
+  All of them share one lock. What needs restic waits without it, and the call is answered later.
+- `VolumeJobs` runs at most three processes of restic, without a lock on the repository, so that backups and clean-ups
+  never wait. Lists come from `restic cat tree`, whose format is internal to restic: `TreeEntry` refuses what it does
+  not know, and a test with a real backup fails if it changes.
+- Small files are fetched together with `restore`, others alone with `dump`. A large one can be read while it is still
+  coming, but its end only after restic has finished without an error and the size is right. Everything else is a read
+  error. The copies on this Mac are deleted from their folder as soon as they are open.
+- `AttributeFile` makes the files "._X" from which macOS takes attributes and tags.
+- `VolumeFolder` is where it is mounted, in the temporary folder of the user and so in no backup. A lock on it tells the
+  next start whether a crash has left it.
+
+`scripts/try-volume.sh` shows made-up backups in Finder.
+
 ## Decisions
 
 | Decision | Reason |
@@ -291,3 +311,9 @@ decided by the folders that the backups name themselves, not by the settings.
 | Warnings are errors, Swift 6 language mode | the compiler finds data races |
 
 Add a row when a choice would otherwise puzzle the next reader, and for every library.
+| The volume comes over TCP on this Mac and not over a Unix socket | with a socket, macOS always calls the server "<" |
+| The server takes one connection, the one of macOS, and then stops listening | other programs could connect to a port. Until then, a secret that only macOS gets from us protects the contents |
+| The volume is mounted with `mount(2)` and not with `mount_nfs` | that takes the address for the name of the server |
+| macOS waits for the server without a limit, but we answer within 20 seconds, if only with "try later" | with a limit, a slow server would look like a damaged file. If the app is gone, macOS removes the volume after a few seconds |
+| At most 100 files of the volume are open | a program may have 256. When they ran out, reads waited for ever, and the volume could not be ejected |
+| The colour of a tag is added to a file or folder that has only its name | on a network volume, Finder seems to draw only the colour |

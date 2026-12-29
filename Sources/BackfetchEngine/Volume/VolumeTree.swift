@@ -1,0 +1,265 @@
+import BackfetchCore
+import Foundation
+
+/// All files and folders of the volume that somebody has looked at so far.
+///
+/// Only used while holding the lock of ``VolumeJobs``.
+final class VolumeTree: @unchecked Sendable {
+    enum State {
+        case ready
+        case notYet
+        case failed(NFSError)
+    }
+
+    /// In seconds. A server can be slow, but a program that waits for a folder should not wait for ever.
+    private static let folderLimit: TimeInterval = 60
+    /// The longest name that NFS allows, in bytes. A Mac disk allows three times as much.
+    private static let longestName = 255
+
+    private let repository: Repository
+    private let jobs: VolumeJobs
+    /// How old the list of backups may become. It is read again when somebody looks at the volume.
+    private let listLimit: Duration
+    /// Each one at the position of its ID. They stay until the volume goes, because macOS remembers the IDs.
+    private var nodes: [VolumeNode] = []
+    private var isReadingList = false
+    private var lastList = SuspendingClock.now
+    private var isListOutdated = false
+
+    let root: VolumeNode
+
+    init(
+        moments: [VolumeLayout.Moment], repository: Repository, jobs: VolumeJobs,
+        listLimit: Duration
+    ) {
+        self.repository = repository
+        self.jobs = jobs
+        self.listLimit = listLimit
+        root = VolumeNode(id: 0, name: Data(), parent: nil, entry: .ours(.folder, modified: .now))
+        nodes = [root]
+        show(moments)
+    }
+
+    func node(_ id: UInt64) -> VolumeNode? {
+        id < UInt64(nodes.count) ? nodes[Int(id)] : nil
+    }
+
+    /// Starts to load the list of a folder, unless it is there.
+    func load(_ node: VolumeNode) -> State {
+        if node.isLoaded { return .ready }
+        if node.isLoading { return .notYet }
+        if let error = node.recentFailure { return .failed(error) }
+        switch node.contents {
+        case .ours:
+            return .ready
+        case .entries(let entries):
+            load(
+                node, read: { repository in try entries.filter { try repository.has($0) } },
+                show: { self.show($0, in: node) })
+        case .inBackup:
+            guard let source = node.source, let path = node.path else {
+                return .failed(.unreadable)
+            }
+            let id = source.snapshotID
+            load(
+                node, read: { try $0.tree(in: id, folder: path, timeLimit: Self.folderLimit) },
+                show: { self.show($0, in: node, source: source, path: path == "/" ? "" : path) })
+        }
+        return .notYet
+    }
+
+    private func load<Found: Sendable>(
+        _ node: VolumeNode, read: @escaping @Sendable (Repository) throws -> Found,
+        show: @escaping @Sendable (Found) -> Void
+    ) {
+        node.isLoading = true
+        jobs.add(isForContents: false) { [repository] in
+            let found = Result { try read(repository) }
+            return {
+                node.isLoading = false
+                switch found {
+                case .success(let found):
+                    show(found)
+                    node.isLoaded = true
+                case .failure:
+                    node.failure = (.unreadable, .now)
+                    // Its label may have changed since, or it was removed.
+                    self.isListOutdated = true
+                }
+            }
+        }
+    }
+
+    // MARK: - Files and folders
+
+    private func add(
+        _ name: Data, to parent: VolumeNode, _ entry: TreeEntry, source: VolumeNode.Source? = nil,
+        path: String? = nil
+    ) -> VolumeNode {
+        let node = VolumeNode(
+            id: UInt64(nodes.count), name: name, parent: parent, entry: entry, source: source,
+            path: path)
+        nodes.append(node)
+        return node
+    }
+
+    private func show(_ entries: [VolumeLayout.Entry], in time: VolumeNode) {
+        time.setChildren(
+            entries.map { entry in
+                let folder = add(
+                    Data(entry.name.utf8), to: time,
+                    .ours(.folder, modified: time.entry.modified),
+                    source: .init(entry.snapshotID), path: entry.folder)
+                folder.contents = .inBackup
+                return folder
+            })
+    }
+
+    private func show(
+        _ entries: [TreeEntry], in folder: VolumeNode, source: VolumeNode.Source, path: String
+    ) {
+        var names = Set(entries.map(\.name))
+        folder.setChildren(
+            entries.map { entry in
+                let text = String(validating: entry.name, as: UTF8.self)
+                let node = add(
+                    Self.shortened(entry.name, notIn: &names), to: folder, entry, source: source,
+                    path: text.map { "\(path)/\($0)" })
+                node.contents = .inBackup
+                return node
+            })
+    }
+
+    /// One name that is too long would make the whole folder unreadable.
+    private static func shortened(_ name: Data, notIn names: inout Set<Data>) -> Data {
+        guard name.count > longestName else { return name }
+        let text = String(decoding: name, as: UTF8.self)
+        let ending = text.split(separator: ".").last.map { ".\($0)" } ?? ""
+        var number = 1
+        while true {
+            let end = "…" + (number > 1 ? "\(number)" : "") + (ending.utf8.count < 20 ? ending : "")
+            var start = text[...]
+            while start.utf8.count + end.utf8.count > 240 { start.removeLast() }
+            let short = Data((start + end).utf8)
+            if names.insert(short).inserted { return short }
+            number += 1
+        }
+    }
+
+    /// The file for the attributes of another one, if that has any.
+    func attributeFile(of node: VolumeNode) -> VolumeNode? {
+        if let file = node.attributeFile { return file }
+        guard let parent = node.parent, node.name.count <= Self.longestName - 2 else { return nil }
+        let data = AttributeFile.contents(of: node.entry.attributes)
+        let file = add(
+            VolumeNode.attributePrefix + node.name, to: parent,
+            .ours(.file, size: Int64(data.count), modified: node.entry.modified))
+        file.data = data
+        node.attributeFile = file
+        return file
+    }
+
+    /// What a folder shows. The files for attributes have to be in it: once macOS has the whole list, it never asks
+    /// for others.
+    func list(_ folder: VolumeNode) -> [VolumeNode] {
+        let children = folder.children
+        return children.filter { folder.childWithAttributes(in: $0.name) == nil }
+            + children.filter {
+                folder.childWithAttributes(in: VolumeNode.attributePrefix + $0.name) != nil
+            }
+            .compactMap(attributeFile)
+    }
+
+    // MARK: - Backups
+
+    /// Reads the list of backups again if it is old. Until that is done, the old one is shown.
+    ///
+    /// - Parameter isShown: whether somebody looks at the list right now.
+    func updateListIfNeeded(isShown: Bool) {
+        let age = lastList.duration(to: .now)
+        guard (isShown && age > listLimit) || (isListOutdated && age > .seconds(10)), !isReadingList
+        else { return }
+        isReadingList = true
+        jobs.add(isForContents: false) { [repository] in
+            let snapshots = try? repository.readableSnapshots().snapshots
+            return {
+                self.isReadingList = false
+                self.lastList = .now
+                guard let snapshots else { return }
+                self.isListOutdated = false
+                self.show(VolumeLayout.moments(for: snapshots, timeZone: .current))
+            }
+        }
+    }
+
+    private func show(_ moments: [VolumeLayout.Moment]) {
+        let oldDays = Dictionary(root.children.map { ($0.name, $0) }) { first, _ in first }
+        var days: [VolumeNode] = []
+        for (day, moments) in Dictionary(grouping: moments, by: \.day).sorted(by: {
+            $0.key < $1.key
+        }) {
+            // The date of a folder is that of its newest backup, so that Finder can sort by it.
+            let modified = moments.map(\.date).max() ?? .now
+            let name = Data(day.utf8)
+            let folder = oldDays[name] ?? add(name, to: root, .ours(.folder, modified: modified))
+            folder.entry.modified = modified
+            show(moments, in: folder)
+            days.append(folder)
+        }
+        if !days.elementsEqual(root.children, by: ===) || root.version == 0 {
+            root.setChildren(days)
+        }
+    }
+
+    private func show(_ moments: [VolumeLayout.Moment], in day: VolumeNode) {
+        let old = Dictionary(
+            day.children.map { ($0.path ?? "", $0) }, uniquingKeysWith: { first, _ in first })
+        let times = moments.map { moment in
+            // It has no path in a snapshot, so that is the place for the ID of the moment.
+            let folder =
+                old[moment.id]
+                ?? add(Data(), to: day, .ours(.folder, modified: moment.date), path: moment.id)
+            if case .entries(let old) = folder.contents,
+                old.map(\.name) != moment.entries.map(\.name)
+            {
+                folder.isLoaded = false
+            }
+            folder.contents = .entries(moment.entries)
+            for entry in moment.entries {
+                folder.child(Data(entry.name.utf8))?.source?.snapshotID = entry.snapshotID
+            }
+            return (folder, Data(moment.time.utf8))
+        }
+        let isSame =
+            times.map(\.0).elementsEqual(day.children, by: ===)
+            && times.allSatisfy { $0.0.name == $0.1 }
+        for (folder, name) in times { folder.name = name }
+        if !isSame { day.setChildren(times.map(\.0)) }
+    }
+}
+
+extension Repository {
+    /// What is directly in a folder of a snapshot, with everything that restic knows about it.
+    func tree(
+        in snapshotID: String, folder: String, timeLimit: TimeInterval
+    ) throws -> [TreeEntry] {
+        let (exit, lines) = try output(
+            ["cat", "--no-lock", "tree", "\(snapshotID):\(folder)"], timeLimit: timeLimit)
+        try Self.throwIfFailed(exit, lines)
+        // Warnings can come before or after the one line with the list.
+        guard let json = lines.first(where: { $0.hasPrefix("{\"nodes\"") }) else {
+            throw RepositoryError.unexpectedOutput(lines.last ?? "")
+        }
+        return try TreeEntry.list(fromJSON: json)
+    }
+
+    fileprivate func has(_ entry: VolumeLayout.Entry) throws -> Bool {
+        guard entry.mayBeMissing else { return true }
+        do {
+            _ = try files(in: entry.snapshotID, folder: entry.folder)
+            return true
+        } catch RestoreError.notInSnapshot {
+            return false
+        }
+    }
+}

@@ -19,8 +19,9 @@ together, tested with stand-ins for launchd and the Keychain, and also with the 
 [made-up files](try-out.md), except for clicks in the real windows and a second place. This document describes the goal. What is still to
 be built, in this order:
 
-1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
-2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+1. **The menu item for the volume with all backups,** and trying it in Finder.
+2. **Trying everything with real files, permissions and notifications,** next to an existing backup.
+3. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, Windows, Linux, or the Mac App
@@ -173,6 +174,12 @@ settings controls.
   opened again (a restore that is running or did not get everything, or backups opened with a typed recovery key), that
   window comes to the front instead and stays as it is. For a folder, it only says that the chosen backup does not
   have it: to search all of them for a folder is not built.
+- **All backups as a volume in Finder:** the engine for it is built, the menu item is not. "Backups on T7" is a read-only
+  volume with a folder for each day, in it one for each time, and in that "Home Folder" and "iCloud Drive". These always
+  come in this order, because later there can be more of them with backups of their own, such as iCloud Photos. A time
+  then shows the newest backup of each up to that time, and the name says so if it is from another day. An incomplete
+  backup has "(incomplete)" in the name of its time. New backups appear by themselves. The volume goes when it is
+  ejected or the app ends.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
   backups to the old repository and never removes locks of another Mac.
 
@@ -233,7 +240,14 @@ Besides those in the README:
   local copy that the other is about to read. It is then downloaded again, or the file is named as missed and the next
   backup tries it again.
 
-**Not tested yet:** two backups at the same time with real iCloud files, and their memory on a Mac with 8 GB (one first backup of
+- The volume in Finder leaves out sockets, devices and what restic itself does not save. A real file "._X" next to an "X"
+  is not shown, because macOS takes it for the attributes of "X". Names of more than 255 bytes are shortened, and
+  those of more than 253 bytes lose their attributes. Copies have the usual permissions, and hard links become separate
+  files. The restore window has none of these limits except restic's.
+- To read a file on the volume, this Mac needs as much free space as the file has, and 2 GB more.
+- While a program reads from the volume, Finder cannot eject it, like any other disk.
+
+**Not tested yet:** the volume with the backups in real Finder windows, two backups at the same time with real iCloud files, and their memory on a Mac with 8 GB (one first backup of
 3 GB took up to 1 GB), a download that fails or hangs, reading the files of "My files" without Full Disk Access
 (opening the folders works), a power cut, real SFTP servers and S3 providers, and how long the estimate, the
 check and `prune` take with a large backup.

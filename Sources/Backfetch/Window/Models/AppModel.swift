@@ -570,6 +570,11 @@ final class AppModel {
         isAskingToQuit = false
     }
 
+    /// Whether macOS may not start the backups, to one location or to all of them.
+    private var mayNotStart: Bool {
+        sharedProblem != nil || destinations.contains { $0.jobProblem != nil }
+    }
+
     /// What the menu says before it quits.
     var quitText: String {
         let backups =
@@ -579,10 +584,12 @@ final class AppModel {
                 ? "Nothing is being backed up until you set up Backfetch."
                 : isEmpty
                     ? "Nothing is being backed up until you add a backup location."
-                    : """
-                    Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
-                    again.
-                    """
+                    : mayNotStart
+                        ? "Your backups may not start at the moment. The menu says why. If you quit, nobody warns you until you open Backfetch again."
+                        : """
+                        Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
+                        again.
+                        """
         let volumes = browse.volumeNames
         return [
             restore.isRunning

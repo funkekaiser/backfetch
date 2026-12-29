@@ -76,6 +76,7 @@
 
             for (name, scene) in [
                 ("quit", DemoScene.complete), ("quit-new", .notSetUp), ("quit-empty", .empty),
+                ("quit-backups-off", .backupsOff),
             ] {
                 let quitting = try await model(scene)
                 quitting.isAskingToQuit = true

@@ -416,6 +416,24 @@ struct AppModelTests {
         #expect(!model.quitText.contains("restore"))
     }
 
+    /// After quitting, nobody warns any more, so this is the last chance to say it.
+    @Test func quittingDoesNotPromiseBackupsThatMayNotStart() async {
+        await backend.set(jobProblem: TestBackend.Failure())
+        let blocked = await model(.idle(.after((now, .complete(vanished: [])))))
+        await blocked.repairJobs()
+        #expect(blocked.needsAttention)
+        #expect(!blocked.quitText.contains("go on"))
+        #expect(blocked.quitText.contains("may not start"))
+        #expect(blocked.quitText.contains("nobody warns you"))
+
+        await backend.set(jobProblem: nil)
+        await blocked.repairJobs()
+        #expect(blocked.quitText.contains("go on"))
+        await backend.set(sharedProblem: TestBackend.Failure())
+        await blocked.repairJobs()
+        #expect(blocked.quitText.contains("may not start"))
+    }
+
     @Test func notSetUpYetIsNoAlarm() async {
         let model = await model(.notSetUp)
         #expect(model.title == "Not set up yet" && model.needsSetup)

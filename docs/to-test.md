@@ -24,8 +24,8 @@ New features add their own lines here when they are built.
 - [ ] Notifications appear, for example when a folder is refused.
 - [ ] Showing the recovery key asks for Touch ID or the Mac password.
 - [ ] The menu opens and closes quickly, also during a backup.
-- [ ] After a release, the version before it says "New version available" in the menu, and "Open Page" shows it.
-      After a pre-release, it says nothing.
+- [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
+      "Done" work with the keyboard too, and the links open.
 
 ## Finder: "Show Earlier Versions in Backfetch"
 
@@ -45,9 +45,6 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] While a restore is running: its window comes to the front, and the restore goes on. The same with backups opened
       with a typed recovery key, and while the panel for the new folder is open.
 - [ ] With two copies of the app on the Mac, and on macOS 15, 26 and 27.
-
-- [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
-      "Done" work with the keyboard too, and the links open.
 
 ## "Browse Backups in Finder"
 
@@ -71,28 +68,23 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 
 - [ ] Record what the finished app sends during a setup, a backup and a restore, with a server and with S3: only what
       [PRIVACY.md](PRIVACY.md) says.
-
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.
-- [ ] Three backup locations at once with real iCloud files: one runs, the others wait, and all become complete.
 - [ ] A waiting backup that is stopped after its next full hour has passed: whether launchd starts it again at once.
 - [ ] Adding, selecting and removing locations with real clicks, and the menu with five of them on a small screen.
-- [ ] A new Mac or a new user account: restore with only the recovery sheet.
 - [ ] The steps in [removing.md](removing.md#if-somebody-else-may-have-your-recovery-sheet) for a sheet that somebody else
       may have, with made-up files and Keychain Access: the new sheet has another key, and the old one still opens the old
       backups. So far, only an automatic test with a stand-in for the Keychain has done this.
 - [ ] Whether macOS asks before another program reads the backups that are open in Finder.
-- [ ] A backup of at least 100 GB: how long the check, the estimate and the clean-up take.
-- [ ] A Mac with 8 GB of memory, and one with an Intel processor.
+- [ ] A Mac with 8 GB of memory. One first backup of 3 GB took up to 1 GB of it.
+- [ ] Reading the files of "My files" without Full Disk Access. Opening the folders works.
 - [ ] A download from iCloud that fails or hangs, and a power cut during a backup.
-- [ ] VoiceOver, and using every window with only the keyboard.
+- [ ] Every window with VoiceOver.
 - [ ] Somebody who does not know the app sets it up without help.
 
 ## Automatic checks and releases
 
-- [x] All tests run on GitHub for each push.
-- [x] The weekly run with random histories.
 - [ ] Certificate, key for notarising, and the protected environment `release` are set up.
 - [ ] A first tag makes a signed and notarised draft for both kinds of processor.
 - [ ] The workflow stops, and makes no draft, if the tests, the signature or the notarising fail.
-- [ ] The downloaded app opens without a warning on a Mac that never had it.
-- [ ] A second version, installed over the first, keeps the key and the folder permissions.
+- [ ] After a release, the version before it says "New version available" in the menu, and "Open Page" shows it.
+      After a pre-release, it says nothing.

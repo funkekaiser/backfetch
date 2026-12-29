@@ -9,7 +9,7 @@ The short version is in the [README](../README.md#what-it-does-not-cover).
   backup.
 - **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 24 hours
   and 30 days that have one, and of every week. It removes the others once a week. A backup that is known to
-  be incomplete never replaces a complete one.
+  be incomplete never replaces a complete one, but it can replace an earlier incomplete one that missed other files.
 - **The oldest backups, once space runs out.** When the backup disk is full, or the backups on a server have
   reached the size limit that you set, Backfetch removes the oldest ones, a few at a time. It never removes
   those of the last 30 days that have one, or the newest complete one, and none for space before there is a
@@ -55,7 +55,13 @@ every backup would be incomplete.
   removed, use "Restore from an Existing Backup…".
 - **Names of more than 255 bytes are shortened,** because macOS does not allow longer ones there. That is about 255 plain
   letters, and fewer with accents or emoji. All other names are as they were. "Restore…" does not shorten them.
-- **A file "._X" next to a file "X" is not shown.** macOS takes it for a part of "X". "Restore…" has it.
+- **A file "._X" next to a file "X" is not shown.** macOS takes it for the tags and other attributes of
+  "X". If "X" has any, a file with these is there instead. `cp -Rp` in Terminal copies those files too, Finder does not.
+  "Restore…" has the real "._X".
+- **Some details are lost there.** Copies have the usual permissions, and hard links become separate files. Names of more
+  than 253 bytes lose their tags and other attributes. Dates before 1970 are shown as 1970, and those after February
+  2106 as that. "Restore…" has none of these limits.
+- **Sockets, devices and what restic itself does not save are not shown.**
 - **To open a file, this Mac needs as much free space as the file has, and 4 GB more.** "Restore…" does not need the
   4 GB.
 - **New backups appear after up to 6 minutes.**
@@ -75,11 +81,17 @@ every backup would be incomplete.
 
 - **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are
   there. It does not re-read their contents, so it does not notice if a disk or server returns something
-  else than what was saved.
+  else than what was saved. That only comes out when a clean-up or a restore reads them, and it affects all backups that
+  use them.
 - **Someone who takes over your Mac.** A person or a harmful program with access to your account may
   also be able to read the backups and to delete them. [SECURITY.md](../SECURITY.md#known-limits) says what helps.
 - **Someone who has the disk or runs the server.** They cannot read your files, but they can delete backups. Backfetch may
-  not notice if a single one is missing. So have a second backup location.
+  not notice if a single one is missing, and the next clean-up then removes the data that only this one used. So have a
+  second backup location.
+
+## Warnings
+
+- **If you quit Backfetch and turn off opening at login,** backups go on, but nobody tells you about problems.
 
 ## Places that are always left out
 

@@ -1,4 +1,4 @@
-# restic and macOS findings (design check for phase 2)
+# How restic and macOS behave
 
 Tested 2026-12-27 with restic 0.20.0 on macOS 27.3.1, using scratch data and localhost servers.
 Each finding was tested, then repeated separately. What was not tested is marked "Untested".
@@ -71,7 +71,6 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - `restic ls --json` shows the size and times of a file, noted before restic reads it. With paths, also
   of files, it shows only those that exist. It compares every file with every path: for 200,000 files in
   one folder, 20 paths took 5 s, 500 took 113 s, and the whole list 2 s.
-
 - `restic find --json` with a full path only opens the folders on the way to it. With 300 backups of 20,000 files on
   the internal disk it took 1.1 s, also without a cache, and 0.6 s for 50 of them. With only a name it took 27 s.
   `ls` for one folder takes 0.55 s for each backup. Untested: a server.

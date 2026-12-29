@@ -34,8 +34,8 @@ git fetch origin && git log -1 v1.2.3 && git diff v1.2.2 v1.2.3 -- .github scrip
 
 Download it with a browser, because macOS checks only downloaded apps in full, and move it to Applications.
 
-- [ ] It opens without a warning about its origin. The settings show the right version, and the first launch
-      works without a network.
+- [ ] It opens without a warning about its origin, also on a Mac that never had it. The settings show the right
+      version, and the first launch works without a network.
 - [ ] **Update:** install it over the previous version, with a backup that this version made. No question about
       the Keychain or folders comes again, the next backup is complete, and an old one can be restored.
 - [ ] **Setup from the start,** best in a new user account: a disk, then a server or S3 storage. Print the
@@ -50,9 +50,9 @@ Download it with a browser, because macOS checks only downloaded apps in full, a
 - [ ] **Clicking through:** every window and menu item, light and dark, once with the keyboard only. Stop a
       backup, pull the disk out during one, turn "Open at login" off and on.
 - [ ] **A big backup:** at least 100 GB and 200,000 generated files. A second one is quick, and the check and
-      the clean-up come to an end.
+      the clean-up come to an end. Note how long they take, and the estimate in setup too.
 - [ ] **A real restore:** some folders, and everything into a new folder, as on a new Mac with only the recovery
-      sheet. Compare with `diff -r`.
+      sheet, best on another Mac or in a new user account. Compare with `diff -r`.
 - [ ] **Intel:** the tests only run on Apple processors. Make a backup and a restore on an Intel Mac, or say in
       the release notes that this was not tested.
 

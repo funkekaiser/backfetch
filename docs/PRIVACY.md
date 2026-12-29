@@ -17,8 +17,11 @@ If you use a storage provider, its own privacy rules apply.
 
 **A question about new versions.** While Backfetch is open, it asks GitHub at most once a day for the latest version, from
 the first start on. GitHub sees your IP address, the time and the name "Backfetch". The question contains nothing about
-you, your Mac, your files or the version you have. We don't get to see these requests. You cannot turn this off at the
-moment, but it only happens while Backfetch is open. Your hourly backups also run without it.
+you, your Mac, your files or the version you have. We don't get to see these requests.
+
+Backfetch is open as long as its dog is in the menu bar, also without a window. After setup it opens at every login,
+unless you turn that off in its settings. The question itself cannot be turned off at the moment, but it is not asked
+while Backfetch is closed. Your hourly backups still run then.
 
 **Links** to GitHub and to other projects open in your browser, and only when you click them.
 

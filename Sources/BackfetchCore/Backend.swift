@@ -77,11 +77,14 @@ public protocol Backend: Sendable {
     /// - Returns: every folder that was tried, also those that cannot be opened.
     func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess]
 
-    /// How many bytes the files take up that would be backed up, for a suggestion for the size limit. Those that are
-    /// only in iCloud count with their full size, and nothing is downloaded. Can take minutes.
+    /// How many bytes the files take up that would be backed up. Those that are only in iCloud count with their full
+    /// size, and nothing is read or downloaded. Can take minutes.
     ///
-    /// Folders that cannot be opened, and those whose list of contents is only in iCloud, are not in it.
-    func filesSize(_ selection: Selection) async throws -> Int64
+    /// Folders that cannot be opened, and those whose list of contents is only in iCloud, are only named in it.
+    func filesSize(_ selection: Selection) async throws -> FilesSize
+
+    /// How many bytes of backups fit on the disk from ``prepare(_:)`` right now. Nil for a server, and if nobody knows.
+    func roomOnDisk() async throws -> Int64?
 
     /// The sheet for the destination from ``prepare(_:)``, to print. Unless the key was made in this setup, macOS first
     /// asks for Touch ID or the password, and this throws if the user cancels.
@@ -99,7 +102,8 @@ public protocol Backend: Sendable {
     ///   - keyGroups: what the user has typed from the printed sheet, by the numbers that
     ///     ``RecoveryKey/randomGroups()`` gave. If one is wrong, this throws ``RecoveryKey/WrongGroups``, and
     ///     nothing is saved.
-    ///   - selection: what to back up. Only counts for the first destination in the list, because all have the same.
+    ///   - selection: what to back up. All destinations have the same. So if there are others, only what it leaves out
+    ///     counts, and that is then left out at all of them.
     ///   - sizeLimit: how many bytes the backups may take there. Ignored for a disk.
     /// - Returns: the ID of the new destination.
     @discardableResult

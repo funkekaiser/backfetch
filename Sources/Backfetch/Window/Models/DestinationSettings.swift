@@ -65,7 +65,7 @@ final class DestinationSettings: Identifiable {
             do {
                 // As it is saved now, because another window may have changed it.
                 let selection = try await app.backend.settings()?.selection
-                size = .success(try await app.backend.filesSize(selection ?? Selection()))
+                size = .success(try await app.backend.filesSize(selection ?? Selection()).bytes)
             } catch {
                 size = .failure(error)
             }

@@ -92,6 +92,21 @@ struct SettingsModelTests {
         return app
     }
 
+    /// The window with the settings can be open meanwhile.
+    @Test func theListShowsWhatSetupHasLeftOut() async throws {
+        let app = try await app([DemoData.disk()])
+        let model = SettingsModel(backend: backend, mac: mac)
+        model.follow(app.settings)
+        #expect(model.settings == nil)
+        await model.load()
+        var selection = try #require(app.settings?.selection)
+        try selection.leaveOut("\(mac.home)/Projects", home: mac.home)
+        try await backend.change(selection)
+        await app.refresh()
+        model.follow(app.settings)
+        #expect(model.leftOut == selection.leftOut)
+    }
+
     @Test func theSizeLimitIsOnlyForServersAndIsChanged() async throws {
         let app = try await app([DemoData.disk(), DemoData.server(sizeLimit: nil)])
         #expect(!DestinationSettings(app.destinations[0], in: app).needsSizeLimit)

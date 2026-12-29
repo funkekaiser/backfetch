@@ -60,6 +60,11 @@ struct FullDiskTests {
         #expect(FullDisk.Space(free: 0, size: size).goal(afterWriting: 0) == 2 * Self.margin)
     }
 
+    @Test func whatHasToStayFreeIsNoRoomForBackups() {
+        #expect(space(Self.margin + 5).room == 5 && space(Self.margin).room == 0)
+        #expect(space(0).room == 0)
+    }
+
     @Test func theGoalDoublesAndIsAtLeastTheMarginTwice() {
         let space = FullDisk.Space(free: 0, size: 1000)
         // 20 have to stay free as well.

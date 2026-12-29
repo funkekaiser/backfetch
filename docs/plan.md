@@ -49,7 +49,8 @@ Store, whose sandbox conflicts with backing up the whole home folder.
 **What:** *My files* (default) is the home folder without `~/Library`, but with iCloud Drive and the iCloud
 folders of apps. *Everything* adds the rest of `~/Library` and needs Full Disk Access. macOS shows alarming
 warnings about that, so it is not the default. There is one list of folders to leave out, empty at the
-start. Leaving out a folder does not remove it from older backups, and the app says so.
+start. Setup shows it before the first backup, and the settings have it later. Leaving out a folder does not remove it
+from older backups, and the app says so.
 
 **When:** launchd starts the job hourly, at login, when a disk is connected and for "Back up now". No backup
 depends on the app being open. After each failure in a row, whatever the reason, the next automatic try waits twice
@@ -161,10 +162,16 @@ the key and the folder permissions to a program
 ([tested](restic-findings.md#macos-permissions-and-keychain)). It opens at login, which one switch in the
 settings controls.
 
-- **Setup:** destination, files, permissions, size limit (not for a disk), printed recovery sheet, first backup. That starts only after
+- **Setup:** destination, files and what to leave out, permissions, size limit or a look at the size of the disk, printed recovery sheet, first backup. That starts only after
   the user has typed three random groups of the key from the sheet. The window shows the other groups, so that it is
   clear which ones are missing. The first complete backup finishes the setup. When all folders can be opened, setup
   goes on by itself.
+- **A disk that looks too small** is only found out after the permissions, because sizes cannot be measured before.
+  Setup compares the files, those only in iCloud with their full size, with the free space, minus what has to stay free.
+  If they fit, it goes on without a question. Otherwise it names both sizes and the five largest folders, and one click
+  leaves each out. It is a warning and no block: compression and duplicates can make the files fit. If something could
+  not be measured, or the user cancels, setup says so, never that everything fits, and can go on. For a further
+  destination, more can be left out too. That counts for all of them, and only once the new one is in the list.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
   provider. Showing the key again needs Touch ID or the Mac password. The settings
   first try whether it opens the backups, and refuse to show a wrong one. There is no "change key" button: the
@@ -256,8 +263,8 @@ Besides those in [limits.md](limits.md):
   on the next day.
 - If the file of a snapshot disappears from the repository, restic does not notice, and `prune` removes the
   data that only this backup used.
-- The size of the files, for the suggested limit, does not include folders whose list of contents is only in iCloud,
-  nor those that cannot be opened.
+- The size of the files, for the suggested limit and for the look at the size of the disk, does not include folders whose list of contents is only in iCloud,
+  nor those that cannot be opened. For a disk, setup names them.
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
 - If settings and key were lost and a new setup was then begun but not finished, the settings can show the new key for the
   old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.

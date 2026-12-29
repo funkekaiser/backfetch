@@ -166,8 +166,12 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
    take the one that is there, then create the repository.
 2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
    again. The settings do the same after a change between "My files" and "Everything".
-3. **Ask for the size limit,** only for a server or cloud storage. The scan that also comes before each backup adds up
-   the files for a suggestion, which can take minutes. If it fails or is cancelled, a limit can be typed all the same.
+3. **Compare the files with a disk,** or **ask for the size limit** of a server or cloud storage. For a disk,
+   `Backend.roomOnDisk` is the free space minus the margin of `FullDisk`. If everything was measured and fits, setup goes
+   on by itself. `FilesSize` has the size of each folder that could be left out, so that leaving out one of them needs no
+   second scan. Any other change does. For a server, twice the size of the files is the suggested limit. In both cases the
+   scan that also comes before each backup adds up the files, which can take minutes. If it fails or is cancelled, setup
+   can go on all the same, for a server with a limit that was typed in.
 4. **Show the recovery sheet.** A key that was not made in this setup is only shown
    after Touch ID or the Mac's password, because there can be backups with it, even if there are no settings.
 5. **Finish.** Compare the three groups with the key in the Keychain, open the new repository with it. Then, while nothing else
@@ -182,7 +186,8 @@ its own and is used again. Any other stays untouched and is refused.
 The user names the place and types the recovery key, and the restore window shows those backups until it is
 closed. The key stays in memory, nothing is written to the backup, and setup can begin again afterwards.
 
-**Another destination** goes through the same steps, without those about files and folders. It gets the recovery key that is
+**Another destination** goes through the same steps, without those about files and folders. What is left out in
+step 3 is saved together with the new entry in the last step, so a setup that is broken off changes nothing. It gets the recovery key that is
 there, so its sheet needs Touch ID. The IDs of the repositories and the disks are compared once more in the last step, because
 two setups can be open at the same time.
 
@@ -235,6 +240,7 @@ decided by the folders that the backups name themselves, not by the settings.
 | What a stopped backup has written is counted from the dates of the files | other programs change the free space too, and a target that is too high would remove too many backups |
 | The status keeps the size limit with which a clean-up failed | the next backup sees by itself that the limit is higher now. The app must not write the status, because the job does |
 | For the suggested size limit, a file on this Mac counts with the space it takes up | the disk of a virtual machine can be called much larger than what is in it |
+| The largest folders in setup are those directly in the home folder, in `Library`, in `Mobile Documents` and in iCloud Drive | `Library` cannot be left out as a whole, and iCloud Drive is too much at once. A folder deeper inside can be chosen with + |
 | If the disk is gone when a backup or the clean-up has failed, that is the reason that is shown | restic only says that it cannot open some file |
 | Changes of the settings wait for each other | setup, the settings window and the list of missed files each change a part of the same file |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |

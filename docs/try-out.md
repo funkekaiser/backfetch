@@ -13,7 +13,9 @@ scripts/try-out.sh clean    # removes everything, also after a failure
 Open the app only with `start`. The backup disks are only in memory, 800 MB in all, so they are gone after a restart: then
 run `clean` and begin again. If macOS asks for a permission, note what it asked.
 
-1. **Set up.** Choose "Backfetch Test Disk" from the sidebar. First try the made-up home folder: it is refused. Type
+1. **Set up.** Choose "Backfetch Test Disk" from the sidebar. First try the made-up home folder: it is refused. On the
+   second page, leave out `Downloads` with +, and take it off the list again with −. The disk is large enough, because the
+   big film is nearly empty, so setup does not ask about its size. Type
    one of the three groups wrong once: that is refused too.
 2. **Stop.** The first backup takes about a minute. Click the dog and then "Stop". It ends within seconds, and the
    dog does not ask for attention.
@@ -36,4 +38,4 @@ run `clean` and begin again. If macOS asks for a permission, note what it asked.
    afterwards, and run `clean`.
 
 **What this does not show:** real iCloud files, the questions of macOS about your folders, Full Disk Access, Touch ID,
-notifications, opening at login, servers and cloud storage, a full disk, and how long real backups take.
+notifications, opening at login, servers and cloud storage, a disk that is too small, and how long real backups take.

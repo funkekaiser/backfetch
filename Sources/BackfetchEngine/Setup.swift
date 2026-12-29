@@ -95,17 +95,35 @@ public final class Setup: Sendable {
     }
 
     /// See ``Backend/filesSize(_:)``.
-    public func filesSize(_ selection: Selection) async throws -> Int64 {
+    public func filesSize(_ selection: Selection) async throws -> FilesSize {
         try await onOwnThread { [home, questions] shouldStop in
             let names = try Library.names(
                 home: home, system: questions.system, limit: questions.limit,
                 shouldStop: shouldStop)
             let (sources, exclusions) = try selection.sourcesAndExclusions(
                 home: home, library: names)
-            return try ICloudScan(
-                sources: sources, exclusions: exclusions, system: questions.system,
-                limit: questions.limit, shouldStop: shouldStop
-            ).size
+            let scan = try ICloudScan(
+                sources: sources, exclusions: exclusions,
+                foldersToSplit: FilesSize.foldersToSplit(home: home), system: questions.system,
+                limit: questions.limit, shouldStop: shouldStop)
+            return FilesSize(
+                selection: selection, bytes: scan.size,
+                folders: scan.folderSizes.map { .init(path: $0, bytes: $1) },
+                unmeasured: scan.folders + scan.unreadable.map(\.path))
+        }
+    }
+
+    /// See ``Backend/roomOnDisk()``.
+    public func roomOnDisk() async throws -> Int64? {
+        guard let destination = prepared.withLock({ $0?.destination }) else {
+            throw SetupProblem.noDestination
+        }
+        guard case .folder(let folder) = destination else { return nil }
+        return try await onOwnThread { _ in
+            guard case .here(let path) = try Volumes.locate(folder) else {
+                throw DestinationNotConnected()
+            }
+            return Volumes.space(at: path)?.room
         }
     }
 
@@ -203,7 +221,8 @@ public final class Setup: Sendable {
     /// Adds the destination. It is in the list as soon as the settings are saved, and not at all before that. Its folder
     /// and its job follow, and the hourly repair makes them if this is cut short.
     ///
-    /// - Parameter empty: what counts if there is no destination in the list yet.
+    /// - Parameter empty: what counts if there is no destination in the list yet. Otherwise, only what is left out in it is
+    ///   added to what all of them leave out.
     private func add(
         _ new: SavedDestination, login: [String: String], toListOr empty: BackupSettings
     ) throws {
@@ -213,6 +232,10 @@ public final class Setup: Sendable {
                 // Its backups would not start.
                 if current.isTurnedOff == true { throw TurnedOff() }
                 settings = current
+                // Together with the new destination, so that a setup that is broken off changes nothing.
+                for path in empty.selection?.leftOut ?? [] {
+                    try settings.selection?.leaveOut(path, home: home)
+                }
             } else {
                 settings.opensAtLogin = try saved.current()?.opensAtLogin
             }

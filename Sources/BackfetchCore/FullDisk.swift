@@ -23,6 +23,9 @@ public enum FullDisk: Equatable, Sendable {
         /// 20 GB. In a test, it needed 0.1% of the repository.
         private var margin: Int64 { min(size / 50, 20_000_000_000) }
 
+        /// How many bytes of backups fit on a backup disk.
+        public var room: Int64 { max(0, free - margin) }
+
         /// Whether a backup to this disk has to be stopped.
         public var isBelowMargin: Bool { free < margin }
 

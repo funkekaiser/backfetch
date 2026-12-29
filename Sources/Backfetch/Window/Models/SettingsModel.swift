@@ -27,6 +27,11 @@ final class SettingsModel {
         await perform { self.settings = try await self.backend.settings() }
     }
 
+    /// Setup can have left out more for a new destination.
+    func follow(_ saved: BackupSettings?) {
+        if let saved, settings != nil { settings?.selection = saved.selection }
+    }
+
     private func perform(_ action: () async throws -> Void) async {
         isBusy = true
         problem = nil
@@ -82,10 +87,7 @@ final class SettingsModel {
     var leftOut: [String] { settings?.selection?.leftOut ?? [] }
 
     func pickItemsToLeaveOut() async {
-        await leaveOut(
-            mac.pickItems(
-                message: "Choose files and folders that are not backed up from now on.",
-                button: "Leave Out"))
+        await leaveOut(mac.pickItemsToLeaveOut())
     }
 
     func leaveOut(_ urls: [URL]) async {
@@ -193,6 +195,13 @@ extension Selection {
 }
 
 extension Mac {
+    /// Lets the user choose what is left out. Empty if they cancel.
+    func pickItemsToLeaveOut() -> [URL] {
+        pickItems(
+            message: "Choose files and folders that are not backed up from now on.",
+            button: "Leave Out")
+    }
+
     /// A path, or a message with paths in it, as people know them.
     func short(_ text: String) -> String { shown(text, home: home) }
 

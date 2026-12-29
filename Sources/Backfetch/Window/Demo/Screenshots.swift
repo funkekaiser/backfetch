@@ -168,18 +168,18 @@
             for blocked in model.blocked { model.leaveOut(blocked) }
             try await save(model, "3-folders-left-out")
             await model.next()
-            try await save(model, "4-sheet")
+            try await save(model, "5-sheet")
             await model.next()
-            try await save(model, "5-check-empty")
+            try await save(model, "6-check-empty")
             let groups = await backend.newRecoverySheet().key.groups
             for number in model.groups { model.typed[number] = groups[number - 1] }
             model.typed[model.groups[0]] = String(
                 repeating: "a", count: RecoveryKey.groupLength)
             await model.next()
-            try await save(model, "5-check")
+            try await save(model, "6-check")
             model.typed[model.groups[0]] = groups[model.groups[0] - 1]
             await model.next()
-            try await save(model, "6-done")
+            try await save(model, "7-done")
 
             let again = SetupModel(backend: backend, mac: mac, isAfterDamage: true)
             again.pickFolder()
@@ -192,7 +192,7 @@
             }
             for number in again.groups { again.typed[number] = groups[number - 1] }
             await again.next()
-            try await save(again, "6-done-after-damage")
+            try await save(again, "7-done-after-damage")
 
             let refused = SetupModel(backend: backend, mac: mac)
             refused.pickFolder()
@@ -229,7 +229,7 @@
             await many.next()
             for number in many.groups { many.typed[number] = shown[number - 1] }
             await many.next()
-            try await save(many, "6-done-problem")
+            try await save(many, "7-done-problem")
 
             let longPath = DemoMac()
             longPath.folder = URL(
@@ -254,6 +254,67 @@
             await measuring.next()
             measuring.sizeLimit = SizeLimitForm()
             try await save(measuring, "4-space-cancelled")
+
+            try await disk(into: folder)
+        }
+
+        /// Leaving out folders before the first backup, and a disk that looks too small.
+        private static func disk(into folder: URL) async throws {
+            func save(_ model: SetupModel, _ name: String) async throws {
+                // Also what is below the end of the window.
+                try await window(
+                    SetupView(model: model, close: {}, height: 900), .setup, name, into: folder)
+            }
+            /// Until the page about the disk, with "Downloads" left out.
+            func model(
+                room: Int64, canMeasureAll: Bool = true, measuringDelay: Duration? = nil
+            ) async throws -> SetupModel {
+                let mac = DemoMac()
+                let model = SetupModel(
+                    backend: try DemoBackend(
+                        scene: .notSetUp, delay: .zero, access: [], room: room,
+                        canMeasureAll: canMeasureAll, measuringDelay: measuringDelay), mac: mac)
+                model.pickFolder()
+                await model.next()
+                await model.leaveOut(paths: ["\(mac.home)/Downloads"])
+                await model.next()
+                return model
+            }
+            let small = try await model(room: 49_000_000_000)
+            await small.back()
+            try await save(small, "setup-2-files-left-out")
+            await small.next()
+            await small.askForFolders()
+            try await window(
+                SetupView(model: small, close: {}), .setup, "setup-4-disk-too-small", into: folder)
+            try await save(small, "setup-4-disk-too-small-all")
+            await small.leaveOut(paths: small.largestFolders.prefix(1).map(\.path))
+            try await save(small, "setup-4-disk-one-left-out")
+            await small.leaveOut(paths: small.largestFolders.prefix(2).map(\.path))
+            try await save(small, "setup-4-disk-fits-now")
+
+            for (name, room) in [("too-small", 49), ("maybe", 500)] as [(String, Int64)] {
+                let unclear = try await model(room: room * 1_000_000_000, canMeasureAll: false)
+                await unclear.askForFolders()
+                try await save(unclear, "setup-4-disk-not-all-measured-\(name)")
+            }
+
+            let slow = try await model(room: 49_000_000_000, measuringDelay: .seconds(600))
+            slow.start { await $0.askForFolders() }
+            while !slow.isMeasuring { await Task.yield() }
+            try await save(slow, "setup-4-disk-measuring")
+            slow.stop()
+            while slow.isBusy { await Task.yield() }
+            try await save(slow, "setup-4-disk-cancelled")
+
+            let backend = try DemoBackend(scene: .two, delay: .zero, room: 49_000_000_000)
+            let further = SetupModel(
+                backend: backend, mac: DemoMac(), current: try await backend.settings())
+            further.pickFolder()
+            await further.next()
+            try await save(further, "add-2-disk-too-small")
+            await further.leaveOut(paths: further.largestFolders.prefix(1).map(\.path))
+            try await save(further, "add-2-disk-one-left-out")
         }
 
         /// The setup of a further destination, and restoring if there are several.
@@ -272,12 +333,12 @@
             try await save(setup, "1-s3")
             setup.kind = .disk
             await setup.next()
-            try await save(setup, "2-sheet")
+            try await save(setup, "3-sheet")
             await setup.next()
             let groups = await backend.newRecoverySheet().key.groups
             for number in setup.groups { setup.typed[number] = groups[number - 1] }
             await setup.next()
-            try await save(setup, "3-done")
+            try await save(setup, "4-done")
 
             for scene in [DemoScene.two, .fiveProblem] {
                 let app = await model(try DemoBackend(scene: scene, delay: .zero))

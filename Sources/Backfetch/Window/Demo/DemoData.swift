@@ -138,6 +138,29 @@
 
         static let filesSize: Int64 = 96_400_000_000
 
+        /// - Parameter isComplete: whether everything could be measured.
+        static func measured(_ selection: Selection, isComplete: Bool = true) -> FilesSize {
+            let all = FilesSize(
+                selection: Selection(scope: selection.scope), bytes: filesSize,
+                folders: [
+                    ("Movies", 41_300),
+                    ("Library/Mobile Documents/com~apple~CloudDocs/Film", 22_800),
+                    ("Pictures", 17_900), ("Documents", 6_200), ("Downloads", 3_100),
+                    ("Music", 900),
+                ].map { .init(path: "\(home)/\($0)", bytes: $1 * 1_000_000) },
+                unmeasured: isComplete
+                    ? []
+                    : ["Old projects", "Library/Mobile Documents/iCloud~md~obsidian"].map {
+                        "\(home)/\($0)"
+                    })
+            // Something that is not in the list is taken for small.
+            return all.applying(selection)
+                ?? FilesSize(
+                    selection: selection, bytes: all.bytes - 400_000_000,
+                    folders: all.folders.filter { !selection.leftOut.contains($0.path) },
+                    unmeasured: all.unmeasured)
+        }
+
         static func progress(_ done: Double) -> BackupProgress {
             let files = 48_210
             let bytes = Double(filesSize)

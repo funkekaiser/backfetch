@@ -32,7 +32,7 @@ struct SetupModelTests {
         #expect(
             await backend.calls == [
                 .prepare(.folder(URL(filePath: "/Volumes/Disk/Backfetch/"))), .askForFolders,
-                .newRecoverySheet,
+                .filesSize(Selection()), .newRecoverySheet,
             ])
         typeKey(into: model)
         let typed = model.typed
@@ -47,12 +47,14 @@ struct SetupModelTests {
         let settings = try BackupSettings.madeUp(DemoData.destinations(2))
         await backend.set(settings)
         let model = SetupModel(backend: backend, mac: mac, current: settings)
-        #expect(model.isFurther && model.steps == [.destination, .sheet, .check, .done])
+        #expect(model.isFurther && model.steps == [.destination, .space, .sheet, .check, .done])
         model.pickFolder()
         await model.next()
         #expect(model.step == .sheet)
         await model.back()
-        #expect(model.step == .destination && model.sheet == nil)
+        #expect(model.step == .space && model.sheet == nil)
+        await model.back()
+        #expect(model.step == .destination)
         for _ in 0..<2 { await model.next() }
         typeKey(into: model)
         let typed = model.typed
@@ -88,7 +90,7 @@ struct SetupModelTests {
         typeKey(into: model)
         model.typed[model.groups[1]] = ""
         await model.next()
-        #expect(await backend.calls.count == 3)
+        #expect(await backend.calls.count == 4)
 
         // A wrong group.
         typeKey(into: model)
@@ -111,7 +113,7 @@ struct SetupModelTests {
         #expect(model.shownGroups.allSatisfy { $1 == backend.key.groups[$0 - 1] })
         // The same three are missing after another look at the sheet.
         for _ in 0..<2 { await model.back() }
-        #expect(model.step == .folders)
+        #expect(model.step == .space)
         for _ in 0..<2 { await model.next() }
         #expect(model.step == .check && Set(model.shownGroups.keys) == shown)
 
@@ -152,12 +154,16 @@ struct SetupModelTests {
         let model = await model(at: .folders)
         await model.askForFolders()
         #expect(model.step == .sheet && model.sheet != nil)
-        // The step can be seen again, and left in both directions.
+        // The steps can be seen again, and left in both directions.
         await model.back()
-        #expect(model.step == .folders && model.canContinue && model.canGoBack && !model.isBusy)
+        #expect(model.step == .space && model.canContinue && model.canGoBack && !model.isBusy)
         await model.next()
         #expect(model.step == .sheet)
         for _ in 0..<2 { await model.back() }
+        #expect(model.step == .folders && model.canContinue && model.canGoBack && !model.isBusy)
+        await model.next()
+        #expect(model.step == .sheet)
+        for _ in 0..<3 { await model.back() }
         #expect(model.step == .files)
         await model.next()
         #expect(model.step == .folders && model.canContinue)
@@ -181,8 +187,12 @@ struct SetupModelTests {
     @Test func anotherChoiceOfFilesAsksForTheFoldersAgain() async {
         let model = await model(at: .folders)
         await model.askForFolders()
-        for _ in 0..<2 { await model.back() }
+        for _ in 0..<3 { await model.back() }
+        #expect(model.step == .files)
+        // What was left out stays left out.
+        await model.leaveOut(paths: ["\(mac.home)/Movies"])
         model.scope = .everything
+        #expect(model.selection.leftOut == ["\(mac.home)/Movies"])
         await model.next()
         #expect(model.step == .folders && !model.canContinue)
     }
@@ -287,6 +297,171 @@ struct SetupModelTests {
         #expect(!model.opensExisting && model.place == nil && !model.canGoBack)
     }
 
+    // MARK: Leaving out, and the size of the disk
+
+    private func path(_ name: String) -> String { "\(mac.home)/\(name)" }
+
+    /// With 1 GB of files, and a disk for 500 MB.
+    private func modelWithASmallDisk(current: BackupSettings? = nil) async -> SetupModel {
+        await backend.set(filesSize: 1_000_000_000)
+        await backend.set(room: 500_000_000)
+        await backend.set(folderSizes: [
+            .init(path: path("Documents"), bytes: 300_000_000),
+            .init(path: path("Movies"), bytes: 600_000_000), .init(path: path("Empty"), bytes: 0),
+        ])
+        let model = SetupModel(backend: backend, mac: mac, current: current)
+        model.pickFolder()
+        await model.next()
+        if model.step == .files {
+            await model.next()
+            await model.askForFolders()
+        }
+        #expect(model.step == .space && model.isDiskTooSmall && model.problem == nil)
+        return model
+    }
+
+    private var measurements: Int {
+        get async {
+            await backend.calls.count { if case .filesSize = $0 { true } else { false } }
+        }
+    }
+
+    @Test func foldersAreLeftOutBeforeTheFirstBackup() async {
+        let model = await model(at: .files)
+        mac.items = [URL(filePath: path("Movies"), directoryHint: .isDirectory)]
+        await model.pickItemsToLeaveOut()
+        await model.leaveOut([URL(filePath: path("Music")), URL(filePath: path("Downloads"))])
+        await model.include([path("Music")])
+        #expect(model.selection.leftOut == [path("Movies"), path("Downloads")])
+        // All or nothing, and with the reason.
+        await model.leaveOut(paths: [path("Pictures"), "/Applications"])
+        #expect(model.problem?.contains("not in your home folder") == true)
+        #expect(model.selection.leftOut == [path("Movies"), path("Downloads")])
+
+        let chosen = model.selection
+        await model.next()
+        await model.askForFolders()
+        #expect(model.step == .sheet)
+        await model.next()
+        typeKey(into: model)
+        let typed = model.typed
+        await model.next()
+        #expect(await backend.calls.contains(.filesSize(chosen)))
+        #expect(await backend.calls.last == .finishSetup(typed, chosen, sizeLimit: nil))
+    }
+
+    /// It is a warning. Compressed, the files may still fit.
+    @Test func aDiskThatLooksTooSmallIsNamedAndSetupCanGoOn() async {
+        let model = await modelWithASmallDisk()
+        #expect(model.filesSize?.bytes == 1_000_000_000 && model.room == 500_000_000)
+        #expect(model.largestFolders.map(\.path) == [path("Movies"), path("Documents")])
+        #expect(model.canContinue && !model.isBusy)
+        await model.next()
+        #expect(model.step == .sheet)
+    }
+
+    @Test func oneClickLeavesAFolderOutAndTheResultFollows() async throws {
+        let model = await modelWithASmallDisk()
+        let movies = try #require(model.largestFolders.first)
+        for _ in 0..<2 { await model.leaveOut(paths: [movies.path]) }
+        #expect(model.filesSize?.bytes == 400_000_000)
+        #expect(!model.isDiskTooSmall && model.isDiskLargeEnough)
+        // The page stays, and each folder keeps its place: a second click must not leave out another one.
+        #expect(model.step == .space && model.largestFolders.first == movies)
+        #expect(model.isLeftOut(movies) && model.selection.leftOut == [movies.path])
+        #expect(await measurements == 1)
+        // This one was not measured, so everything is measured again.
+        await model.leaveOut(paths: [path("Documents/Old")])
+        #expect(await measurements == 2 && model.step == .space && model.filesSize != nil)
+        await model.include([movies.path])
+        #expect(await measurements == 3 && model.selection.leftOut == [path("Documents/Old")])
+        await model.next()
+        #expect(model.step == .sheet)
+    }
+
+    @Test func whatCouldNotBeMeasuredNeverCountsAsEnough() async {
+        await backend.set(unmeasured: [path("Movies")])
+        let model = await model(at: .folders)
+        await model.askForFolders()
+        #expect(model.step == .space && !model.isDiskLargeEnough && !model.isDiskTooSmall)
+        #expect(model.filesSize?.unmeasured == [path("Movies")] && model.canContinue)
+        // Nor a disk about which nothing is known.
+        await backend.set(unmeasured: [])
+        await backend.set(room: nil)
+        await model.checkDisk(isNew: true)
+        #expect(model.step == .space && !model.isDiskLargeEnough && !model.isDiskTooSmall)
+    }
+
+    @Test func measuringTheFilesForADiskCanBeCancelledOrFail() async {
+        await backend.set(isMeasuringForEver: true)
+        let model = await model(at: .folders)
+        model.start { await $0.askForFolders() }
+        while await measurements == 0 { await Task.yield() }
+        #expect(model.step == .space && model.isMeasuring && model.canStop && !model.canContinue)
+        model.stop()
+        while model.isBusy { await Task.yield() }
+        // Not measured again, or nobody could go on.
+        #expect(model.step == .space && !model.isMeasuring && model.problem == nil)
+        #expect(model.filesSize == nil && !model.isDiskLargeEnough && model.canContinue)
+        await backend.set(isMeasuringForEver: false)
+        await backend.set(filesSize: nil)
+        await model.checkDisk(isNew: true)
+        #expect(model.step == .space && model.problem == "It did not work." && model.canContinue)
+        await model.next()
+        #expect(model.step == .sheet && model.problem == nil)
+        #expect(await measurements == 2)
+    }
+
+    @Test func aLargerDiskIsAskedForItsRoomWithoutMeasuringAgain() async {
+        let model = await modelWithASmallDisk()
+        for _ in 0..<3 { await model.back() }
+        #expect(model.step == .destination)
+        await backend.set(room: 2_000_000_000)
+        for _ in 0..<3 { await model.next() }
+        #expect(model.step == .sheet && model.room == 2_000_000_000)
+        #expect(await measurements == 1)
+    }
+
+    /// Or the first backup would be incomplete.
+    @Test func aFolderThatMacOSRefusesIsNotBackedUpAgainUnnoticed() async {
+        let model = await model(at: .folders)
+        let refused = FolderAccess(path: path("Music"), answer: .refused)
+        await backend.set(access: [refused])
+        await backend.set(room: 0)
+        await model.askForFolders()
+        model.leaveOut(refused)
+        await model.next()
+        #expect(model.step == .space)
+        await model.include([refused.path])
+        #expect(model.step == .folders && model.blocked == [refused] && !model.canContinue)
+    }
+
+    @Test func whatIsLeftOutForAFurtherDestinationIsOnlySavedAtTheEnd() async throws {
+        var settings = try BackupSettings.madeUp(DemoData.destinations(1))
+        await backend.set(settings)
+        let model = await modelWithASmallDisk(current: settings)
+        await model.leaveOut(paths: [path("Movies")])
+        #expect(await backend.configuration == settings)
+        let before = try #require(settings.selection)
+        #expect(model.selection.leftOut == before.leftOut + [path("Movies")])
+        // Only the settings change what counts for the others already.
+        #expect(model.canInclude(path("Movies")))
+        #expect(before.leftOut.allSatisfy { !model.canInclude($0) } && !before.leftOut.isEmpty)
+        await model.include(Set(before.leftOut))
+        #expect(model.selection.leftOut == before.leftOut + [path("Movies")])
+
+        // Changed in the settings meanwhile.
+        settings.selection?.include(before.leftOut[0])
+        await backend.set(settings)
+        for _ in 0..<2 { await model.next() }
+        typeKey(into: model)
+        let typed = model.typed
+        await model.next()
+        var expected = try #require(settings.selection)
+        try expected.leaveOut(path("Movies"), home: mac.home)
+        #expect(await backend.calls.last == .finishSetup(typed, expected, sizeLimit: nil))
+    }
+
     // MARK: Size limit
 
     private func fillInStorage(_ model: SetupModel) {
@@ -360,7 +535,6 @@ struct SetupModelTests {
         for _ in 0..<3 { await model.back() }
         #expect(model.step == .destination)
         model.kind = .disk
-        #expect(!model.steps.contains(.space))
         model.pickFolder()
         for _ in 0..<3 { await model.next() }
         #expect(model.step == .sheet)

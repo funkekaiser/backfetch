@@ -519,6 +519,8 @@ extension BackupLock {
             store.folder.appending(path: lockFile).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         defer { close(descriptor) }
         try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        // As in `run`: another test that is just starting a process has a copy of the descriptor.
+        defer { flock(descriptor, LOCK_UN) }
         try await body()
     }
 }

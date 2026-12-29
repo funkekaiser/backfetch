@@ -579,7 +579,8 @@ struct VolumeTests {
     }
 
     /// With "try later", macOS asks again only after a while. The error must still be there then.
-    @Test(arguments: ["tree", "restore", "dump"])
+    /// "ls" looks whether a backup has iCloud Drive, when the folder of its time is opened.
+    @Test(arguments: ["ls", "tree", "restore", "dump"])
     func aHangingResticIsAnErrorInTheEnd(command: String) async throws {
         var backups = try MadeUpBackups()
         try backups.scratch.writeRandomFile("home/Documents/large", megabytes: 3)

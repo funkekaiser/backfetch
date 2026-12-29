@@ -95,6 +95,24 @@ struct RestoreSpaceTests {
         withExtendedLifetime(disk) {}
     }
 
+    /// The disk can also be pulled out. The words of restic do not say that, and they look like damage.
+    @Test func saysThatTheBackupDiskWasDisconnected() async throws {
+        // Of several parts, because restic can still read those that it has opened.
+        let (disk, id) = try backUpToDisk(megabytes: 80)
+        nonisolated(unsafe) let pulled = disk
+        let slow = try scratch.wrappedRestic(#"set -- --limit-download 5000 "$@""#)
+        let result = try await destination(restic: slow).restore(
+            [test.source], from: id, into: target
+        ) { progress in
+            guard progress.totalBytes > 0 else { return }
+            #expect(throws: Never.self) { try pulled.detach() }
+        }
+        let words = try #require(result.explanation).words
+        #expect(words.contains("disconnected during the restore"))
+        #expect(!words.contains("does not know why"))
+        #expect(result.explanation?.details != nil)
+    }
+
     // MARK: - To a place without enough space
 
     /// Backs up 60 MB, and returns the repository, slow enough to be stopped in between, and the backup.

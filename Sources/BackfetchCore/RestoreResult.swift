@@ -81,13 +81,25 @@ public enum RestoreResult: Equatable, Sendable {
             ? .complete : .incomplete(missed: missed, reason: reason)
     }
 
+    private static let diskIsGone =
+        "The backup disk was disconnected during the restore. Connect it again and repeat the restore."
+
+    /// The same, if the backup disk is no longer connected. restic then only names files that it cannot find.
+    public var afterLosingTheDisk: RestoreResult {
+        guard case .incomplete(let missed, let reason) = self else { return self }
+        return .incomplete(
+            missed: missed, reason: Explanation(Self.diskIsGone, details: reason?.details))
+    }
+
     /// What to say to the user if something is missing. Nil if everything is there.
     public var explanation: Explanation? {
         guard case .incomplete(let missed, let reason) = self else { return nil }
         let raw = [reason?.details].compactMap { $0 } + missed.compactMap(\.rawReason)
         let causes = raw.lazy.compactMap { KnownCause(in: $0) }
         let advice =
-            if raw.contains(where: FullDisk.isMentioned) {
+            if reason?.words == Self.diskIsGone {
+                Self.diskIsGone
+            } else if raw.contains(where: FullDisk.isMentioned) {
                 "There was not enough space. Free up some, both on this Mac and on the disk with the new folder, or "
                     + "choose a folder on another disk. Then try again."
             } else if causes.contains(.damagedData) {

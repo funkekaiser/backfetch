@@ -45,7 +45,7 @@ struct OpenedBackups: StoredBackups {
                 if let progress = RestoreProgress(line: line) { onProgress(progress) }
             }
             do {
-                return try Power.keepingAwake("Backfetch is restoring files") {
+                let result = try Power.keepingAwake("Backfetch is restoring files") {
                     do {
                         return try repository.restore(paths, from: snapshotID, into: folder)
                     } catch RepositoryError.restic(.other, let reason?)
@@ -55,10 +55,17 @@ struct OpenedBackups: StoredBackups {
                             paths, from: snapshotID, into: folder, repository)
                     }
                 }
+                return result != .complete && isDiskGone() ? result.afterLosingTheDisk : result
             } catch RepositoryError.restic(.locked, _) {
                 throw RestoreError.beingChecked
             }
         }
+    }
+
+    /// Whether the backups are on a disk that is not connected any more.
+    private func isDiskGone() -> Bool {
+        guard case .folder(let folder)? = try? settings().destination else { return false }
+        return (try? Volumes.locate(folder)) == .notConnected
     }
 
     /// For a disk without space for a lock, after nothing was restored. The lock would keep a clean-up from removing what

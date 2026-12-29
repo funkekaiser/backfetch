@@ -4,7 +4,7 @@ import Testing
 
 /// There are 13 GB free and 3 GB of them have to stay, so downloads may use 8.5 GB.
 struct DownloadPlanTests {
-    private let modified = FileState.Timestamp(seconds: 1_790_000_000, nanoseconds: 123_456_789)
+    private let modified = Timestamp(seconds: 1_790_000_000, nanoseconds: 123_456_789)
 
     private func file(_ path: String, _ megabytes: Int64) -> ICloudFile {
         ICloudFile(

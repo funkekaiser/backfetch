@@ -79,6 +79,9 @@
                 quitting.isAskingToQuit = true
                 try await save(quitting, name)
             }
+            let stopped = try await model(.threeWaiting)
+            await stopped.destinations.last?.stop()
+            try await save(stopped, "three-waiting-stopped")
             let silent = DemoMac()
             silent.allowsNotifications = false
             try await save(model(.complete, mac: silent), "notifications-off")
@@ -177,6 +180,19 @@
             model.typed[model.groups[0]] = groups[model.groups[0] - 1]
             await model.next()
             try await save(model, "6-done")
+
+            let again = SetupModel(backend: backend, mac: mac, isAfterDamage: true)
+            again.pickFolder()
+            while again.step != .check {
+                if again.step == .folders {
+                    await again.askForFolders()
+                    for blocked in again.blocked { again.leaveOut(blocked) }
+                }
+                await again.next()
+            }
+            for number in again.groups { again.typed[number] = groups[number - 1] }
+            await again.next()
+            try await save(again, "6-done-after-damage")
 
             let refused = SetupModel(backend: backend, mac: mac)
             refused.pickFolder()
@@ -298,6 +314,12 @@
             try await window(
                 RestoreView(model: done, reminder: new.setupReminder), .restore,
                 "restore-done-new-mac", into: folder)
+
+            let one = await model(try DemoBackend(scene: .complete, delay: .zero))
+            one.restore.open(one.destinations)
+            try await window(RestoreWindow(app: one), .restore, "restore-one", into: folder)
+            one.restore.chooseAgain()
+            try await window(RestoreWindow(app: one), .restore, "restore-one-choose", into: folder)
         }
 
         private static func settings(into folder: URL) async throws {
@@ -349,7 +371,7 @@
                 try await save(
                     view(try await model(scene), choose: chosen, height: 1300), name)
             }
-            for scene in [DemoScene.complete, .five] {
+            for scene in [DemoScene.complete, .two, .five] {
                 let app = try await model(scene)
                 guard let first = app.destinations.first else { continue }
                 try await dialog(

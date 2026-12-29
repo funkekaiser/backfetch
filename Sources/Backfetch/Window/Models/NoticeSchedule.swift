@@ -64,7 +64,9 @@ struct NoticeSchedule {
         ) {
             self.id = id
             self.name = name
-            guard let state, let found = NoticeSchedule.problems(in: state) else { return }
+            guard let state, let found = NoticeSchedule.problems(in: state, now: now) else {
+                return
+            }
             problems = found.union(NoticeSchedule.tooOld(state, now: now))
                 .union(jobProblem == nil ? [] : [.jobProblem])
             describe(state, jobProblem, now)
@@ -86,7 +88,13 @@ struct NoticeSchedule {
             case .incomplete where status.damage == nil: title = "Your backup is incomplete"
             default: break
             }
-            let words = Situation.idle(status).words(now: now)
+            // How far a backup is changes all the time. That it only waits is a part of the problem.
+            var words = state.words(now: now)
+            if case .known(.running(_, let before)) = state,
+                case .known(let situation) = state, !situation.isWaiting
+            {
+                words = Situation.idle(before).words(now: now)
+            }
             text = jobProblem.map { "\($0) \(words)" } ?? words
         }
     }
@@ -138,23 +146,32 @@ struct NoticeSchedule {
                 title: first.title, text: first.name.map { "\($0): \(first.text)" } ?? first.text,
                 destination: first.id)
         }
-        // More would not fit into one.
         let names = subjects.compactMap(\.name)
+        // With one destination, it is that and Backfetch as a whole.
+        if names.isEmpty {
+            let texts = subjects.map(\.text).joined(separator: " ")
+            return Notice(title: first.title, text: texts)
+        }
+        // More would not fit into one.
         let list = "\(quoted(names)): the Backfetch menu says what is wrong."
         if first.id == nil { return Notice(title: first.title, text: "\(first.text) \(list)") }
         return Notice(title: "\(names.count) backup locations need your attention", text: list)
     }
 
     /// Nil if this says nothing about whether the problems are solved.
-    private static func problems(in state: DestinationModel.State) -> Set<Problem>? {
+    private static func problems(
+        in state: DestinationModel.State, now: Date
+    ) -> Set<Problem>? {
         let status: Status
         switch state {
         case .loading, .known(.stopped): return nil
-        case .unreadable: return [.unreadable]
+        case .unreadable, .unknown: return [.unreadable]
         // By choice, so nothing is wrong, except if turning off did not work.
         case .known(.notSetUp), .known(.turnedOff): return []
         case .known(.running(_, let before)):
-            guard before.lastAttempt != nil else { return nil }
+            guard before.lastAttempt != nil else {
+                return state.needsAttention(now: now) ? [.tooOld] : nil
+            }
             status = before
         case .known(.idle(let current)): status = current
         }

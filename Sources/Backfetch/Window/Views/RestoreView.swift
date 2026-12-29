@@ -5,11 +5,13 @@ import SwiftUI
 struct RestoreSource {
     /// Nil for other backups than those of this Mac.
     var name: String?
-    /// Goes back to the question from which destination to restore. Nil if there is nothing to choose.
+    /// Whether the name is needed to tell several apart.
+    var isOneOfSeveral = false
+    /// Goes back to the question from which destination to restore, where other backups can be opened too. Nil if these
+    /// are such backups.
     var chooseAnother: (@MainActor () -> Void)?
 
-    /// The name, if it is needed to tell several apart.
-    var shownName: String? { chooseAnother == nil ? nil : name }
+    var shownName: String? { isOneOfSeveral ? name : nil }
 }
 
 /// The button that goes back to the question from which destination to restore.
@@ -27,6 +29,8 @@ struct ChooseAnotherButton: View {
 /// The content of the restore window: the question from which destination, if there are several, or the backups.
 struct RestoreWindow: View {
     var app: AppModel
+    /// Asks where other backups are than those of this Mac.
+    var openExisting: () -> Void = {}
 
     private var choice: RestoreChoice { app.restore }
 
@@ -48,7 +52,8 @@ struct RestoreWindow: View {
 
     private var source: RestoreSource {
         var source = RestoreSource(name: choice.source?.name)
-        if app.hasSeveral && !choice.isForOthers {
+        if !choice.isForOthers {
+            source.isOneOfSeveral = app.hasSeveral
             source.chooseAnother = { choice.chooseAgain() }
         }
         return source
@@ -81,7 +86,13 @@ struct RestoreWindow: View {
                         .buttonStyle(CardButton())
                     }
                 }
-            }, footer: { EmptyView() })
+            },
+            footer: {
+                // For example from a location that was removed.
+                Button("Restore from an Existing Backup…", action: openExisting)
+                    .buttonStyle(.secondary)
+                Spacer(minLength: 0)
+            })
     }
 }
 
@@ -153,9 +164,9 @@ struct RestoreView: View {
 
     private var browser: some View {
         SideListWindow(title: AppWindow.restore.title) {
-            if let name = source.shownName {
+            if source.chooseAnother != nil {
                 VStack(alignment: .leading, spacing: 8) {
-                    NameNote("From", name)
+                    NameNote("From", source.shownName)
                     ChooseAnotherButton(source: source)
                 }
                 .padding(.horizontal, 20).padding(.bottom, 8)

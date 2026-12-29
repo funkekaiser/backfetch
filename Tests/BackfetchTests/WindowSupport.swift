@@ -40,8 +40,8 @@ actor TestBackend: Backend, StoredBackups {
     private var cannotReadSettings = false
     private var hasDamagedBackup = false
     /// How things are at each destination that has no state of its own.
-    private var state: Result<Situation, Failure> = .success(.notSetUp)
-    private var states: [UUID: Result<Situation, Failure>] = [:]
+    private var state: Result<Situation, any Error> = .success(.notSetUp)
+    private var states: [UUID: Result<Situation, any Error>] = [:]
     var access: [FolderAccess] = []
     var configuration: BackupSettings?
     var restoreResult: Result<RestoreResult, Failure> = .success(.complete)
@@ -83,7 +83,9 @@ actor TestBackend: Backend, StoredBackups {
     func set(cannotSaveReminder: Bool) { self.cannotSaveReminder = cannotSaveReminder }
     func set(_ situation: Situation) { state = .success(situation) }
     func set(_ situation: Situation, for id: UUID) { states[id] = .success(situation) }
-    func failToRead() { state = .failure(Failure()) }
+    func failToRead(_ error: any Error = UnreadableStatus(reason: "It did not work.")) {
+        state = .failure(error)
+    }
     func set(cannotReadSettings: Bool) { self.cannotReadSettings = cannotReadSettings }
     func set(access: [FolderAccess]) { self.access = access }
     func set(isFailing: Bool) { self.isFailing = isFailing }
@@ -197,6 +199,7 @@ actor TestBackend: Backend, StoredBackups {
 
     fileprivate func situation(of id: UUID) throws -> Situation {
         if let damagedSettings { throw damagedSettings }
+        if cannotReadSettings { throw Failure() }
         return try (states[id] ?? state).get()
     }
     fileprivate func repairJob(of id: UUID) throws {

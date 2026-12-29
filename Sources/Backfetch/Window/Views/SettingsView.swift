@@ -204,7 +204,7 @@ struct SettingsView: View {
             }
             .disabled(choice.settings.map { !app.canRemove($0.destination) } ?? true)
             .accessibilityLabel("Remove the selected backup location")
-            .help("Remove the selected backup location")
+            .help(app.removeHelp(choice.settings?.destination))
             if app.hasSeveral, choice.id == nil {
                 Text("Click a location to see its details.").textStyle(.small)
                     .foregroundStyle(Palette.secondaryText)

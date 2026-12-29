@@ -328,7 +328,7 @@ struct UserPathTests {
         setup.typedKey = key.text
         await setup.next()
         // This is the disk, and the backup is in a folder on it.
-        #expect(setup.problem?.contains("no backup in this place") == true)
+        #expect(setup.problem?.contains("no backup in this location") == true)
         mac.folder = old
         setup.pickFolder()
         setup.typedKey = RecoveryKey.random().text

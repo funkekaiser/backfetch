@@ -302,7 +302,8 @@ public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
             ? "The settings are from an older version of Backfetch, and this one cannot read them, "
             : "The settings of Backfetch are damaged, ")
             + "so nothing is being backed up. Set up Backfetch again and choose a new folder for the backups. Those "
-            + "you have already are not changed, and your recovery sheet still opens them."
+            + "you have already are not changed, and your recovery sheet still opens them. If you had several backup "
+            + "locations, add each of them again."
     }
 }
 
@@ -370,8 +371,8 @@ public struct UnreadableBackups: Error, Equatable, CustomStringConvertible {
     /// For the user.
     public var description: String {
         others.isEmpty
-            ? "None of the backups in this place can be read. They are damaged."
-            : "Some backups in this place are damaged and missing from this list. The others can be restored."
+            ? "None of the backups in this location can be read. They are damaged."
+            : "Some backups in this location are damaged and missing from this list. The others can be restored."
     }
 }
 

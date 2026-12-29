@@ -61,6 +61,19 @@ struct AppModelTests {
         #expect(mac.copied.last?.hasSuffix("It did not work.") == true)
     }
 
+    /// Only a status that is damaged is replaced by the next backup.
+    @Test func anotherReasonIsSaidAndNoBackupIsPromisedToSolveIt() async {
+        await backend.failToRead(TestBackend.Failure(description: "No access."))
+        let model = AppModel(backend: backend, mac: mac)
+        await model.refresh()
+        #expect(model.needsAttention && !model.canBackUp)
+        #expect(
+            model.text == "Backfetch cannot read how your last backups went. No access.")
+        #expect(mac.notices.map(\.text) == [model.text])
+        model.copyMessage()
+        #expect(mac.copied.last == model.text)
+    }
+
     @Test func damagedSettingsLeadToSetup() async {
         await backend.damageSettings()
         let model = AppModel(backend: backend, mac: mac)

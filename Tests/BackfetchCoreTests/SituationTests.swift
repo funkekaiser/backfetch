@@ -89,6 +89,47 @@ struct SituationTests {
         #expect(!Situation.running(nil, Status()).isWaiting && !Situation.idle(Status()).isWaiting)
     }
 
+    /// For example because another destination hangs. The first backup itself may take days.
+    @Test func aFirstBackupThatWaitsForDaysIsAProblem() {
+        for (days, isOverdue) in [(0.0, false), (2.9, false), (3.1, true), (14, true)] {
+            let status = Status().shown(addedOn: now - days * 86_400, now: now)
+            let waiting = Situation.running(.init(phase: .waiting), status)
+            #expect(waiting.needsAttention(now: now) == isOverdue, "\(days)")
+            #expect(waiting.dog(now: now) == (isOverdue ? .needsAttention : .asleep))
+            #expect(waiting.words(now: now).contains("The first one is overdue.") == isOverdue)
+            for phase in [BackupProgress.Phase.preparing, .backingUp] {
+                let running = Situation.running(.init(phase: phase), status)
+                #expect(!running.needsAttention(now: now) && running.dog(now: now) == .backingUp)
+            }
+        }
+        // After the first one, its own date counts.
+        let tried = status((1, .complete(vanished: [])))
+        #expect(tried.shown(addedOn: now - 30 * 86_400, now: now) == tried)
+    }
+
+    /// Only a disk that is connected waits for its turn.
+    @Test(arguments: [BackupProgress.Phase.waiting, .preparing, .backingUp])
+    func whatHasFoundItsDiskDoesNotAskForIt(phase: BackupProgress.Phase) {
+        let complete = Status.Outcome.complete(vanished: [])
+        var damaged = status((120, complete), (1, .waitingForDisk))
+        damaged.damage = "pack x"
+        for before in [
+            status((120, complete), (1, .waitingForDisk)), status((1, .waitingForDisk)),
+            status((120, complete), (5, .failed(reason: "Broken.")), (1, .waitingForDisk)), damaged,
+        ] {
+            let running = Situation.running(.init(phase: phase), before)
+            #expect(!running.words(now: now).contains("Connect the backup disk"))
+            #expect(!running.details(now: now).contains("Connect the backup disk"))
+            #expect(Situation.idle(before).words(now: now).contains("Connect the backup disk"))
+            #expect(
+                running.details(now: now).contains("Last complete backup: 5 days ago.")
+                    == (before.lastComplete != nil))
+            #expect(
+                running.details(now: now).contains("Broken.")
+                    == before.summary(now: now).contains("Broken."))
+        }
+    }
+
     @Test func saysHowFarItIs() {
         let counters = BackupMessage.Progress(
             filesDone: 0, totalFiles: 5000, bytesDone: 0, totalBytes: 3_200_000_000,

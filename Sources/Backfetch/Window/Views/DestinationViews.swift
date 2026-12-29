@@ -63,7 +63,7 @@ struct DestinationDetails: View {
                 if let problem = destination.problem {
                     ProblemText(problem).padding(.horizontal, 16).padding(.vertical, 12)
                 }
-                GroupLine("Backups go to", value: place)
+                GroupLine("Backups go to", value: destination.saved.destination.words)
                 if model.needsSizeLimit { sizeLimit }
                 login
                 GroupLine("Recovery sheet") {
@@ -132,11 +132,15 @@ struct DestinationDetails: View {
         }
     }
 
-    private var place: String {
-        switch destination.saved.destination {
+}
+
+extension Destination {
+    /// Where the backups are, below the name of the destination. That can have a number that is not a part of the name
+    /// of the disk, so it is not said here again.
+    var words: String {
+        switch self {
         case .folder(let folder):
-            folder.path.isEmpty
-                ? "“\(destination.name)”" : "The folder “\(folder.path)” on “\(destination.name)”"
+            folder.path.isEmpty ? "The whole disk" : "The folder “\(folder.path)” on this disk"
         case .sftp(let server): "\(server.host), folder “\(server.path)”"
         case .s3(let storage): "\(storage.endpoint), bucket “\(storage.bucket)”"
         }
@@ -151,6 +155,14 @@ struct RemoveDestinationView: View {
 
     private var isLast: Bool { !app.destinations.contains { $0 !== destination } }
     private var isBusy: Bool { destination.switching != nil }
+    /// Where the button is that opens the backups after this. With one location left, the restore window begins there.
+    private var wayToRestore: String {
+        switch app.destinations.count {
+        case ...1: "“Add Backup Location…” in the menu, then"
+        case 2: "“Restore…” in the menu, then “Choose Another…”, then"
+        default: "“Restore…” in the menu, then"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -165,6 +177,7 @@ struct RemoveDestinationView: View {
                 [
                     "No more backups go there. If one is running, it is stopped.",
                     "The backups that are stored there stay, and so does the recovery key on this Mac. Keep the recovery sheet: with it, you can still restore files from there.",
+                    "To do that, click \(wayToRestore) “Restore from an Existing Backup…”.",
                     "If you add it again later, it begins with new backups in a new folder.",
                 ]
                     + (isLast || app.isTurnedOff

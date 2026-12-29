@@ -72,6 +72,9 @@ public struct Status: Codable, Equatable, Sendable {
     /// The size limit with which the last tidy-up had its problem, if a higher one could solve it.
     private var failedSizeLimit: Int64?
 
+    /// Whether the first backup should have had its turn long ago. Never saved. See ``shown(addedOn:now:)``.
+    private(set) var isFirstBackupOverdue: Bool?
+
     /// Creates the status of a Mac that has never been backed up.
     public init() {}
 
@@ -141,6 +144,16 @@ extension Status {
         return status
     }
 
+    /// The same status for the user, who hears of it if there was not even a try for as long as a complete backup may
+    /// be old. Without it, nobody would notice that the first one never gets its turn.
+    ///
+    /// - Parameter added: when the destination came into the list.
+    public func shown(addedOn added: Date, now: Date) -> Status {
+        var status = self
+        if lastAttempt == nil, Self.isTooOld(added, now: now) { status.isFirstBackupOverdue = true }
+        return status
+    }
+
     /// Takes note of a check that found no damage.
     public mutating func recordCleanCheck() {
         damage = nil
@@ -204,21 +217,33 @@ extension Status {
 
     /// Whether to warn that there is no recent complete backup. Also true if there is none at all.
     public func isCompleteBackupTooOld(now: Date) -> Bool {
-        guard let lastComplete else { return true }
-        let age = now.timeIntervalSince(lastComplete)
+        lastComplete.map { Self.isTooOld($0, now: now) } ?? true
+    }
+
+    private static func isTooOld(_ date: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(date)
         // A date in the future means that the clock was wrong, so the real age is unknown.
-        return age < 0 || age > Self.limit
+        return age < 0 || age > limit
     }
 
     /// The state in a few sentences, the same for all places that show it: the most important problem first, and
     /// none left out. What exactly the check has found means nothing to the user, and is only in ``damage``.
-    public func summary(now: Date) -> String {
+    ///
+    /// - Parameter isRunning: whether the next backup is running or waiting for its turn. It has found its disk then.
+    public func summary(now: Date, isRunning: Bool = false) -> String {
         var sentences: [String] = []
         if damage != nil {
             sentences.append(Self.damageWarning)
             sentences.append("You can add another backup location in Settings.")
         }
-        sentences.append(lastAttempt.map { Self.text(for: $0, now: now) } ?? "No backup yet.")
+        if let lastAttempt {
+            if !isRunning || lastAttempt.outcome != .waitingForDisk {
+                sentences.append(Self.text(for: lastAttempt, now: now))
+            }
+        } else {
+            sentences.append("No backup yet.")
+            if isFirstBackupOverdue == true { sentences.append("The first one is overdue.") }
+        }
         // Without the disk, that would not be said any more.
         if case .waitingForDisk = lastAttempt?.outcome {
             if let lastFailure {

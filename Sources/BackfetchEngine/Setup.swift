@@ -554,11 +554,11 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     static let notWritable = SetupProblem(
         "Nothing can be saved in this folder. Choose one that you are allowed to change.")
     static let unfinishedRepository = SetupProblem(
-        "This place contains a part of a backup that cannot be used. It was not changed. Choose another, "
+        "This folder contains a part of a backup that cannot be used. It was not changed. Choose another, "
             + "empty folder.")
 
     static let noBackup = SetupProblem(
-        "There is no backup in this place. Compare it with your recovery sheet. On a disk, choose the "
+        "There is no backup in this location. Compare it with your recovery sheet. On a disk, choose the "
             + "backup folder itself, which contains a file named “config”.")
 
     static let changedMeanwhile = SetupProblem(
@@ -566,8 +566,8 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     )
 
     static let savedKeyDoesNotFit = SetupProblem(
-        "The recovery key in the keychain does not open the backups in this place, so it is not shown. Your "
-            + "recovery sheet has the right one. Enter it again in Settings.")
+        "The recovery key in the keychain does not open the backups in this location, so it is not shown. "
+            + "Your recovery sheet has the right one. Enter it again in Settings.")
 
     static let diskNeedsNoLimit = SetupProblem(
         "These backups go to a disk. It needs no size limit, because the disk itself is the limit."

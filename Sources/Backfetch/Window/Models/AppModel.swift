@@ -107,7 +107,8 @@ final class AppModel {
     /// Reads everything once, and notifies if there is reason to.
     func refresh() async {
         await readSettings()
-        for destination in destinations { await destination.refresh() }
+        // Without the settings, nothing new can be known about any of them, and only that is said.
+        if !isUnreadable { for destination in destinations { await destination.refresh() } }
         let mayNotify = await mac.mayNotify()
         // An interrupted read says nothing about the backups.
         guard !Task.isCancelled else { return }
@@ -164,6 +165,8 @@ final class AppModel {
                 ?? DestinationModel(entry, backend: backend, mac: mac, clock: clock, uptime: uptime)
         }
     }
+
+    private var isUnreadable: Bool { if case .unreadable = state { true } else { false } }
 
     /// What there can be notifications about.
     private var subjects: [NoticeSchedule.Subject] {
@@ -224,6 +227,9 @@ final class AppModel {
         }
     }
 
+    /// Whether there are settings that are of no use.
+    var isDamaged: Bool { if case .damaged = state { true } else { false } }
+
     /// Whether another destination can be added now. Its backups would not start while Backfetch is turned off.
     var canAdd: Bool { switching == nil && !isTurnedOff }
 
@@ -243,6 +249,14 @@ final class AppModel {
     func canRemove(_ destination: DestinationModel) -> Bool {
         switching == nil && destination.switching == nil
             && !(restore.source === destination && restore.isRunning)
+    }
+
+    /// What the button for that says next to the pointer.
+    func removeHelp(_ destination: DestinationModel?) -> String {
+        if let destination, restore.source === destination, restore.isRunning {
+            return "Files are being restored from this location, so it cannot be removed now"
+        }
+        return "Remove the selected backup location"
     }
 
     /// Ends the backups to this destination and takes it off the list. Can take a minute, because a running backup is
@@ -309,7 +323,7 @@ final class AppModel {
 
     // MARK: Backups
 
-    var canBackUp: Bool { state != .loading && destinations.contains(where: \.canBackUp) }
+    var canBackUp: Bool { state == .known && destinations.contains(where: \.canBackUp) }
 
     /// Backs up to all destinations, one after the other.
     func backUpNow() async {
@@ -350,7 +364,10 @@ final class AppModel {
 
     /// What stands in the restore window after a restore on a new Mac. Nil if Backfetch is set up here.
     var setupReminder: String? {
-        guard needsSetup || isEmpty else { return nil }
+        if isEmpty {
+            return "This Mac is not being backed up yet. Add a backup location in the menu."
+        }
+        guard needsSetup else { return nil }
         return """
             This Mac is not being backed up yet. Set up Backfetch in its menu. If you had several backup locations, \
             add each of them again, with a new folder.

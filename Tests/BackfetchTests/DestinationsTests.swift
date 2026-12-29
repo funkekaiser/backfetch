@@ -91,6 +91,34 @@ struct DestinationsTests {
             app.destinations.map(\.title) == ["Waiting for its turn", "Backing up", "Stopping"])
     }
 
+    /// It has not even been tried, so nothing is wrong.
+    @Test func stoppingAFirstBackupThatWaitsIsNoAlarm() async throws {
+        let first = Situation.running(.init(phase: .waiting), Status())
+        try await show(running, first, complete)
+        await app.destinations[1].stop()
+        try await show(running, .idle(Status()), complete)
+        #expect(app.destinations[1].title == "Stopped" && !app.needsAttention)
+        #expect(app.destinations[1].text.hasPrefix("You stopped the last backup."))
+        #expect(app.dog == .backingUp && mac.notices.isEmpty)
+
+        // Only until the next one.
+        try await show(running, first, complete)
+        try await show(running, .idle(Status()), complete)
+        #expect(app.destinations[1].needsAttention)
+    }
+
+    /// The stop solves nothing.
+    @Test func stoppingABackupThatWaitsHidesNoProblem() async throws {
+        let old = Status.after((now - 9 * 86_400, .complete(vanished: [])))
+        let overdue = Status().shown(addedOn: now - 9 * 86_400, now: now)
+        for status in [try #require(failed.status), try #require(incomplete.status), old, overdue] {
+            try await show(running, .running(.init(phase: .waiting), status), complete)
+            await app.destinations[1].stop()
+            try await show(running, .idle(status), complete)
+            #expect(app.destinations[1].needsAttention && app.dog == .needsAttention)
+        }
+    }
+
     /// One click backs up to all that are not at it already, and one that fails keeps no other from it.
     @Test func backUpNowIsForAll() async throws {
         try await show(complete, running, complete)
@@ -142,6 +170,11 @@ struct DestinationsTests {
         await app.refresh()
         #expect(app.destinations.count == 3 && !app.needsSetup && !app.isEmpty)
         #expect(app.title == "Needs your attention" && mac.notices.count == 1)
+        // A backup needs the settings too, so it solves nothing.
+        #expect(!app.canBackUp && !app.text.contains("solves"))
+        for destination in app.destinations {
+            #expect(!destination.needsAttention && !destination.text.contains("solves"))
+        }
         await backend.set(cannotReadSettings: false)
         await app.refresh()
         #expect(app.title == "Backed up")
@@ -235,7 +268,12 @@ struct DestinationsTests {
         #expect(app.title == "No backup location" && app.isDimmed && !app.canBackUp)
         #expect(app.text.hasPrefix("Nothing is being backed up"))
         #expect(!app.quitText.contains("go on") && !app.canOpenRestore)
-        #expect(app.setupReminder != nil && mac.notices.isEmpty)
+        // The menu has no "Set Up" then.
+        #expect(app.setupReminder?.contains("Add a backup location in the menu.") == true)
+        #expect(mac.notices.isEmpty)
+        let setup = SetupModel(backend: backend, mac: mac, current: app.settings)
+        #expect(setup.title == "Add Backup Location" && !setup.isFurther)
+        #expect(SetupModel(backend: backend, mac: mac).title == "Set Up Backfetch")
     }
 
     @Test func removingThatFailsIsSaid() async throws {
@@ -296,6 +334,8 @@ struct DestinationsTests {
         let work = Task { await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b")) }
         while !restore.isRunning { await Task.yield() }
         #expect(app.canRemove(app.destinations[0]) && !app.canRemove(app.destinations[1]))
+        #expect(app.removeHelp(app.destinations[0]) == "Remove the selected backup location")
+        #expect(app.removeHelp(app.destinations[1]).contains("being restored"))
         app.restore.chooseAgain()
         app.restore.choose(app.destinations[0])
         app.restore.close()
@@ -315,6 +355,33 @@ struct DestinationsTests {
         #expect(app.restore.isForOthers && app.restore.isKept && app.restore.source == nil)
         app.restore.close()
         #expect(!app.restore.isForOthers && app.restore.model == nil)
+    }
+
+    /// The number is ours, and Finder does not show it.
+    @Test func twoDisksOfTheSameNameAreNotGivenNamesThatDoNotExist() throws {
+        let disks = try (1...2).map { _ in
+            SavedDestination(
+                destination: .folder(try .init(volume: UUID(), path: "Backfetch")),
+                repositoryID: "x", diskName: "Untitled")
+        }
+        let saved = try BackupSettings.madeUp(disks).destinations
+        #expect(saved.map(\.name) == ["Untitled", "Untitled 2"])
+        for disk in saved {
+            #expect(disk.destination.words == "The folder “Backfetch” on this disk")
+        }
+    }
+
+    /// The only way to the backups of one that was removed, also with one left and while turned off.
+    @Test func theQuestionCanBeOpenedWithOnlyOneLeft() async throws {
+        try await show(complete, complete, complete)
+        await app.remove(app.destinations[0])
+        await app.remove(app.destinations[0])
+        app.restore.open(app.destinations)
+        #expect(app.restore.source === app.one)
+        app.restore.chooseAgain()
+        #expect(app.restore.model == nil)
+        app.restore.open(backend)
+        #expect(app.restore.isForOthers)
     }
 
     // MARK: The menu

@@ -81,6 +81,8 @@ public struct SavedDestination: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     /// What to call it. No two in the list have the same one.
     public internal(set) var name: String
+    /// When it came into the list. If the first backup does not get its turn for days after that, the user hears of it.
+    public let added: Date
     /// Where the backups go.
     public var destination: Destination
     /// The ID that the repository got when it was created. A cloned disk has the same volume ID as
@@ -96,10 +98,11 @@ public struct SavedDestination: Codable, Equatable, Identifiable, Sendable {
     ///   - diskName: as Finder shows it. Nil for a server, and if the disk has none.
     ///   - sizeLimit: ignored for a disk, which is its own limit.
     public init(
-        id: UUID = UUID(), destination: Destination, repositoryID: String, diskName: String? = nil,
-        sizeLimit: Int64? = nil
+        id: UUID = UUID(), added: Date = .now, destination: Destination, repositoryID: String,
+        diskName: String? = nil, sizeLimit: Int64? = nil
     ) {
         self.id = id
+        self.added = added
         self.destination = destination
         self.repositoryID = repositoryID
         self.sizeLimit = destination.isDisk ? nil : sizeLimit

@@ -80,6 +80,72 @@ struct ScheduleTests {
         }
     }
 
+    /// The longest time in 100 days without a turn for one of the destinations, in hours. Their jobs start at every full
+    /// hour. Whose turn it is among those that wait is left to chance, like with the real lock.
+    ///
+    /// - Parameter minutes: how long a backup to each of them takes.
+    private func longestGap(minutes: [Int]) -> Double {
+        var all = minutes.map { _ in Status() }
+        var asked = [Int?](repeating: nil, count: minutes.count)
+        var last = minutes.map { _ in 0 }
+        var (minute, gap, chance) = (0, 0, 1)
+        func date(_ minute: Int) -> Date { now + Double(minute) * 60 }
+        while minute < 100 * 24 * 60 {
+            let waiting = asked.indices.filter { asked[$0] != nil }
+            // Always the same numbers, so that a failure can be repeated.
+            chance = (chance * 48_271) % 2_147_483_647
+            let next = waiting.isEmpty ? nil : waiting[chance % waiting.count]
+            let end = minute + (next.map { minutes[$0] } ?? 1)
+            for hour in minute..<end where hour % 60 == 0 {
+                for index in all.indices where index != next && asked[index] == nil {
+                    if Schedule.isDue(now: date(hour), status: all[index]) { asked[index] = hour }
+                }
+            }
+            if let next {
+                all[next].record(
+                    .init(
+                        asked: asked[next].map(date), start: date(minute), end: date(end),
+                        outcome: .complete(vanished: [])))
+                asked[next] = nil
+                gap = max(gap, minute - last[next])
+                last[next] = minute
+            }
+            minute = end
+        }
+        return Double(zip(last, asked).reduce(gap) { max($0, minute - $1.0) }) / 60
+    }
+
+    /// Nobody is passed over for long, however long the backups to the others take.
+    @Test(
+        arguments: [
+            ([2, 2, 2], 1), ([10, 10, 10], 2), ([20, 20, 20], 2), ([50, 50, 5], 5),
+            // Whoever has had a long backup must not ask again before the others have had their turn.
+            ([70, 70, 5], 5), ([90, 90, 5], 24), ([170, 170, 5], 48), ([40, 40, 40, 40, 5], 24),
+            ([70, 70, 70, 70, 5], 48),
+        ] as [([Int], Double)])
+    func everybodyGetsATurn(minutes: [Int], hours: Double) {
+        let gap = longestGap(minutes: minutes)
+        #expect(gap <= hours + 0.1, "\(gap)")
+    }
+
+    /// A server that hangs would otherwise ask again as soon as it has given back the lock.
+    @Test func theLongerWaitAfterFailuresCountsFromTheEnd() {
+        var status = Status()
+        var end = now
+        for _ in 0..<3 {
+            // It waited for three hours and then hung for one.
+            status.record(
+                .init(
+                    asked: end, start: end + 3 * 3600, end: end + 4 * 3600,
+                    outcome: .failed(reason: "Nothing moved.")))
+            end += 4 * 3600
+        }
+        for hours in [0.1, 1, 2, 3.8] {
+            #expect(!Schedule.isDue(now: end + hours * 3600, status: status), "\(hours)")
+        }
+        #expect(Schedule.isDue(now: end + 4 * 3600, status: status))
+    }
+
     /// Or it could take its next turn before those that have waited for its end.
     @Test(
         arguments: [.complete(vanished: []), .incomplete(missed: []), .failed(reason: "no")]
@@ -88,8 +154,8 @@ struct ScheduleTests {
         var status = Status()
         status.record(.init(asked: now, start: now, end: now + 50 * 3600, outcome: outcome))
         #expect(!Schedule.isDue(now: now + 50 * 3600, status: status))
-        #expect(!Schedule.isDue(now: now + 50 * 3600 + 4 * 60, status: status))
-        #expect(Schedule.isDue(now: now + 50 * 3600 + 6 * 60, status: status))
+        #expect(!Schedule.isDue(now: now + 50 * 3600 + 50 * 60, status: status))
+        #expect(Schedule.isDue(now: now + 50 * 3600 + 56 * 60, status: status))
         // The clock was wrong.
         #expect(Schedule.isDue(now: now - 60, status: status))
     }

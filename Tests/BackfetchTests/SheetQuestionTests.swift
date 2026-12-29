@@ -113,6 +113,13 @@ struct SheetQuestionTests {
         #expect(model.asksAboutSheet && mac.notices.isEmpty)
     }
 
+    /// All have the same key.
+    @Test func ofSeveralSheetsOneIsEnough() {
+        #expect(SheetQuestion.text(sheets: 1).contains("without it"))
+        let text = SheetQuestion.text(sheets: 3)
+        #expect(text.contains("you need one of them") && !text.contains("cannot"))
+    }
+
     @Test func beforeSetupThereIsNoSheet() async {
         await backend.set(SheetReminder(seen: now - year))
         let model = AppModel(backend: backend, mac: mac, clock: { now })

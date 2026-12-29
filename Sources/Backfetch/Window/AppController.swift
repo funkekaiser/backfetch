@@ -193,12 +193,12 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func title(of kind: AppWindow) -> String {
         switch kind {
-        case .setup where app.settings?.destinations.isEmpty == false: "Add Backup Location"
+        case .setup: SetupModel.title(hasSettings: app.settings != nil)
         case .details(let id):
             app.hasSeveral
                 ? app.destinations.first { $0.id == id }.map { "Details: \($0.name)" } ?? kind.title
                 : kind.title
-        case .setup, .restore, .settings: kind.title
+        case .restore, .settings: kind.title
         }
     }
 
@@ -206,7 +206,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         switch kind {
         case .setup:
             let setup = SetupModel(
-                backend: app.backend, mac: mac, current: app.settings,
+                backend: app.backend, mac: mac, current: app.settings, isAfterDamage: app.isDamaged,
                 onOpen: { [weak self] in self?.restore(from: $0) },
                 onFinish: { [app] in await app.added($0.id, jobProblem: $0.jobProblem) })
             self.setup = setup
@@ -222,7 +222,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                 DetailsView(
                     model: destination, settings: SettingsModel(backend: app.backend, mac: mac),
                     title: title(of: kind)))
-        case .restore: return AnyView(RestoreWindow(app: app))
+        case .restore:
+            return AnyView(
+                RestoreWindow(app: app) { [weak self] in
+                    self?.open(.setup)
+                    self?.setup?.chooseExisting(true)
+                })
         case .settings:
             let choice = DestinationChoice()
             self.choice = choice

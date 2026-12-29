@@ -61,8 +61,13 @@ turn, with their scan too, and start by themselves. The lock is held until the l
 and its check and clean-up are done, and the system frees it if the program crashes. So two backups never download the
 same files or take each other's space, and restic needs its memory only once.
 
-- The lock has no order, and needs none: after its turn, a destination is not due for an hour, and never in the first 5
-  minutes after a long backup. So all others get theirs. While a backup waits, that is shown, and it can be stopped.
+- The lock has no order, and needs none: after a backup, its destination is not due for an hour, and longer after
+  failures. So all others get their turn. If a backup was over within an hour, with its wait, the hour counts from when it
+  asked, or one of ten minutes would run only every other hour. Otherwise it counts from its end. Whose turn it is among
+  those that wait is left to chance. In a simulated year, a short backup next to two of 70 minutes waited 4 hours at
+  most, and next to four of them about a day.
+- While a backup waits, that is shown, and it can be stopped. If a first backup has not had its turn for three days, that
+  is a problem that the app names, like a complete one that is too old.
 - The wait is not a part of the backup: its time counts from the turn, and a stop while it waits is no failed try. A disk
   that is not connected does not wait for a turn. If the last complete backup is too old, that is said also during a wait.
 - A long first upload makes all others wait until it is done or stopped.
@@ -203,12 +208,15 @@ hides an outdated one behind a complete one.
 - **There is no "change".** Add the new one, wait for its first backup, and remove the old one. So there is never a time
   without backups. After removing one, its backups and the recovery key stay. The app asks first and says so. Without any
   destination, the menu says that nothing is backed up. One cannot be removed while files are being restored from it.
-- **Restoring** begins with the question from which destination, with the date of the last complete backup of each.
+- **Restoring** begins with the question from which destination, with the date of the last complete backup of each. The same
+  window opens other backups with a recovery sheet, for example those of a destination that was removed. That also works
+  while Backfetch is turned off.
 - Setup refuses the repository and the disk of any destination in the list. The same server or provider is allowed,
   because nobody can tell what is behind it. The disk of another one is only recognised while that is mounted.
 - **Settings that cannot be read, or are gone while there is still a status,** are a problem that the app names. They never
   look like "not set up", and no job is removed for them. Setup again is the way out, or bringing the file back. The old
-  backups can be opened with the recovery key. Settings of a version from before the list count as such, and its jobs
+  backups can be opened with the recovery key. The message and the last page of the new setup say that all other
+  locations have to be added again. Settings of a version from before the list count as such, and its jobs
   are removed.
 - With one, the menu is about that one. With several, it has one summary and one "Back Up Now" for all. Below that is a
   short row for each, with its state, its problem and "Stop". It says "Backed up" only if that is true for all, and
@@ -221,6 +229,10 @@ hides an outdated one behind a complete one.
 
 Besides those in [limits.md](limits.md):
 
+- If macOS itself hangs while it reads from a disk, even killing the backup may not end it. It then keeps its turn, and no
+  other backup runs until it is stopped, the disk is pulled out or the Mac restarts. The menu shows which one is running, and the
+  others warn once their last complete backup is three days old.
+- Only the backups of one user account take turns. Those of another account on the same Mac can run at the same time.
 - If one incomplete backup misses other files than the next, the later one can still replace it.
 - While the files do not fit on the backup disk, each try, up to 6 a day, writes until the disk is full, and also
   downloads iCloud-only files again.

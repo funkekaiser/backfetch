@@ -81,6 +81,27 @@ struct LiveBackendTests {
         #expect(!FileManager.default.fileExists(atPath: backend.launchJobs.folder.path))
     }
 
+    /// Also after a restart, because the settings know when it was added.
+    @Test func aFirstBackupThatWaitsForDaysIsKnown() async throws {
+        for (days, isOverdue) in [(1.0, false), (4, true)] {
+            var settings = BackupSettings(host: try ThisMac.id(), selection: Selection())
+            let new = SavedDestination(
+                added: .now - days * 86_400,
+                destination: .folder(try .init(volume: UUID(), path: "a")),
+                repositoryID: "a")
+            settings.add(new)
+            try test.saved.save(settings)
+            let store = try test.saved.createStore(of: new.id)
+            try store.write(BackupProgress(phase: .waiting), to: FileName.progress)
+            let lock = store.folder.appending(path: BackupLock.lockFile).path
+            let descriptor = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+            defer { close(descriptor) }
+            try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+            let situation = try await backend.destination(new.id).situation()
+            #expect(situation.isWaiting && situation.needsAttention(now: .now) == isOverdue)
+        }
+    }
+
     @Test func aChangeOfOneSettingKeepsTheOthers() async throws {
         try test.setUp()
         await #expect(throws: SetupProblem.diskNeedsNoLimit) {

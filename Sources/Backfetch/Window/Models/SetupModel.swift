@@ -26,6 +26,10 @@ final class SetupModel {
     }
 
     private(set) var step = Step.destination
+    /// The name of the window.
+    let title: String
+    /// Whether there were settings that are damaged, so that other destinations are lost from the list.
+    let isAfterDamage: Bool
     /// Whether there is another destination already.
     let isFurther: Bool
     /// What is backed up is the same for all destinations, so it is only asked if it is not saved yet.
@@ -98,20 +102,38 @@ final class SetupModel {
 
     /// - Parameters:
     ///   - current: the settings, or nil if there are none that can be used.
+    ///   - isAfterDamage: whether there are some that are damaged.
     ///   - onOpen: called with existing backups that the user has opened.
     ///   - onFinish: called when setup is finished.
     init(
         backend: any Backend, mac: any Mac, current: BackupSettings? = nil,
+        isAfterDamage: Bool = false,
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
         onFinish: @escaping (Finished) async -> Void = { _ in }
     ) {
         isFurther = current?.destinations.isEmpty == false
         asksForFiles = current == nil
+        title = Self.title(hasSettings: current != nil)
+        self.isAfterDamage = isAfterDamage
         self.onOpen = onOpen
         self.backend = backend
         self.mac = mac
         self.onFinish = onFinish
         if let saved = current?.selection { selection = saved }
+    }
+
+    /// As the button in the menu that opens it.
+    static func title(hasSettings: Bool) -> String {
+        hasSettings ? "Add Backup Location" : AppWindow.setup.title
+    }
+
+    /// What is still to do once setup is finished. Nobody else says it, because then all is well with the new one.
+    var reminder: String? {
+        guard isAfterDamage else { return nil }
+        return """
+            The old settings could not be used. If you had several backup locations, add each of the others again in \
+            Settings, with a new folder. Until then, nothing is backed up there.
+            """
     }
 
     // MARK: Going through the steps

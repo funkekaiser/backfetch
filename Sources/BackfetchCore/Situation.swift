@@ -58,21 +58,31 @@ public enum Situation: Equatable, Sendable {
         return progress?.phase == .waiting
     }
 
+    /// Whether something is wrong, also while a backup runs.
+    public func needsAttention(now: Date) -> Bool {
+        switch self {
+        case .notSetUp, .stopped, .turnedOff: false
+        case .idle(let status): status.needsAttention(now: now)
+        case .running(_, let before):
+            // Nothing is wrong yet while the very first backup runs, unless it has not even had its turn for days.
+            before.lastAttempt == nil
+                ? isWaiting && before.isFirstBackupOverdue == true
+                : before.needsAttention(now: now)
+        }
+    }
+
     /// The state of the dog. While a backup runs, it shows that. Problems are still in ``words(now:)`` then. While it
     /// only waits, which can take days, a problem shows.
     public func dog(now: Date) -> Dog {
         switch self {
         case .notSetUp, .stopped, .turnedOff: .asleep
-        case .running(let progress, let before):
+        case .running(let progress, _):
             switch progress?.phase {
-            // Nothing is wrong yet before the very first backup.
-            case .waiting where before.lastAttempt != nil && before.needsAttention(now: now):
-                .needsAttention
-            case .waiting: .asleep
+            case .waiting: needsAttention(now: now) ? .needsAttention : .asleep
             case .checking, .makingRoom: .checking
             case .preparing, .backingUp, nil: .backingUp
             }
-        case .idle(let status): status.needsAttention(now: now) ? .needsAttention : .asleep
+        case .idle: needsAttention(now: now) ? .needsAttention : .asleep
         }
     }
 
@@ -99,30 +109,31 @@ public enum Situation: Equatable, Sendable {
 
     /// The situation in a few sentences. With damage, only the most important ones: see ``details(now:)``.
     public func words(now: Date) -> String {
-        words(now: now) { status in
-            if status.damage == nil { return status.summary(now: now) }
+        words(now: now) { status, isRunning in
+            if status.damage == nil { return status.summary(now: now, isRunning: isRunning) }
             switch status.lastAttempt?.outcome {
             case .failed: return "\(Status.damageWarning) New backups are failing too."
-            case .waitingForDisk:
+            case .waitingForDisk where !isRunning:
                 return "\(Status.damageWarning) Connect the backup disk to go on."
-            case .complete, .incomplete, nil: return Status.damageWarning
+            case .complete, .incomplete, .waitingForDisk, nil: return Status.damageWarning
             }
         }
     }
 
     /// Everything that is known about the backups. The same as ``words(now:)`` if there is no damage.
     public func details(now: Date) -> String {
-        words(now: now) { $0.summary(now: now) }
+        words(now: now) { $0.summary(now: now, isRunning: $1) }
     }
 
-    private func words(now: Date, for status: (Status) -> String) -> String {
+    /// - Parameter status: also gets whether a backup is running or waiting.
+    private func words(now: Date, for status: (Status, Bool) -> String) -> String {
         switch self {
         case .notSetUp:
             "Choose where your backups go, and Backfetch does the rest."
         case .running(let progress, let before):
             before.needsAttention(now: now)
-                ? "\(Self.words(for: progress)) \(status(before))" : Self.words(for: progress)
-        case .idle(let current): status(current)
+                ? "\(Self.words(for: progress)) \(status(before, true))" : Self.words(for: progress)
+        case .idle(let current): status(current, false)
         case .stopped(let status):
             "You stopped the last backup. Backfetch starts the next one by itself."
                 + (status.lastComplete == nil ? " There is no complete backup yet." : "")
@@ -168,7 +179,7 @@ extension Status {
     /// Whether something is wrong that has nothing to do with the last attempt. That there is no complete backup yet
     /// does not count: whoever stops the first one knows that.
     public func hasLastingProblem(now: Date) -> Bool {
-        damage != nil || isTidyUpFailing
+        damage != nil || isTidyUpFailing || isFirstBackupOverdue == true
             || (lastComplete != nil && isCompleteBackupTooOld(now: now))
     }
 

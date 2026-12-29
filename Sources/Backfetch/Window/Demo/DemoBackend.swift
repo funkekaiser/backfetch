@@ -83,6 +83,7 @@
             if queue.first == id { start = clock() }
             queue.removeAll { $0 == id }
             if queue.isEmpty { start = nil }
+            if parts[id] == .firstWaiting { parts[id] = .noBackup }
             if [.running, .waiting, .checking].contains(parts[id]) { parts[id] = .complete }
         }
 

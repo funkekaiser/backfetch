@@ -23,6 +23,9 @@
         case two
         /// The first backup to the second one, which can take days.
         case twoFirst = "two-first"
+        /// A first backup that waits for its turn, and one that has done so for days.
+        case threeWaiting = "three-waiting"
+        case threeOverdue = "three-overdue"
         case five
         case fiveRunning = "five-running"
         case fiveProblem = "five-problem"
@@ -44,6 +47,8 @@
             case .complete, .backupsOff, .turnedOff, .sheetReminder: [.complete]
             case .two: [.complete, .complete]
             case .twoFirst: [.complete, .firstBackup]
+            case .threeWaiting: [.complete, .running, .firstWaiting]
+            case .threeOverdue: [.complete, .running, .firstOverdue]
             case .five, .fiveTurnedOff: Array(repeating: .complete, count: 5)
             case .fiveRunning: [.complete, .running, .waiting, .diskMissing, .complete]
             case .fiveProblem: [.complete, .complete, .incomplete, .complete, .complete]
@@ -57,7 +62,7 @@
     /// What one destination can show.
     enum DemoPart {
         case firstBackup, complete, running, waiting, checking, incomplete, failed, diskMissing
-        case damaged, unreadable
+        case damaged, unreadable, firstWaiting, firstOverdue, noBackup
     }
 
     /// Everything that demo mode makes up.
@@ -166,9 +171,10 @@
             case .unreadable:
                 throw UnreadableStatus(reason: "cannot read status.json: the data is corrupted")
             case .firstBackup, .running: .running(progress(0.42), before(part, now: now))
-            case .waiting: .running(.init(phase: .waiting), before(part, now: now))
+            case .waiting, .firstWaiting, .firstOverdue:
+                .running(.init(phase: .waiting), before(part, now: now))
             case .checking: .running(.init(phase: .checking), before(part, now: now))
-            case .complete, .incomplete, .failed, .diskMissing, .damaged:
+            case .complete, .incomplete, .failed, .diskMissing, .damaged, .noBackup:
                 .idle(before(part, now: now))
             }
         }
@@ -180,7 +186,11 @@
                 let start = now - hoursAgo * 3600
                 status.record(.init(start: start, end: start + 300, outcome: outcome))
             }
-            if part == .firstBackup { return status }
+            switch part {
+            case .firstBackup, .firstWaiting, .noBackup: return status
+            case .firstOverdue: return status.shown(addedOn: now - 5 * 86_400, now: now)
+            default: break
+            }
             record(part == .diskMissing ? 26 : 2, .complete(vanished: []))
             switch part {
             case .incomplete: record(0.4, .incomplete(missed: missed))
@@ -195,7 +205,10 @@
             case .damaged:
                 status.damage = "pack df8db4c5: does not exist"
                 record(0.4, .incomplete(missed: Array(missed.prefix(1))))
-            case .firstBackup, .complete, .running, .waiting, .checking, .unreadable: break
+            case .firstBackup, .firstWaiting, .firstOverdue, .noBackup, .complete, .running,
+                .waiting,
+                .checking, .unreadable:
+                break
             }
             return status
         }

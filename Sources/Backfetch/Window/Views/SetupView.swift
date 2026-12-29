@@ -4,7 +4,6 @@ import SwiftUI
 /// The setup window: one step at a time.
 struct SetupView: View {
     @Bindable var model: SetupModel
-    var title: String { model.isFurther ? "Add Backup Location" : AppWindow.setup.title }
     var close: () -> Void
 
     /// Where the window scrolls to.
@@ -13,7 +12,7 @@ struct SetupView: View {
     var body: some View {
         ScrollViewReader { scroll in
             PanelWindow(
-                title: title, heading: heading,
+                title: model.title, heading: heading,
                 note: model.opensExisting ? "Restore from an existing backup" : nil,
                 step: stepNumber, dogHasFile: dogHasFile
             ) {
@@ -87,7 +86,9 @@ struct SetupView: View {
             }
         case .sheet: SheetStep(model: model)
         case .check: CheckStep(model: model)
-        case .done: if model.problem == nil { DoneStep(isFurther: model.isFurther) }
+        case .done:
+            if model.problem == nil { DoneStep(isFurther: model.isFurther) }
+            if let reminder = model.reminder { ProblemText(reminder) }
         }
     }
 

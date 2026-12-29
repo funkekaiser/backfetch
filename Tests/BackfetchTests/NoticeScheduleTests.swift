@@ -107,6 +107,36 @@ struct NoticeScheduleTests {
         #expect(hours { _ in .known(.idle(Status())) } == [24, 48])
     }
 
+    @Test func aFirstBackupThatNeverGetsItsTurnIsNoticed() {
+        let found = hours(
+            { hour in
+                let status = Status().shown(addedOn: start, now: start + Double(hour) * self.hour)
+                return .known(.running(.init(phase: .waiting), status))
+            }, count: 100)
+        #expect(found == [73, 97])
+    }
+
+    /// With one destination there is no name to say.
+    @Test(arguments: [true, false])
+    func twoProblemsWithoutANameAreBothSaid(isAtOnce: Bool) {
+        var schedule = NoticeSchedule()
+        func notice(_ hour: Int, isBroken: Bool) -> Notice? {
+            let now = start + Double(hour) * self.hour
+            let state =
+                isBroken ? failed(hour) : .known(.idle(status(.complete(vanished: []), at: hour)))
+            return schedule.notice(
+                for: [.init(.jobProblem, "No access."), .init(id: id, state: state, now: now)],
+                now: now)
+        }
+        if !isAtOnce {
+            #expect(notice(0, isBroken: false)?.text == "No access.")
+            #expect(notice(1, isBroken: true)?.text.contains("Broken.") == true)
+        }
+        let text = notice(isAtOnce ? 0 : 24, isBroken: true)?.text ?? ""
+        #expect(text.hasPrefix("No access. The last backup failed"), "\(text)")
+        #expect(text.contains("Broken.") && !text.contains(" : "))
+    }
+
     @Test func theTitleNamesTheProblem() {
         var schedule = NoticeSchedule()
         let notice = schedule.notice(

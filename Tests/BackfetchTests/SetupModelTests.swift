@@ -72,6 +72,15 @@ struct SetupModelTests {
         #expect(model.selection == settings.selection)
     }
 
+    /// The app looks healthy with the new one alone.
+    @Test func afterDamagedSettingsTheOthersAreNotForgotten() async {
+        #expect(DamagedSettings().description.contains("add each of them again"))
+        #expect(DamagedSettings(isOld: true).description.contains("add each of them again"))
+        let model = SetupModel(backend: backend, mac: mac, isAfterDamage: true)
+        #expect(model.reminder?.contains("add each of the others again") == true)
+        #expect(SetupModel(backend: backend, mac: mac).reminder == nil)
+    }
+
     @Test func noBackupStartsBeforeTheKeyIsChecked() async {
         let model = await model(at: .check)
         // Nothing typed, or not all.

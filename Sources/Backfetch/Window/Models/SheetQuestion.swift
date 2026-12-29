@@ -14,8 +14,8 @@ final class SheetQuestion {
     static func text(sheets: Int) -> String {
         sheets > 1
             ? """
-            If this Mac is lost, you cannot get your files back without them. Keep them somewhere other than on \
-            this Mac.
+            If this Mac is lost, you need one of them to get your files back. Each also says where its backups are. \
+            Keep them somewhere other than on this Mac.
             """
             : """
             If this Mac is lost, you cannot get your files back without it. Keep it somewhere other than on this \

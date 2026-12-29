@@ -33,7 +33,8 @@ public struct LiveDestination: DestinationBackend {
         }
         let status: Status
         do {
-            status = try store.read(Status.self, from: FileName.status) ?? Status()
+            status = (try store.read(Status.self, from: FileName.status) ?? Status())
+                .shown(addedOn: destination.added, now: .now)
         } catch let error as UnreadableFile {
             throw UnreadableStatus(reason: "\(error)")
         }

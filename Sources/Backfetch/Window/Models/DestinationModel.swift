@@ -10,8 +10,10 @@ final class DestinationModel: Identifiable {
         /// Not read yet.
         case loading
         case known(Situation)
-        /// The status cannot be read, and the technical reason.
+        /// The status is damaged, and the technical reason. The next backup solves that.
         case unreadable(String)
+        /// It cannot be read for another reason, which is said to the user.
+        case unknown(String)
     }
 
     /// What happens to it at the moment because of a click elsewhere. All of that can take a minute.
@@ -47,8 +49,9 @@ final class DestinationModel: Identifiable {
     /// The last sign that the job runs: when it was seen, and the attempt that was the last one then.
     @ObservationIgnored private var sign: (time: TimeInterval, attempt: Date?)
     private var request: Request?
-    /// The start of the backup that the user has stopped. That it failed is no news.
-    private var stopped: Date?
+    /// The start of the last attempt after the user has stopped a backup. That it failed is no news. Nil inside if a
+    /// first backup was stopped that only waited: that is no attempt.
+    private var stopped: Date??
 
     /// Something that the background job has to do. It only shows in the state after a moment.
     private enum Request {
@@ -85,12 +88,13 @@ final class DestinationModel: Identifiable {
             // The app says so, and takes this off the screen.
             return
         } catch {
-            new = .unreadable(mac.words(for: error))
+            new = .unknown(mac.words(for: error))
         }
         // An interrupted read says nothing about the backups.
         guard !Task.isCancelled else { return }
         now = clock()
         state = new
+        if isRunning, request == nil { stopped = nil }
         checkRequest()
         checkJob()
         if let old = attemptWhenTurnedOn, let status = state.status, status.lastAttempt != old {
@@ -143,7 +147,7 @@ final class DestinationModel: Identifiable {
         switch state {
         // With an unreadable status, only a new backup helps.
         case .known(.idle), .unreadable: return request == nil && !isRepairing
-        case .loading, .known: return false
+        case .loading, .known, .unknown: return false
         }
     }
 
@@ -194,16 +198,19 @@ final class DestinationModel: Identifiable {
     // MARK: Changes of the whole list
 
     /// What was the last attempt before a ``Switch``.
-    struct Before { fileprivate var attempt: Status.Attempt? }
+    struct Before {
+        fileprivate var attempt: Status.Attempt?
+        fileprivate var wasRunning: Bool
+    }
 
     /// Call it before one of the changes, and ``end(_:after:worked:)`` after it.
     func begin(_ new: Switch) -> Before {
         problem = nil
         request = nil
         switching = new
-        let attempt = state.status?.lastAttempt
+        let (attempt, wasRunning) = (state.status?.lastAttempt, isRunning)
         if new == .on { attemptWhenTurnedOn = .some(attempt) }
-        return Before(attempt: attempt)
+        return Before(attempt: attempt, wasRunning: wasRunning)
     }
 
     /// - Parameter worked: whether nothing went wrong, so that no old problem of the job is left either.
@@ -216,7 +223,7 @@ final class DestinationModel: Identifiable {
         if change == .on {
             if isTurnedOff { attemptWhenTurnedOn = nil }
         } else if change == .removal || isTurnedOff {
-            noteStop(after: before.attempt?.start)
+            noteStop(after: before.attempt?.start, wasRunning: before.wasRunning)
         }
         switching = nil
     }
@@ -236,7 +243,7 @@ final class DestinationModel: Identifiable {
         case .stop(let date, let lastAttempt):
             if !isRunning {
                 request = nil
-                noteStop(after: lastAttempt)
+                noteStop(after: lastAttempt, wasRunning: true)
             } else if now.timeIntervalSince(date) > 90 {
                 request = nil
                 problem = "The backup is still running. Please try again."
@@ -246,12 +253,14 @@ final class DestinationModel: Identifiable {
     }
 
     /// Remembers that the user has ended the last backup, unless it was finished just before.
-    private func noteStop(after lastAttempt: Date?) {
-        if let last = state.status?.lastAttempt, last.start != lastAttempt,
-            case .failed = last.outcome
-        {
-            stopped = last.start
+    private func noteStop(after lastAttempt: Date?, wasRunning: Bool) {
+        guard let status = state.status else { return }
+        guard let last = status.lastAttempt else {
+            if wasRunning { stopped = .some(nil) }
+            return
         }
+        // After a stop during a later wait, the attempt before it still says how things are.
+        if last.start != lastAttempt, case .failed = last.outcome { stopped = last.start }
     }
 
     /// There is always a new attempt, whatever comes of it: after an hour, or later after failures. This allows two
@@ -266,7 +275,8 @@ final class DestinationModel: Identifiable {
     }
 
     private var wasStopped: Bool {
-        stopped != nil && state.status?.lastAttempt?.start == stopped
+        guard let stopped, let status = state.status else { return false }
+        return status.lastAttempt?.start == stopped
     }
 
     // MARK: Words
@@ -294,7 +304,7 @@ final class DestinationModel: Identifiable {
         }
         switch shown {
         case .loading: return "One moment"
-        case .unreadable: return "Needs your attention"
+        case .unreadable, .unknown: return "Needs your attention"
         case .known(let situation):
             // Also if the only problem is that macOS does not start the backups.
             return dog == .needsAttention ? "Needs your attention" : situation.title(now: now)
@@ -384,7 +394,7 @@ final class DestinationModel: Identifiable {
     var dog: Situation.Dog {
         switch shown {
         case .loading: .checking
-        case .unreadable: .needsAttention
+        case .unreadable, .unknown: .needsAttention
         case .known(let situation):
             switch situation.dog(now: now) {
             case .asleep where jobProblem != nil: .needsAttention
@@ -423,12 +433,9 @@ extension DestinationModel.State {
 
     func needsAttention(now: Date) -> Bool {
         switch self {
-        case .loading, .known(.notSetUp), .known(.stopped), .known(.turnedOff): false
-        case .unreadable: true
-        case .known(.idle(let status)): status.needsAttention(now: now)
-        case .known(.running(_, let status)):
-            // Nothing is wrong yet while the very first backup runs.
-            status.lastAttempt != nil && status.needsAttention(now: now)
+        case .loading: false
+        case .unreadable, .unknown: true
+        case .known(let situation): situation.needsAttention(now: now)
         }
     }
 
@@ -436,6 +443,7 @@ extension DestinationModel.State {
         switch self {
         case .loading: "Looking at your backups."
         case .unreadable(let reason): UnreadableStatus(reason: reason).description
+        case .unknown(let reason): "Backfetch cannot read how your last backups went. \(reason)"
         case .known(let situation): situation.words(now: now)
         }
     }

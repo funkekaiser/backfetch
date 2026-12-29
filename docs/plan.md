@@ -52,7 +52,9 @@ warnings about that, so it is not the default. There is one list of folders to l
 start. Leaving out a folder does not remove it from older backups, and the app says so.
 
 **When:** launchd starts the job hourly, at login, when a disk is connected and for "Back up now". No backup
-depends on the app being open.
+depends on the app being open. After each failure in a row, whatever the reason, the next automatic try waits twice
+as long: 1, 2, then at most 4 hours. A backup that ends, complete or incomplete, sets that back, and "Back up now" never
+waits.
 
 **Where:** a disk, a server (SFTP) or S3-compatible storage. Setup refuses a folder on the disk that holds
 the home folder, also on another partition or in a disk image that is stored there, and one inside the home
@@ -187,8 +189,10 @@ other. The app never hides an outdated one behind a complete one.
 Besides those in the README:
 
 - If one incomplete backup misses other files than the next, the later one can still replace it.
-- While the files do not fit on the backup disk, each hourly try writes until the disk is full, and also
+- While the files do not fit on the backup disk, each try, up to 6 a day, writes until the disk is full, and also
   downloads iCloud-only files again.
+- Once a problem is solved, such as a disk that was pulled out or a missing connection, the next automatic try can
+  still be 4 hours away, or almost 5 after a try that did not begin with the hourly start. "Back up now" does not wait.
 - A backup that ends while a restore from the same place is running gets no label, so it is kept for good.
 - The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next
   clean-up.

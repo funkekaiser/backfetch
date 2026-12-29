@@ -127,7 +127,7 @@ struct StatusTests {
                 Your backups are damaged. Some files may not be restorable. Old backups are being kept. \
                 You can choose another place for new backups in Settings. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
                 “/3” and 2 more. There is no complete backup yet. Old backups are not being removed: no \
-                space. The next try is in 24 hours.
+                space. The next try is in 24 hours at the earliest.
                 """)
     }
 
@@ -135,7 +135,9 @@ struct StatusTests {
     @Test func aProblemOfTheCleanUpSaysWhenTheNextTryIs() {
         var status = status((1, .complete(vanished: [])))
         status.planTidyUp(now: hoursAgo(1), problem: "no", inDays: 7)
-        #expect(status.summary(now: now).hasSuffix("being removed: no. The next try is in 6 days."))
+        #expect(
+            status.summary(now: now).hasSuffix(
+                "being removed: no. The next try is in 6 days at the earliest."))
         status.planTidyUp(now: hoursAgo(25), problem: "no", inDays: 1)
         #expect(
             status.summary(now: now).hasSuffix(
@@ -150,7 +152,7 @@ struct StatusTests {
         #expect(!status.isTidyUpDue(now: now, isSpaceShort: true))
         let words =
             "Old backups are not being removed: The last clean-up was stopped before it finished. "
-            + "The next try is in 24 hours."
+            + "The next try is in 24 hours at the earliest."
         #expect(!status.needsAttention(now: now) && status.summary(now: now).hasSuffix(words))
         #expect(Situation.idle(status).dog(now: now) == .asleep)
         #expect(Situation.stopped(status).words(now: now).hasSuffix("by itself. " + words))
@@ -221,7 +223,8 @@ struct StatusTests {
         var status = status((1, .complete(vanished: [])))
         status.planTidyUp(now: now, problem: "too little space", inDays: 1, sizeLimit: 100)
         let (wait, next) = (
-            "The next try is in 24 hours.", "The next backup tries to make room again."
+            "The next try is in 24 hours at the earliest.",
+            "The next backup tries to make room again."
         )
         for limit in [nil, 50, 100] as [Int64?] {
             #expect(status.shown(withSizeLimit: limit) == status)

@@ -297,6 +297,49 @@ extension BackupJobTests {
         withExtendedLifetime(disk) {}
     }
 
+    // MARK: - When the next try is
+
+    /// As the job, which is started every hour. Returns when it has made a backup, and the last status.
+    private func runHourly(
+        _ hours: ClosedRange<Int>, _ script: String = "",
+        _ change: (inout BackupJob) -> Void = { _ in }
+    ) throws -> (tries: [Int], last: Status?) {
+        var tries: [Int] = []
+        for hour in hours {
+            let time = Self.start + Double(hour) * 3600
+            let status = try store.read(Status.self, from: FileName.status)
+            guard Schedule.isDue(now: time, status: status) else { continue }
+            tries.append(hour)
+            _ = try backUp(Double(hour), script, change)
+        }
+        return (tries, try store.read(Status.self, from: FileName.status))
+    }
+
+    /// The clean-up is part of each try. It comes at most one wait later than planned.
+    @Test func aFullDiskIsTriedLessOftenAndTheCleanUpStillComesDaily() throws {
+        let disk = try setUpOnDisk()
+        #expect(try backUp(0).lastAttempt?.outcome == .complete(vanished: []))
+        try scratch.writeRandomFile("source/new", megabytes: 300)
+        let (tries, last) = try runHourly(1...29)
+        #expect(tries == [1, 2, 4, 8, 12, 16, 20, 24, 28])
+        #expect(try count("check") == 2)
+        #expect(last?.lastAttempt?.outcome == full && last?.tidyUpProblem != nil)
+        withExtendedLifetime(disk) {}
+    }
+
+    /// The first failure does not delay the try for which the clean-up has made room.
+    @Test func onceTheCleanUpHasMadeRoomTheNextTryFits() throws {
+        let disk = try setUpOnDisk()
+        try makeHistory(old: Array(repeating: 8, count: 18))
+        try changeStatus { $0.planTidyUp(now: Self.start, inDays: 7) }
+        try scratch.writeRandomFile("source/new", megabytes: 100)
+        #expect(try runHourly(1...1).last?.lastAttempt?.outcome == full)
+        let (tries, last) = try runHourly(2...4)
+        #expect(tries == [2, 3, 4])
+        #expect(last?.lastAttempt?.outcome == .complete(vanished: []))
+        withExtendedLifetime(disk) {}
+    }
+
     /// There was no check right before, so restic itself has to notice it.
     @Test func whatFailedBackupsLeftStaysIfSomethingIsMissing() throws {
         let repository = try setUp()

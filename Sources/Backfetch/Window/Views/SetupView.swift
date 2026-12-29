@@ -542,7 +542,7 @@ private struct DoneStep: View {
 
     var body: some View {
         Text(
-            "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. Best leave it plugged in until the backup is done, and your backup disk connected, if you use one. If it is interrupted, Backfetch tries again within an hour."
+            "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. Best leave it plugged in until the backup is done, and your backup disk connected, if you use one. If it is interrupted, Backfetch tries again by itself."
         )
         .textStyle(.body)
         Notes(

@@ -280,6 +280,32 @@ struct AppModelTests {
         #expect(!model.needsAttention)
     }
 
+    /// After failures the job runs less often. The notification still comes every day.
+    @Test func aJobThatWaitsAfterFailuresIsNoSilentJob() async {
+        var status = Status.after((now - 60, .complete(vanished: [])))
+        var uptime: TimeInterval = 1000
+        var time = now
+        let model = AppModel(backend: backend, mac: mac, clock: { time }, uptime: { uptime })
+        func wait(hours: Int) async {
+            for _ in 0..<hours {
+                time += 60 * 60
+                uptime += 60 * 60
+                await model.refresh()
+            }
+        }
+        for hours in [1, 2] + Array(repeating: 4, count: 14) {
+            status.record(.init(start: time, end: time, outcome: .failed(reason: "full")))
+            await backend.set(.idle(status))
+            await model.refresh()
+            await wait(hours: hours)
+            #expect(model.jobProblem == nil && model.needsAttention)
+        }
+        // Now, after one and after two days. It is overdue after three.
+        #expect(mac.notices.count == 3)
+        await wait(hours: 3)
+        #expect(model.jobProblem != nil)
+    }
+
     @Test func aProblemThatCameUpWhileTheMenuWasClosedIsShownWhenItOpens() async {
         await backend.set(.idle(.after((now - 60, .complete(vanished: [])))))
         var time = now

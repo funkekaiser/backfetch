@@ -37,9 +37,9 @@ them apart.
 launchd passes on. A test fails if a second place starts a backup.
 
 The job starts every hour, at login and when a disk is connected. It backs up if there is a request or if
-`Schedule` says that it is time, and otherwise ends at once. It is also time if the last try was waiting for its disk
-or has failed, so connecting the disk is enough. On mains power it keeps the Mac awake
-meanwhile. After a stop it ends within 60 seconds, whatever hangs.
+`Schedule` says that it is time, and otherwise ends at once. It is also time if the last try was waiting for its disk,
+so connecting it is enough. After failures it is time after 1, 2, then every 4 hours, counted from the start of the
+last try. On mains power it keeps the Mac awake meanwhile. After a stop it ends within 60 seconds, whatever hangs.
 
 **The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the
 app and Terminal read them: the lasting status, and the progress about once a second. Only a
@@ -55,8 +55,8 @@ backup is running is decided by the lock alone, which readers ask about but neve
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
 seconds while a backup runs or the menu is open, otherwise every 10. When it opens and then once an hour, the app
 repairs the job. If that fails, for example because the app was moved while it was open, the menu and a notification
-say so until it is solved. They do the same if there has been no new attempt for more than 3 hours in which the Mac was
-awake: if this Mac has no free space, the job cannot even save that it has failed.
+say so until it is solved. They do the same if a new attempt is more than 2 hours late, counting only
+time in which the Mac was awake: if this Mac has no free space, the job cannot even save that it has failed.
 
 **Turned off,** `isTurnedOff` in the settings comes first and the job is removed after it. So whatever fails in between,
 no new backup starts, and the same hourly repair removes what is left.

@@ -468,10 +468,11 @@ final class AppModel {
         }
     }
 
-    /// Every hour there is a new attempt, whatever comes of it.
+    /// There is always a new attempt, whatever comes of it: after an hour, or later after failures. This allows two
+    /// hours more.
     private func checkJob() {
         if case .known(.idle(let status)) = state, status.lastAttempt?.start == sign.attempt {
-            isJobSilent = uptime() - sign.time > 3 * 60 * 60
+            isJobSilent = uptime() - sign.time > Schedule.wait(after: status) + 125 * 60
         } else {
             sign = (uptime(), state.status?.lastAttempt?.start)
             isJobSilent = false

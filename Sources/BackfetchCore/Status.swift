@@ -53,6 +53,9 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var lastComplete: Date?
     /// The last attempt that failed, if there was no snapshot since. Without the disk, the attempts after it only wait.
     private var lastFailure: Attempt?
+    /// How many attempts in a row have failed. For ``Schedule``, which only has to know the first three. Neither
+    /// waiting for the disk nor stopping a backup changes it. Nil is none, also in a status from an older version.
+    private(set) var failures: Int?
     /// When the next tidy-up is due: a check for damage and, only if there is none, the removal of old
     /// backups. Nil if it is due now.
     public private(set) var nextTidyUp: Date?
@@ -86,11 +89,14 @@ public struct Status: Codable, Equatable, Sendable {
             lastSnapshot = attempt.start
             lastComplete = attempt.start
             lastFailure = nil
+            failures = nil
         case .incomplete:
             lastSnapshot = attempt.start
             lastFailure = nil
-        case .failed:
+            failures = nil
+        case .failed(let reason):
             lastFailure = attempt
+            if reason != Self.stoppedBackup { failures = min(failures ?? 0, 2) + 1 }
         case .waitingForDisk:
             break
         }
@@ -235,7 +241,7 @@ extension Status {
         let wait = nextTidyUp?.timeIntervalSince(now) ?? 0
         let next =
             if wait > 0 {
-                "The next try is in \(Self.duration(wait))."
+                "The next try is in \(Self.duration(wait)) at the earliest."
             } else if failedSizeLimit != nil {
                 "The next backup tries to make room again."
             } else {

@@ -272,6 +272,11 @@ struct SeveralDestinationsTests {
         #expect(phases.withLock { $0 }.prefix(2) == [.waiting, .preparing])
     }
 
+    /// The jobs that have said that they wait. A class, because Swift 6.3 does not let several tasks use a local mutex.
+    private final class Waiting: Sendable {
+        let jobs = Mutex(Set<Int>())
+    }
+
     /// Not in the order in which they came, and not by chance.
     @Test(arguments: [[0, 1, 2], [2, 1, 0], [1, 2, 0]])
     func whoeverHasGoneLongestWithoutATryGoesFirst(order: [Int]) async throws {
@@ -287,7 +292,7 @@ struct SeveralDestinationsTests {
             try store(index).write(status, to: FileName.status)
         }
         let (root, jobs) = (test.root, ids.indices.map(job))
-        let waiting = Mutex(Set<Int>())
+        let waiting = Waiting()
         let starts = try await withThrowingTaskGroup(of: (Int, Date?).self) { group in
             // Another backup runs until all three wait.
             let hasTurn = DispatchSemaphore(value: 0)
@@ -295,7 +300,7 @@ struct SeveralDestinationsTests {
                 try await onOwnThread { _ in
                     _ = try BackupLock.inTurn(in: root, onWait: {}, shouldStop: { nil }) {
                         hasTurn.signal()
-                        while waiting.withLock({ $0.count < 3 }) { usleep(20_000) }
+                        while waiting.jobs.withLock({ $0.count < 3 }) { usleep(20_000) }
                     }
                     return (-1, nil)
                 }
@@ -308,7 +313,8 @@ struct SeveralDestinationsTests {
                 group.addTask { [job] in
                     try await onOwnThread { _ in
                         let status = try job.run(onProgress: {
-                            if $0.phase == .waiting { _ = waiting.withLock { $0.insert(index) } }
+                            guard $0.phase == .waiting else { return }
+                            _ = waiting.jobs.withLock { $0.insert(index) }
                         })
                         return (index, status.lastAttempt?.start)
                     }

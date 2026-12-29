@@ -62,6 +62,8 @@ program in the app needs a line in `scripts/licences.py` wherever restic has one
   seed and the history of what it finds; `make stress FIRST=<seed> SEEDS=1` repeats it. GitHub runs it
   every week with new seeds, which are in its log.
 - Fix a bug by first writing the test that shows it.
+- GitHub tests with Swift 6.3, which is stricter than later versions in one case: the tasks of a group cannot share a
+  local `Mutex` or `Atomic`. Put it in a small `Sendable` class.
 - Tests with real iCloud files use only `~/Documents/Backfetch Test/` and clean up after themselves.
 
 ## Commits

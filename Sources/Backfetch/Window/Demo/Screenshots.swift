@@ -49,7 +49,8 @@
                 return model
             }
             func save(
-                _ model: AppModel, _ name: String, scene: DemoScene = .complete
+                _ model: AppModel, _ name: String, scene: DemoScene = .complete,
+                newVersion: NewVersion? = nil
             ) async throws {
                 let second = AppModel(
                     place: .second,
@@ -59,11 +60,18 @@
                 await second.refresh()
                 let places = Places(first: model, second: second)
                 let view = MenuView(
-                    places: places, open: { _, _ in }, showSheet: {}, quit: {})
+                    places: places, open: { _, _ in }, showSheet: {}, quit: {},
+                    newVersion: newVersion)
                 try await Self.save(view, "menu-\(name)", into: folder)
             }
             for scene in DemoScene.allCases {
                 try await save(model(scene), scene.rawValue, scene: scene)
+            }
+
+            for scene in [DemoScene.complete, .incomplete, .twoPlaces] {
+                try await save(
+                    model(scene), "new-version-\(scene.rawValue)", scene: scene,
+                    newVersion: NewVersion(madeUp: "1.2.3"))
             }
 
             let quitting = await model(.complete)

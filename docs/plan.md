@@ -13,17 +13,21 @@ should know about are in [limits.md](limits.md).
 
 ## What is built, and what comes next
 
-It is proven that restic can back up iCloud-only files. The libraries, the background job, the Terminal
-commands, setup, the windows with a demo mode, and restoring from an existing backup on a new Mac work
-together, tested with stand-ins for launchd and the Keychain, and also with the real ones and
-[made-up files](try-out.md), except for clicks in the real windows, and several destinations, which have only been tested with stand-ins. This document describes the goal. What is still to
-be built, in this order:
+It is proven that restic can back up iCloud-only files. What this document describes is built, unless it says otherwise.
+The main parts were tested with [made-up files](try-out.md), also with the real launchd and Keychain, but not with clicks
+in the real windows. Several destinations were only tested with stand-ins for these two. What nobody has tried by hand yet
+is in [to-test.md](to-test.md). What comes next, in this order:
 
-1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
-2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
-   signing and notarising have not been tried yet.
-3. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
+1. **Network shares (SMB) as a place for backups.** Before the beta. Setup refuses them until it is tested what happens
    when a share disappears during a backup, and how the Mac connects to it again.
+2. **Originals of iCloud Photos,** also those that are not on this Mac. Before the beta.
+3. **Trying everything with real files, permissions and notifications,** next to an existing backup.
+4. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+   signing and notarising have not been tried yet.
+5. **Better protection from harmful programs on the same Mac,** see the known limits in [SECURITY.md](../SECURITY.md).
+   Before the first release.
+6. **Logins that can add backups but not delete them for good,** as protection from ransomware. After the beta, first for
+   Backblaze B2, and only with what restic and the provider support themselves.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.
@@ -190,8 +194,8 @@ settings controls.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
   provider. Showing the key again needs Touch ID or the Mac password. The settings
   first try whether it opens the backups, and refuse to show a wrong one. There is no "change key" button: the
-  data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the
-  sheet.
+  data stays encrypted with the same inner key, so if somebody else may have the sheet, only new backups with a new key
+  help. A further destination gets the key that is there. [removing.md](removing.md) has the steps.
 - **Once a year** after setup, or after the sheet was last confirmed or shown, the menu and one silent
   notification ask whether it is still there. "I Have It" or showing it ends that. With several destinations,
   only "I Have Them" does, because the question is about all sheets. It waits while there is a problem. A date from a wrong clock can make it come late or once too early, but not again and again.
@@ -278,7 +282,6 @@ Besides those in [limits.md](limits.md):
   other backup runs until it is stopped, the disk is pulled out or the Mac restarts. The menu shows which one is running, and the
   others warn once their last complete backup is a week old.
 - Only the backups of one user account take turns. Those of another account on the same Mac can run at the same time.
-- If one incomplete backup misses other files than the next, the later one can still replace it.
 - While the files do not fit on the backup disk, each try, up to 6 a day, writes until the disk is full, and also
   downloads iCloud-only files again.
 - Once a problem is solved, such as a disk that was pulled out or a missing connection, the next automatic try can
@@ -295,44 +298,20 @@ Besides those in [limits.md](limits.md):
   date of a backup from the future has come, new backups can have the old content of such a file again.
   Backups from that time are thinned out by their wrong dates. One from the future stops all removal until its date has come, or `restic forget
   <ID>` removes it.
-- Stored contents that go bad are not noticed before `prune` or a restore reads them. That affects all backups
-  that use them.
 - A connection that breaks during the check and is back right after it can look like damage, until the check
   on the next day.
-- If the file of a snapshot disappears from the repository, restic does not notice, and `prune` removes the
-  data that only this backup used.
 - The size of the files, for the suggested limit and for the look at the size of the disk, does not include folders whose list of contents is only in iCloud,
   nor those that cannot be opened. For a disk, setup names them.
-- A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
 - If settings and key were lost and a new setup was then begun but not finished, the settings can show the new key for the
   old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.
-- If somebody quits the app and turns off opening at login, backups go on, but nobody is told about
-  problems.
 - If the app is killed in the moment between saving the login of a new server and adding it to the list, that login stays in
   the Keychain, and nothing uses it.
-- The volume in Finder leaves out sockets, devices and what restic itself does not save. A real file "._X" next to an "X"
-  is not shown, because macOS takes it for the attributes of "X". If "X" has attributes, a file with these is there
-  instead. Names of more than 255 bytes are shortened, and
-  those of more than 253 bytes lose their attributes. Copies have the usual permissions, and hard links become separate
-  files. Dates before 1970 are shown as 1970, and those after February 2106 as that. `cp -Rp` in Terminal also copies
-  the "._" files with the attributes, Finder does not. Restoring has none of these limits except restic's.
-- To read a file on the volume, this Mac needs as much free space as the file has, and 4 GB more.
-- While a program reads from the volume, Finder cannot eject it, like any other disk.
-- The list of missed files is only kept for the last backup. For older incomplete ones, "About this backup" says that
-  it is not known any more.
-
-**Not tested yet:** the volume with the backups in real Finder windows, in other programs and with a real server, several destinations with real iCloud files, the memory on a Mac with 8 GB (one first backup of
-3 GB took up to 1 GB), a download that fails or hangs, reading the files of "My files" without Full Disk Access
-(opening the folders works), a power cut, real SFTP servers and S3 providers, and how long the estimate, the
-check and `prune` take with a large backup.
 
 ## Tests and releases
 
 `make gate` runs all tests, with real restic backups to a disk, SFTP and S3. `make stress` plays many months
-with crashes, wrong clocks and damage, and checks that only allowed backups were removed. The Keychain,
-permissions and real iCloud files are tried by hand.
-
-Once a week, GitHub runs `make stress` with new seeds.
+with crashes, wrong clocks and damage, and checks that only allowed backups were removed. GitHub runs it once a
+week. The Keychain, permissions and real iCloud files are tried by hand.
 
 **A release** starts with a version tag, the only place for the version. GitHub Actions runs the gate, builds the
 app for Apple and Intel processors, signs it, has Apple check it and makes a draft. The maintainer goes through the

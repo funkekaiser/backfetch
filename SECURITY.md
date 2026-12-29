@@ -1,7 +1,7 @@
 # Security
 
-Backfetch will ask for access to your files and hold the key to your backups, so security
-problems matter here more than usual.
+Backfetch has access to your files and holds the key to your backups, so security problems matter here more than
+usual.
 
 **Please report them privately,** not as a public issue: on the repository page on GitHub, choose
 *Security*, then *Report a vulnerability*.
@@ -18,7 +18,23 @@ belong to the [restic project](https://github.com/restic/restic/security).
 
 ## Known limits
 
-- A program that runs under the same user account can read the storage keys while a backup runs, and
-  the SSH key at any time. Use storage keys that are limited to one bucket, and a server account that
-  is limited to the backup folder.
-- Whoever has the recovery key and can reach the backup can read everything in it.
+**Harmful programs in your own user account.** Your backups are encrypted, which protects them from whoever has the disk
+or runs the server. It does not protect them reliably from a harmful program that already runs on your Mac under your
+account. Such a program
+
+- may be able to read your backups through Backfetch, and also files that macOS would otherwise ask you about
+- may be able to get the recovery key
+- can read the SSH key at any time, the keys for cloud storage while a backup runs, and everything in your backups while
+  they are open in Finder
+
+Making the first two harder is planned before the first release. What helps already:
+
+- Only install programs that you trust, and keep macOS up to date.
+- Choose "My files", and do not give Backfetch Full Disk Access unless you need "Everything".
+- Eject the backups in Finder when you are done.
+- Use storage keys that only work for one bucket, and a server account that can only reach the backup folder.
+- Have a second backup location, best a disk that is not always connected.
+
+**The recovery key.** Whoever has it and can reach a backup can read everything in it.
+[If somebody else may have your recovery sheet](docs/removing.md#if-somebody-else-may-have-your-recovery-sheet) says what to
+do then.

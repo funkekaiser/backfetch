@@ -1,6 +1,9 @@
 /// A path as people know it: "iCloud Drive/Film.mov" or "~/Documents/a.txt". Also takes a whole message with
 /// paths in it. Only for showing: what is saved, or given to restic, keeps the full path.
 ///
+/// Control characters except line breaks and tabs become "\u{FFFD}". Terminal would obey them, and names of files and
+/// answers of servers can contain them.
+///
 /// - Parameter home: the full path of the home folder that the paths are from.
 public func shown(_ text: String, home: String) -> String {
     var text = text
@@ -25,5 +28,10 @@ public func shown(_ text: String, home: String) -> String {
         }
         text = result + rest
     }
-    return text
+    return String(
+        String.UnicodeScalarView(
+            text.unicodeScalars.map {
+                $0.properties.generalCategory == .control && $0 != "\n" && $0 != "\t"
+                    ? "\u{FFFD}" : $0
+            }))
 }

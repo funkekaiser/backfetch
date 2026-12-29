@@ -48,15 +48,15 @@ public struct Snapshot: Equatable, Sendable {
     /// or a user who believes that a backup is gone.
     public static func list(fromJSON json: String) throws -> [Snapshot] {
         try JSONDecoder().decode([Entry].self, from: Data(json.utf8)).map { entry in
-            guard let time = Timestamp.parts(ofRFC3339: entry.time) else {
+            guard let time = Timestamp(rfc3339: entry.time) else {
                 throw DecodingError.dataCorrupted(
                     .init(
                         codingPath: [],
                         debugDescription: "snapshot \(entry.id) has the date \(entry.time)"))
             }
             return Snapshot(
-                id: entry.id, time: Timestamp.date(time),
-                end: entry.summary?.backupEnd.flatMap(Timestamp.parts).map(Timestamp.date),
+                id: entry.id, time: time.date,
+                end: entry.summary?.backupEnd.flatMap(Timestamp.init(rfc3339:))?.date,
                 host: entry.hostname ?? "", paths: entry.paths, tags: entry.tags ?? [],
                 original: entry.original)
         }

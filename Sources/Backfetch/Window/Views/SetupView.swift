@@ -245,7 +245,7 @@ private struct DestinationStep: View {
         Text(
             model.opensExisting
                 ? "These details are on your recovery sheet."
-                : "Your server or storage provider tells you these details."
+                : "Your server or storage provider tells you these details. If you can, use an account that can only reach the backup folder."
         )
         .textStyle(.body)
         VStack(spacing: 8) {
@@ -621,8 +621,9 @@ struct SheetCard: View {
         }
     }
 
+    /// Not selectable: only "Copy Key" keeps it from other devices and from clipboard managers.
     private func key(_ text: String) -> some View {
-        Text(text).tracking(-0.15).textStyle(.code(15, lineHeight: 22)).textSelection(.enabled)
+        Text(text).tracking(-0.15).textStyle(.code(15, lineHeight: 22))
     }
 
     private var place: String {

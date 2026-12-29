@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 1 proof: does restic back up iCloud-only ("dataless") files correctly from launchd?
+# Does restic back up iCloud-only ("dataless") files correctly from launchd?
 # Uses only generated files in ~/Documents/Backfetch Test/ and scratch repos in a temp folder.
 # Prints PASS, FAIL or NOT TESTED per case, and removes its test files, repos and jobs, also on
 # failure. The helper in build/spike and its macOS permission stay, for the next run.

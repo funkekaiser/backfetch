@@ -114,6 +114,11 @@ final class DestinationSettings: Identifiable {
         hideSheet()
     }
 
+    func copyKey() {
+        guard let sheet else { return }
+        app.mac.copy(sheet.key.text, isSecret: true)
+    }
+
     // MARK: Login
 
     /// Only cloud storage has one that can be typed in again. For a server, there is the SSH key.

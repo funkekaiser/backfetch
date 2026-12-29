@@ -14,7 +14,7 @@ extension BackedUpItem {
     }
 
     fileprivate init(_ node: Node) throws {
-        guard let time = Timestamp.parts(ofRFC3339: node.mtime) else {
+        guard let time = Timestamp(rfc3339: node.mtime) else {
             throw DecodingError.dataCorrupted(
                 .init(
                     codingPath: [], debugDescription: "\(node.path) has the date \(node.mtime)"))
@@ -27,7 +27,7 @@ extension BackedUpItem {
             }
         self.init(
             path: node.path, kind: kind, size: kind == .file ? node.size ?? 0 : nil,
-            modified: Timestamp.date(time))
+            modified: time.date)
     }
 
     /// Whether it is directly in this folder.

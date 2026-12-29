@@ -98,6 +98,16 @@ struct DefaultExclusionTests {
         }
     }
 
+    /// Whoever has a backup and its recovery key must not get into the server with it. Everything else in our folder
+    /// is kept.
+    @Test func leavesOutOnlyTheSSHKeyOfOurFolder() {
+        let folder = "Library/Application Support/Backfetch"
+        #expect(isExcluded("\(folder)/\(Destination.SFTP.keyFile)"))
+        for path in ["config.json", "id_backfetch.pub", "destinations/a/status.json"] {
+            #expect(!isExcluded("\(folder)/\(path)"), "\(path)")
+        }
+    }
+
     @Test func aSlashAfterTheHomeFolderMakesNoDifference() {
         #expect(
             DefaultExclusion.all(home: "/Users/example/").map(\.exclusion.rawValue)
@@ -105,7 +115,7 @@ struct DefaultExclusionTests {
     }
 
     @Test func everyEntryIsValidInsideTheHomeFolderAndExplained() {
-        #expect(list.count == 21)
+        #expect(list.count == 22)
         for entry in list {
             #expect(entry.exclusion.rawValue.hasPrefix("/Users/example/"))
             #expect(entry.reason.hasSuffix("."))

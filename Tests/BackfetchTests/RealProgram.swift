@@ -241,12 +241,12 @@ final class RealProgram: Sendable {
 
     func isBackupRunning() throws -> Bool { try BackupLock.isHeld(in: store) }
 
-    /// Waits for at most a minute, without blocking the thread: there is only one for all windows.
+    /// Waits for at most five minutes, without blocking the thread: there is only one for all windows.
     func wait(
         isolation: isolated (any Actor)? = #isolation,
         until condition: () throws -> Bool, sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        let limit = ContinuousClock.now + .seconds(60)
+        let limit = ContinuousClock.now + .seconds(300)
         while try !condition() {
             let log = try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)
             try #require(

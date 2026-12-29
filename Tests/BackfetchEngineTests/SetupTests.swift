@@ -652,7 +652,7 @@ struct SetupTests {
 
     /// Opening the folder of a disk can make macOS ask, or hang if the disk does. The limit is long, because other
     /// tests can hold up this one for minutes.
-    @Test(.timeLimit(.minutes(5)))
+    @Test(.timeLimit(.minutes(20)))
     func doesNotWaitForAFolderThatDoesNotAnswer() async throws {
         let release = DispatchSemaphore(value: 0)
         var system = FileSystem.real

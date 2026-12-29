@@ -149,14 +149,21 @@ extension BackupJobTests {
         #expect(clonefile(scratch.path(of: "repo/data"), clone, 0) == 0)
 
         try scratch.writeRandomFile("source/new", megabytes: 100)
-        let first = try backUp(0)
+        // Slowly, as above: the disk must not be full to the last byte before the backup is stopped, because the
+        // clean-up then cannot even begin.
+        let slowly = """
+            if [ $command = backup ]; then
+              exec '\(scratch.restic().executable.path)' -o local.connections=1 --limit-upload 1000 "$@"
+            fi
+            """
+        let first = try backUp(0, slowly)
         #expect(first.lastAttempt?.outcome == full)
         #expect(first.tidyUpProblem == RepositoryError.spaceDidNotAppear.description)
         let left = try times()
         #expect(left.count < old.count + 30)
         let checks = try count("check")
         for hour: Double in [1, 25, 144] {
-            let outcome = try backUp(hour).lastAttempt?.outcome
+            let outcome = try backUp(hour, slowly).lastAttempt?.outcome
             #expect(outcome == full, "\(String(describing: outcome))")
             #expect(try times() == left)
         }

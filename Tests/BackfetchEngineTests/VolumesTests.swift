@@ -141,10 +141,14 @@ struct VolumesTests {
             guard result.code == 0 else { throw DestinationTestFailure(result.output) }
             return result.output
         }
-        let output = try run("/usr/bin/hdiutil", "attach", "-nomount", "ram://131072")
+        let output = try patiently {
+            try run("/usr/bin/hdiutil", "attach", "-nomount", "ram://131072")
+        }
         let disk = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
         defer {
-            #expect(throws: Never.self) { try run("/usr/bin/hdiutil", "detach", "-force", disk) }
+            #expect(throws: Never.self) {
+                try patiently { try run("/usr/bin/hdiutil", "detach", "-force", disk) }
+            }
         }
         _ = try run(
             "/usr/sbin/diskutil", "partitionDisk", disk, "GPT", "%noformat%", "%noformat%", "30M",

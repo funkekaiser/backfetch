@@ -49,7 +49,8 @@ Store, whose sandbox conflicts with backing up the whole home folder.
 **What:** *My files* (default) is the home folder without `~/Library`, but with iCloud Drive and the iCloud
 folders of apps. *Everything* adds the rest of `~/Library` and needs Full Disk Access. macOS shows alarming
 warnings about that, so it is not the default. There is one list of folders to leave out, empty at the
-start. Leaving out a folder does not remove it from older backups, and the app says so.
+start. Setup shows it before the first backup, and the settings have it later. Leaving out a folder does not remove it
+from older backups, and the app says so.
 
 **When:** launchd starts the job hourly, at login, when a disk is connected and for "Back up now". No backup
 depends on the app being open. After each failure in a row, whatever the reason, the next automatic try waits twice
@@ -61,11 +62,17 @@ turn, with their scan too, and start by themselves. The lock is held until the l
 and its check and clean-up are done, and the system frees it if the program crashes. So two backups never download the
 same files or take each other's space, and restic needs its memory only once.
 
-- The lock has no order, and needs none: after a backup, its destination is not due for an hour, and longer after
-  failures. So all others get their turn. If a backup was over within an hour, with its wait, the hour counts from when it
-  asked, or one of ten minutes would run only every other hour. Otherwise it counts from its end. Whose turn it is among
-  those that wait is left to chance. In a simulated year, a short backup next to two of 70 minutes waited 4 hours at
-  most, and next to four of them about a day.
+- Whoever has gone longest without a backup goes first. What counts is the start of the last turn, whatever came of it, or a place
+  that always fails would push in front of the others. It is saved before the backup begins, so that one that is cut off
+  by a power cut again and again does not come first after every restart. So several very long backups cannot keep a short
+  one waiting for a day: in a simulated year, it had a turn at least every 5 hours next to four of 70 minutes, and every 6
+  next to two of 170, or every 8 if one of the backups always fails. If the turn were left to chance, it could be 25 to 45
+  hours. "Back up now" does not jump the queue.
+- A backup that hangs while it waits holds up each of the others for about a minute only. A wrong clock or a status that
+  cannot be read never stops anybody.
+- After a backup, its destination is not due for an hour, and longer after failures. If a backup was over within an hour,
+  with its wait, the hour counts from when it asked, or one of ten minutes would run only every other hour. Otherwise it
+  counts from its end.
 - While a backup waits, that is shown, and it can be stopped. If a first backup has not had its turn for three days, that
   is a problem that the app names, like a complete one that is too old.
 - The wait is not a part of the backup: its time counts from the turn, and a stop while it waits is no failed try. A disk
@@ -161,10 +168,18 @@ the key and the folder permissions to a program
 ([tested](restic-findings.md#macos-permissions-and-keychain)). It opens at login, which one switch in the
 settings controls.
 
-- **Setup:** destination, files, permissions, size limit (not for a disk), printed recovery sheet, first backup. That starts only after
+- **Setup:** destination, files and what to leave out, permissions, size limit or a look at the size of the disk, printed recovery sheet, first backup. That starts only after
   the user has typed three random groups of the key from the sheet. The window shows the other groups, so that it is
   clear which ones are missing. The first complete backup finishes the setup. When all folders can be opened, setup
   goes on by itself.
+- **A disk that looks too small** is only found out after the permissions, because sizes cannot be measured before.
+  Setup compares the files, those only in iCloud with their full size, with the free space, minus what has to stay free.
+  If they fit, it goes on without a question. If they do not, it names both sizes and the five largest folders, and one
+  click leaves each out or takes it back. It is a warning and no block: compression and duplicates can make the files
+  fit. If something could not be measured, or the user cancels, setup says so, never that everything fits, and can go
+  on. For a further destination, more can be left out too. That counts for all of them, and only once the new one is in
+  the list. Whoever goes back and chooses another place begins again with what the settings leave out: the new place may
+  have room for everything, and no other page would show what is missing.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
   provider. Showing the key again needs Touch ID or the Mac password. The settings
   first try whether it opens the backups, and refuse to show a wrong one. There is no "change key" button: the
@@ -277,8 +292,8 @@ Besides those in [limits.md](limits.md):
   on the next day.
 - If the file of a snapshot disappears from the repository, restic does not notice, and `prune` removes the
   data that only this backup used.
-- The size of the files, for the suggested limit, does not include folders whose list of contents is only in iCloud,
-  nor those that cannot be opened.
+- The size of the files, for the suggested limit and for the look at the size of the disk, does not include folders whose list of contents is only in iCloud,
+  nor those that cannot be opened. For a disk, setup names them.
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
 - If settings and key were lost and a new setup was then begun but not finished, the settings can show the new key for the
   old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.

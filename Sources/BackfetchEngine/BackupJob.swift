@@ -33,6 +33,8 @@ public struct BackupJob: Sendable {
     /// How many seconds longer than all others the short steps that finish a backup may take after a stop.
     /// Together with ending restic, it has to stay well below the 60 seconds after which macOS kills us.
     var stopGrace: TimeInterval = 20
+    /// How often it lets the same other backup go first, about twice a second.
+    var patience = WaitingLine.patience
     /// The clock.
     var now: @Sendable () -> Date = { .now }
 
@@ -83,8 +85,10 @@ public struct BackupJob: Sendable {
                     readStatus(now: time),
                     with: .init(asked: asked, start: time, end: time, outcome: .waitingForDisk))
             }
+            var line = WaitingLine(saved: saved, id: id, patience: patience)
             let status = try BackupLock.inTurn(
-                in: root, onWait: { progress.enter(.waiting) }, shouldStop: stop.now
+                in: root, onWait: { progress.enter(.waiting) }, shouldStop: stop.now,
+                givesWay: { line.givesWay(now: now()) }
             ) {
                 progress.enter(.preparing)
                 return try takeTurn(asked: asked, progress: progress, stop: stop)
@@ -110,6 +114,9 @@ public struct BackupJob: Sendable {
         // Only now, because files can change during the wait.
         let start = now()
         var status = try readStatus(now: start)
+        status.beginTurn(at: start)
+        // If that fails, for example because this Mac is full, it is no reason to do without a backup.
+        try? store.write(status, to: FileName.status)
 
         let backup: FinishedBackup?
         var attempt = Status.Attempt(

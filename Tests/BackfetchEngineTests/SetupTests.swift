@@ -235,7 +235,7 @@ struct SetupTests {
     @Test func addsUpTheFilesThatWouldBeBackedUp() async throws {
         let questions = FolderQuestions(home: scratch.path(of: "home"), system: .standIn)
         let setup = fixture.setup(questions: questions)
-        #expect(try await setup.filesSize(Selection()) == 0)
+        #expect(try await setup.filesSize(Selection()).bytes == 0)
         try scratch.write("12345", to: "home/Documents/a")
         try scratch.write("not counted", to: "home/Library/Caches/a")
         try scratch.write("123", to: "home/Library/Mail/a")
@@ -245,11 +245,143 @@ struct SetupTests {
         let sparse = scratch.path(of: "home/disk.img")
         try #require(FileManager.default.createFile(atPath: sparse, contents: nil))
         try #require(truncate(sparse, 400_000_000_000) == 0)
-        #expect(try await setup.filesSize(Selection()) == 12)
-        #expect(try await setup.filesSize(Selection(scope: .everything)) == 15)
+        #expect(try await setup.filesSize(Selection()).bytes == 12)
+        #expect(try await setup.filesSize(Selection(scope: .everything)).bytes == 15)
         var selection = Selection()
         try selection.leaveOut(scratch.path(of: "home/Documents"), home: scratch.path(of: "home"))
-        #expect(try await setup.filesSize(selection) == 7)
+        #expect(try await setup.filesSize(selection).bytes == 7)
+    }
+
+    @Test func namesTheFoldersThatCanBeLeftOutWithTheirSizes() async throws {
+        let home = scratch.path(of: "home")
+        let iCloud = "Library/Mobile Documents/com~apple~CloudDocs"
+        for (path, text) in [
+            "in no folder": "1", "Documents/a": "12", "Documents/b/c/d": "345",
+            "Library/Mail/a": "1234567", "Library/Caches/a": "left out",
+            "\(iCloud)/directly in it": "123456", "\(iCloud)/Films/a": "1234",
+        ] { try scratch.write(text, to: "home/\(path)") }
+        // "content"
+        try scratch.createICloudOnlyFile("home/\(iCloud)/Films/b/c")
+        try scratch.createICloudOnlyFile("home/Library/Mobile Documents/iCloud~app/a")
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(home)/link", withDestinationPath: "\(home)/Documents")
+        let setup = fixture.setup(questions: FolderQuestions(home: home, system: .standIn))
+        func folders(_ size: FilesSize) -> [String] {
+            size.folders.map { "\($0.path.dropFirst(home.count + 1)) \($0.bytes)" }
+        }
+        let size = try await setup.filesSize(Selection())
+        #expect(size.bytes == 30 && size.unmeasured.isEmpty)
+        let mine = ["\(iCloud)/Films 11", "Library/Mobile Documents/iCloud~app 7", "Documents 5"]
+        #expect(folders(size) == mine)
+        let all = try await setup.filesSize(Selection(scope: .everything))
+        #expect(all.bytes == 37 && Set(folders(all)) == Set(mine + ["Library/Mail 7"]))
+
+        // Left out one after the other, it is the same as measured again.
+        var selection = Selection()
+        for folder in size.folders {
+            try selection.leaveOut(folder.path, home: home)
+            #expect(try await setup.filesSize(selection) == size.applying(selection))
+        }
+    }
+
+    /// Otherwise setup could say that everything fits.
+    @Test func whatCannotBeMeasuredIsNamed() async throws {
+        let home = scratch.path(of: "home")
+        try scratch.write("a", to: "home/locked/a")
+        try scratch.createICloudOnlyFile("home/Documents/list in iCloud/a")
+        try scratch.setICloudOnly("home/Documents/list in iCloud", true)
+        try #require(chmod("\(home)/locked", 0) == 0)
+        defer { chmod("\(home)/locked", 0o700) }
+        let size = try await fixture.setup(
+            questions: FolderQuestions(home: home, system: .standIn)
+        ).filesSize(Selection())
+        #expect(size.bytes == 0)
+        #expect(Set(size.unmeasured) == ["\(home)/locked", "\(home)/Documents/list in iCloud"])
+    }
+
+    @Test func measuringCanBeStopped() async throws {
+        let (isOpening, release) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        defer { release.signal() }
+        let hanging = scratch.path(of: "home/Documents")
+        try scratch.write("a", to: "home/Documents/a")
+        var system = FileSystem.real
+        system.openFolder = { path in
+            if String(cString: path) == hanging {
+                isOpening.signal()
+                release.wait()
+            }
+            return FileSystem.real.openFolder(path)
+        }
+        let setup = fixture.setup(
+            questions: FolderQuestions(
+                home: scratch.path(of: "home"), system: system, limit: 3600))
+        let task = Task { try await setup.filesSize(Selection()) }
+        Thread.detachNewThread {
+            isOpening.wait()
+            task.cancel()
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+    }
+
+    @Test func knowsHowMuchFitsOnTheDisk() async throws {
+        let setup = fixture.setup()
+        await #expect(throws: SetupProblem.noDestination) { try await setup.roomOnDisk() }
+        let mountPoint = scratch.url.appending(path: "USB")
+        let disk = try MemoryDisk(at: mountPoint)
+        try await setup.prepare(.folder(mountPoint.appending(path: "Backfetch")))
+        let before = try #require(try await setup.roomOnDisk())
+        let free = try #require(Volumes.space(at: mountPoint.path)).free
+        // 2% of 40 MB stay free.
+        #expect(before < free && before > 30_000_000)
+        try scratch.writeRandomFile("USB/other", megabytes: 10)
+        let after = try #require(try await setup.roomOnDisk())
+        #expect((9_000_000...11_000_000).contains(before - after))
+        try disk.unmount()
+        await #expect(throws: DestinationNotConnected.self) { try await setup.roomOnDisk() }
+    }
+
+    /// Leaving something out counts for all, but only once the new destination is there.
+    @Test func whatIsLeftOutWithAFurtherDestinationIsAddedForAll() async throws {
+        let home = scratch.path(of: "home")
+        var first = Selection(scope: .everything)
+        try first.leaveOut("\(home)/Downloads", home: home)
+        try await fixture.finish(selection: first)
+        let setup = fixture.setup()
+        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
+        var more = Selection()
+        for name in ["Downloads", "Movies"] { try more.leaveOut("\(home)/\(name)", home: home) }
+        await #expect(throws: RecoveryKey.WrongGroups.self) {
+            try await setup.finishSetup(keyGroups: [:], selection: more, sizeLimit: nil)
+        }
+        #expect(try fixture.settings()?.selection == first)
+        _ = try await setup.finishSetup(
+            keyGroups: fixture.groups(), selection: more, sizeLimit: nil)
+        try first.leaveOut("\(home)/Movies", home: home)
+        #expect(try fixture.settings()?.selection == first)
+        #expect(try fixture.settings()?.destinations.count == 2)
+    }
+
+    /// Such settings have no list for it. Setup must not say that something is left out if it is not.
+    @Test func settingsWithFixedSourcesRefuseToLeaveOutMore() async throws {
+        let home = scratch.path(of: "home")
+        try await fixture.finish()
+        var settings = BackupSettings(
+            host: try #require(try fixture.settings()).host, sources: ["\(home)/Documents"],
+            exclusions: [])
+        settings.add(try fixture.only())
+        try fixture.saved.save(settings)
+        let setup = fixture.setup()
+        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
+        var more = Selection()
+        try more.leaveOut("\(home)/Documents/Films", home: home)
+        await #expect(throws: SetupProblem.cannotLeaveOutMore) {
+            try await setup.finishSetup(
+                keyGroups: fixture.groups(), selection: more, sizeLimit: nil)
+        }
+        #expect(try fixture.settings() == settings)
+        _ = try await setup.finishSetup(
+            keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
+        #expect(try fixture.settings()?.destinations.count == 2)
     }
 
     @Test func wrongGroupsSaveNothing() async throws {

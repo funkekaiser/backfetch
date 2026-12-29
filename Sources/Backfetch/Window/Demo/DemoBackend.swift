@@ -30,17 +30,30 @@
         /// How long it takes to ask about them, if not as long as everything else.
         private let answerDelay: Duration?
 
+        /// How much fits on the disk.
+        private let room: Int64
+        private let canMeasureAll: Bool
+        private let hasLongNames: Bool
+        /// How long it takes to add up the files, if not as long as everything else.
+        private let measuringDelay: Duration?
+
         /// - Parameter destinations: others than those of the scene, each with nothing wrong.
         init(
             scene: DemoScene, destinations: [SavedDestination]? = nil,
             delay: Duration = .seconds(1), access: [FolderAccess] = DemoData.access,
-            answerDelay: Duration? = nil, clock: @escaping @Sendable () -> Date = { Date() }
+            answerDelay: Duration? = nil, room: Int64 = 980_000_000_000,
+            canMeasureAll: Bool = true, hasLongNames: Bool = false, measuringDelay: Duration? = nil,
+            clock: @escaping @Sendable () -> Date = { Date() }
         ) throws {
             self.scene = scene
             self.delay = delay
             self.access = access
             self.answerDelay = answerDelay
             self.clock = clock
+            self.room = room
+            self.canMeasureAll = canMeasureAll
+            self.hasLongNames = hasLongNames
+            self.measuringDelay = measuringDelay
             isDamaged = scene == .damagedSettings
             if scene == .notSetUp || scene == .damagedSettings { return }
             var settings = BackupSettings(host: "demo", selection: try DemoData.selection())
@@ -131,10 +144,13 @@
             return access
         }
 
-        func filesSize(_ selection: Selection) async throws -> Int64 {
-            try await Task.sleep(for: delay)
-            return DemoData.filesSize
+        func filesSize(_ selection: Selection) async throws -> FilesSize {
+            try await Task.sleep(for: measuringDelay ?? delay)
+            return DemoData.measured(
+                selection, isComplete: canMeasureAll, hasLongNames: hasLongNames)
         }
+
+        func roomOnDisk() -> Int64? { room }
 
         func newRecoverySheet() -> RecoverySheet {
             RecoverySheet(folder: DemoData.folder, key: key)

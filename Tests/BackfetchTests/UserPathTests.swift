@@ -29,7 +29,11 @@ struct UserPathTests {
     }
 
     /// From the first page to the end. Returns the recovery key, as on the printed sheet.
-    private func setUp(folderName: String = "Backfetch") async throws -> RecoveryKey {
+    ///
+    /// - Parameter onSmallDisk: what the user does if the disk looks too small. Otherwise it must not.
+    private func setUp(
+        folderName: String = "Backfetch", onSmallDisk: ((SetupModel) async throws -> Void)? = nil
+    ) async throws -> RecoveryKey {
         let setup = SetupModel(
             backend: backend, mac: mac,
             onFinish: {
@@ -41,6 +45,11 @@ struct UserPathTests {
         for _ in 0..<2 { await setup.next() }
         // All of them can be opened, so this goes on to the sheet.
         await setup.askForFolders()
+        if let onSmallDisk {
+            #expect(setup.step == .space && setup.isDiskTooSmall)
+            try await onSmallDisk(setup)
+            await setup.next()
+        }
         let key = try #require(setup.sheet, "\(setup.problem ?? "")").key
         await setup.next()
         let groups = key.text.split(separator: "-").map(String.init)
@@ -96,6 +105,39 @@ struct UserPathTests {
         #expect(settings.problem == nil)
         try await backUp()
         #expect(app.title == "Backed up" && !app.needsAttention)
+    }
+
+    /// The disk has 40 MB.
+    private func writeFilm() throws {
+        let random = try #require(FileHandle(forReadingAtPath: "/dev/urandom"))
+        let folder = home.appending(path: "Movies")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(try random.read(upToCount: 60_000_000))
+            .write(to: folder.appending(path: "Film.mov"))
+    }
+
+    @Test func theDiskIsTooSmallAndAFolderIsLeftOut() async throws {
+        try writeFilm()
+        let movies = home.appending(path: "Movies").path
+        _ = try await setUp { setup in
+            #expect(setup.largestFolders.first?.path == movies)
+            await setup.leaveOut(paths: [movies])
+            #expect(setup.step == .space && setup.isDiskLargeEnough && setup.problem == nil)
+        }
+        #expect(app.title == "Backed up" && !app.needsAttention)
+        #expect(app.settings?.selection?.leftOut == [movies])
+        let snapshot = try #require(try await app.one.backend.snapshots().first)
+        let names = try await app.one.backend.files(in: snapshot.id, folder: home.path)
+            .map { ($0.path as NSString).lastPathComponent }
+        #expect(names.contains("Documents") && !names.contains("Movies"))
+    }
+
+    /// As the page says: the backup fails, and Backfetch tells the user.
+    @Test func theDiskIsTooSmallAndSetupGoesOnAllTheSame() async throws {
+        try writeFilm()
+        _ = try await setUp { setup in #expect(setup.canContinue) }
+        #expect(app.needsAttention && app.text.contains("The backup disk is full"), "\(app.text)")
+        #expect(try await app.one.backend.snapshots().isEmpty)
     }
 
     @Test func aBackupIsStoppedAndTheNextOneWorks() async throws {
@@ -238,7 +280,7 @@ struct UserPathTests {
         await setup.next()
         guard setup.step == .sheet else { return setup }
         #expect(setup.sheet?.key == key)
-        #expect(setup.steps == [.destination, .sheet, .check, .done])
+        #expect(setup.steps == [.destination, .space, .sheet, .check, .done])
         await setup.next()
         let groups = key.text.split(separator: "-").map(String.init)
         for number in setup.groups { setup.typed[number] = groups[number - 1] }

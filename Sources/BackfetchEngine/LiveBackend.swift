@@ -210,9 +210,12 @@ public struct LiveBackend: Backend {
     }
 
     /// See ``Backend/filesSize(_:)``.
-    public func filesSize(_ selection: Selection) async throws -> Int64 {
+    public func filesSize(_ selection: Selection) async throws -> FilesSize {
         try await setup.filesSize(selection)
     }
+
+    /// See ``Backend/roomOnDisk()``.
+    public func roomOnDisk() async throws -> Int64? { try await setup.roomOnDisk() }
 
     /// See ``Backend/newRecoverySheet()``.
     public func newRecoverySheet() async throws -> RecoverySheet {

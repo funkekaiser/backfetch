@@ -32,7 +32,7 @@ The app offers two choices:
 | **My files**<br>the default | Your home folder with hidden files, but without `~/Library`. The exception is iCloud Drive and the iCloud folders of apps, which are in there and are included. |
 | **Everything**<br>optional | Also the rest of `~/Library`, with Mail, Messages, Safari and app data. This needs Full Disk Access. |
 
-You can leave out files and folders. Other disks and folders outside your home folder are not included.
+You can leave out files and folders, also before the first backup. Other disks and folders outside your home folder are not included.
 
 ## Looking into your backups
 

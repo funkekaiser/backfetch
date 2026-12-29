@@ -59,6 +59,11 @@ actor TestBackend: Backend, StoredBackups {
     var isWaitingForAnswer = false
     /// How many bytes the files take up, or nil if that cannot be found out.
     var filesSize: Int64? = 2_500_000_000
+    /// The largest folders in it.
+    var folderSizes: [FilesSize.Folder] = []
+    var unmeasured: [String] = []
+    /// How much fits on the disk.
+    var room: Int64? = 1_000_000_000_000
     /// Whether adding up the sizes takes for ever.
     var isMeasuringForEver = false
     /// Whether macOS asks for Touch ID and nobody answers.
@@ -98,6 +103,9 @@ actor TestBackend: Backend, StoredBackups {
     func set(sharedProblem: (any Error)?) { self.sharedProblem = sharedProblem }
     func set(isWaitingForAnswer: Bool) { self.isWaitingForAnswer = isWaitingForAnswer }
     func set(filesSize: Int64?) { self.filesSize = filesSize }
+    func set(folderSizes: [FilesSize.Folder]) { self.folderSizes = folderSizes }
+    func set(unmeasured: [String]) { self.unmeasured = unmeasured }
+    func set(room: Int64?) { self.room = room }
     func set(isMeasuringForEver: Bool) { self.isMeasuringForEver = isMeasuringForEver }
     func set(isWaitingForOwner: Bool) { self.isWaitingForOwner = isWaitingForOwner }
     func damageSettings() { damagedSettings = DamagedSettings() }
@@ -176,11 +184,18 @@ actor TestBackend: Backend, StoredBackups {
         if isWaitingForOwner { try await Task.sleep(for: .seconds(600)) }
         return RecoverySheet(folder: "/Volumes/Disk/Backup", key: key)
     }
-    func filesSize(_ selection: Selection) async throws -> Int64 {
+    func filesSize(_ selection: Selection) async throws -> FilesSize {
         try note(.filesSize(selection))
         if isMeasuringForEver { try await Task.sleep(for: .seconds(600)) }
         guard let filesSize else { throw Failure() }
-        return filesSize
+        return FilesSize(
+            selection: selection, bytes: filesSize,
+            folders: folderSizes.filter { !selection.leftOut.contains($0.path) },
+            unmeasured: unmeasured)
+    }
+    func roomOnDisk() throws -> Int64? {
+        if isFailing { throw Failure() }
+        return room
     }
     func sheetReminder() -> SheetReminder? { reminder }
     func save(_ reminder: SheetReminder) throws {
@@ -360,6 +375,8 @@ final class TestMac: Mac {
     let home: String
     let reducesMotion = true
     var folder: URL? = URL(filePath: "/Volumes/Disk", directoryHint: .isDirectory)
+    /// What is chosen to be left out.
+    var items: [URL] = []
     /// What happens while the panel is open.
     var onPick: () -> Void = {}
     var doesPrint = true
@@ -379,7 +396,7 @@ final class TestMac: Mac {
         onPick()
         return folder
     }
-    func pickItems(message: String, button: String) -> [URL] { [] }
+    func pickItems(message: String, button: String) -> [URL] { items }
     func showInFinder(_ urls: [URL]) { inFinder = urls }
     func openInFinder(_ folder: URL) { openedInFinder.append(folder) }
     func openFullDiskAccess() {}

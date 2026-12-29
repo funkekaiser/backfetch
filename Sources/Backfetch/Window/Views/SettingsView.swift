@@ -11,7 +11,6 @@ struct SettingsView: View {
     var add: () -> Void
     /// Pictures show all of it. On the screen it scrolls.
     var height = 823.0
-    @State private var selected: Set<String> = []
     @State private var isShowingNeverBackedUp = false
     /// The destination that the user is asked about.
     @State private var removed: DestinationModel?
@@ -46,7 +45,10 @@ struct SettingsView: View {
         // SwiftUI can run this again while the window is open, and that would remove a problem from it.
         .task { if model.settings == nil { await model.load() } }
         // One that was just added or removed.
-        .onChange(of: app.destinations.map(\.id), initial: true) { choice.update(app) }
+        .onChange(of: app.destinations.map(\.id), initial: true) {
+            choice.update(app)
+            model.follow(app.settings)
+        }
         .sheet(isPresented: $isShowingNeverBackedUp) {
             NeverBackedUpView(model: model) { isShowingNeverBackedUp = false }
         }
@@ -97,15 +99,11 @@ struct SettingsView: View {
             }
         }
         section("Leave out") {
-            LinedGroup {
-                list
-                listButtons
-            }
-            .dropDestination(for: URL.self) { urls, _ in
-                let files = urls.filter(\.isFileURL)
-                Task { await model.leaveOut(files) }
-                return !files.isEmpty
-            }
+            LeaveOutList(
+                paths: model.leftOut, short: model.mac.short,
+                add: { Task { await model.pickItemsToLeaveOut() } },
+                drop: { files in Task { await model.leaveOut(files) } },
+                include: { paths in Task { await model.include(paths) } })
             Text(
                 "What is in this list is not backed up. A change counts from the next backup on. Older backups keep what is in them."
             )
@@ -209,63 +207,6 @@ struct SettingsView: View {
                 Text("Click a location to see its details.").textStyle(.small)
                     .foregroundStyle(Palette.secondaryText)
             }
-        }
-        .buttonStyle(.round)
-        .padding(.horizontal, 16).padding(.vertical, 9)
-    }
-
-    // MARK: Leaving out
-
-    private static let rowHeight = 34.0
-
-    @ViewBuilder private var list: some View {
-        if model.leftOut.isEmpty {
-            Text("Nothing is left out. Drop a folder here, or click +.").textStyle(.small)
-                .foregroundStyle(Palette.secondaryText)
-                .padding(.horizontal, 16).padding(.vertical, 12)
-        } else {
-            List(model.leftOut, id: \.self, selection: $selected) { path in
-                HStack(spacing: 10) {
-                    FileSymbol(size: 18)
-                    Text(model.mac.short(path)).textStyle(.body)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: Self.rowHeight)
-                .listRow(isSelected: selected.contains(path), on: Palette.card)
-                .help(model.mac.short(path))
-            }
-            .plainList()
-            .padding(.horizontal, 8)
-            // Of more than eight, half a row shows that the list goes on.
-            .frame(
-                height: Self.rowHeight
-                    * (model.leftOut.count > 8 ? 7.5 : Double(model.leftOut.count))
-            )
-            .padding(.vertical, 6)
-            .accessibilityLabel("Files and folders that are left out")
-        }
-    }
-
-    private var listButtons: some View {
-        HStack(spacing: 8) {
-            Button {
-                Task { await model.pickItemsToLeaveOut() }
-            } label: {
-                Image(systemName: "plus")
-            }
-            .accessibilityLabel("Leave out a file or folder")
-            .help("Leave out a file or folder")
-            Button {
-                let paths = selected
-                selected = []
-                Task { await model.include(paths) }
-            } label: {
-                Image(systemName: "minus")
-            }
-            .disabled(selected.isEmpty)
-            .accessibilityLabel("Back up the selected ones again")
-            .help("Back up the selected ones again")
         }
         .buttonStyle(.round)
         .padding(.horizontal, 16).padding(.vertical, 9)

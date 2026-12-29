@@ -11,7 +11,9 @@ struct LinedGroup<Content: View>: View {
 
     var body: some View {
         Lined(inset: 16) { content }
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.card)
+            // The rows of a list have a background too, which would show in the corners.
+            .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
 

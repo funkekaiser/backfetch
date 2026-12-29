@@ -229,6 +229,16 @@ final class TestDisk {
     }
 }
 
+/// On a busy Mac, macOS sometimes gives up connecting or removing a disk image. A disk that is not removed stays until the
+/// next restart. So this tries three times.
+func patiently<T>(_ body: () throws -> T) throws -> T {
+    for _ in 0..<2 {
+        if let result = try? body() { return result }
+        sleep(2)
+    }
+    return try body()
+}
+
 /// A disk in memory. Unlike an image in a file, macOS takes it for another disk.
 final class MemoryDisk: Sendable {
     private let device: String
@@ -239,7 +249,9 @@ final class MemoryDisk: Sendable {
         self.mountPoint = mountPoint
         try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
         // 40 MB, in blocks of 512 bytes.
-        let output = try Self.run("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
+        let output = try patiently {
+            try Self.run("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
+        }
         device = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
         try Self.run("/sbin/newfs_hfs", "-v", "Test", device)
         try mount()
@@ -248,7 +260,7 @@ final class MemoryDisk: Sendable {
     deinit {
         // Together, even with force, macOS often says that the disk is busy.
         try? unmount()
-        _ = try? Self.run("/usr/bin/hdiutil", "detach", "-force", device)
+        _ = try? patiently { try Self.run("/usr/bin/hdiutil", "detach", "-force", device) }
     }
 
     func mount() throws {

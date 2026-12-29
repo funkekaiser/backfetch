@@ -20,6 +20,9 @@ public struct ICloudScan: Sendable {
     public private(set) var unnoticed: [String] = []
     /// How many bytes the files take up. One that is only in iCloud counts with its full size.
     public private(set) var size: Int64 = 0
+    /// How many of these bytes are in each folder that is directly in one of `foldersToSplit`, by its path. Those are
+    /// not in it themselves.
+    private(set) var folderSizes: [String: Int64] = [:]
 
     /// Looks through the sources. Blocks the calling thread.
     ///
@@ -39,6 +42,7 @@ public struct ICloudScan: Sendable {
     ///   - shouldStop: asked about once a second. With a reason, this throws ``ResticFailure/stopped``.
     init(
         sources: [String], exclusions: [Exclusion], change: UnnoticedChange? = nil,
+        foldersToSplit: [String] = [],
         system: FileSystem, limit: TimeInterval = 60, shouldStop: () -> String? = { nil }
     ) throws {
         let watch = WalkWatch()
@@ -46,7 +50,8 @@ public struct ICloudScan: Sendable {
         Thread.detachNewThread {
             let result = Result {
                 var walk = Walk(
-                    exclusions: exclusions, change: change, system: system, watch: watch)
+                    exclusions: exclusions, change: change, foldersToSplit: foldersToSplit,
+                    system: system, watch: watch)
                 try DownloadPolicy.withoutDownloads {
                     for source in sources { walk.visit(source: source) }
                 }
@@ -63,6 +68,7 @@ public struct ICloudScan: Sendable {
         unreadable = walk.unreadable
         unnoticed = walk.unnoticed()
         size = walk.size
+        folderSizes = walk.folderSizes()
     }
 }
 
@@ -154,8 +160,10 @@ private struct Walk {
     var folders: [String] = []
     var unreadable: [MissedItem] = []
     var size: Int64 = 0
-    /// Folders still to be listed.
-    private var pending: [[UInt8]] = []
+    /// Folders still to be listed, with the number of the one in ``measured`` that they are in.
+    private var pending: [(path: [UInt8], measured: Int?)] = []
+    private let foldersToSplit: Set<[UInt8]>
+    private var measured: [(path: [UInt8], size: Int64)] = []
     /// Files, and what could not be looked at.
     private var unnoticedItems: [[UInt8]] = []
     /// Folders that contain something else as well, so they cannot stand for their files. Sources never
@@ -165,8 +173,10 @@ private struct Walk {
     private static let slash = UInt8(ascii: "/")
 
     init(
-        exclusions: [Exclusion], change: UnnoticedChange?, system: FileSystem, watch: WalkWatch
+        exclusions: [Exclusion], change: UnnoticedChange?, foldersToSplit: [String],
+        system: FileSystem, watch: WalkWatch
     ) {
+        self.foldersToSplit = Set(foldersToSplit.map { Array($0.utf8) })
         self.exclusions = exclusions
         self.change = change
         self.system = system
@@ -185,8 +195,10 @@ private struct Walk {
             note(errno, at: path)
             return
         }
-        _ = add(path, info)
-        while !watch.isAbandoned, let folder = pending.popLast() { list(folder) }
+        _ = add(path, info, in: nil)
+        while !watch.isAbandoned, let (folder, measured) = pending.popLast() {
+            list(folder, in: measured)
+        }
         watch.enter(path)
         // Folders that are gone count as deleted, unless the whole source went with them, like a
         // disk that was unplugged.
@@ -195,7 +207,9 @@ private struct Walk {
 
     /// Takes note of one item, and of a folder that has to be listed later. Returns whether the folder
     /// around it is mixed because of it.
-    private mutating func add(_ path: [UInt8], _ info: stat) -> Bool {
+    ///
+    /// - Parameter folder: the number of the one in ``measured`` that it counts for.
+    private mutating func add(_ path: [UInt8], _ info: stat, in folder: Int?) -> Bool {
         switch info.st_mode & S_IFMT {
         case S_IFDIR:
             // Listing an iCloud-only folder is what would download it.
@@ -203,15 +217,15 @@ private struct Walk {
                 folders.append(text(path))
                 return true
             }
-            pending.append(path)
+            pending.append((path, folder))
             return false
         case S_IFREG where system.isICloudOnly(info):
             files.append(ICloudFile(path: text(path), state: system.state(info)))
-            size += info.st_size
+            count(info.st_size, in: folder)
             return true
         case S_IFREG:
             // The disk of a virtual machine can be called much larger than what is in it.
-            size += min(info.st_size, info.st_blocks * 512)
+            count(min(info.st_size, info.st_blocks * 512), in: folder)
             let isUnnoticed =
                 change?.isPossible(
                     modified: .init(info.st_mtimespec), changed: .init(info.st_ctimespec)) ?? false
@@ -222,8 +236,22 @@ private struct Walk {
         }
     }
 
-    private mutating func list(_ folder: [UInt8]) {
+    private mutating func count(_ bytes: Int64, in folder: Int?) {
+        size += bytes
+        if let folder { measured[folder].size += bytes }
+    }
+
+    func folderSizes() -> [String: Int64] {
+        Dictionary(measured.map { (text($0.path), $0.size) }) { $0 + $1 }
+    }
+
+    private mutating func list(_ folder: [UInt8], in outer: Int?) {
         watch.enter(folder)
+        var measuredFolder = outer
+        if outer == nil, !foldersToSplit.isEmpty, !foldersToSplit.contains(folder) {
+            measuredFolder = measured.count
+            measured.append((folder, 0))
+        }
         let descriptor = (folder + [0]).withUnsafeBytes { bytes in
             bytes.withMemoryRebound(to: CChar.self) { $0.baseAddress.map(system.openFolder) ?? -1 }
         }
@@ -266,7 +294,7 @@ private struct Walk {
                     } ?? -1
                 }
                 guard result == 0 else { return errno }
-                if add(path, info) { isMixed = true }
+                if add(path, info, in: measuredFolder) { isMixed = true }
                 return 0
             }
             if failure != 0 { problems.insert(failure) }

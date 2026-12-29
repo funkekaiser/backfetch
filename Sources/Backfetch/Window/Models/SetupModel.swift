@@ -11,7 +11,8 @@ final class SetupModel {
         case destination
         case files
         case folders
-        /// Only for servers and cloud storage. A disk is its own limit.
+        /// For a server or cloud storage, the size limit. For a disk, whether everything fits on it. If so, setup goes on
+        /// by itself.
         case space
         case sheet
         case check
@@ -39,8 +40,7 @@ final class SetupModel {
         Step.allCases.filter { step in
             switch step {
             case .files, .folders: asksForFiles
-            case .space: kind != .disk
-            case .destination, .sheet, .check, .done: true
+            case .destination, .space, .sheet, .check, .done: true
             }
         }
     }
@@ -69,8 +69,14 @@ final class SetupModel {
     var s3 = S3Form()
     /// What is backed up.
     private(set) var selection = Selection()
+    /// What is left out at the other destinations already, which only the settings can change.
+    private var leftOutBefore: [String] = []
     /// What macOS said about the folders, or nil before it was asked.
     private(set) var access: [FolderAccess]?
+    /// The files as they were measured last.
+    private var measured: FilesSize?
+    /// How many bytes of backups fit on the disk, or nil if that is not known.
+    private(set) var room: Int64?
     /// How much space the backups may use.
     var sizeLimit = SizeLimitForm()
     /// The sheet with the key. Only here while it is on the screen.
@@ -119,7 +125,10 @@ final class SetupModel {
         self.backend = backend
         self.mac = mac
         self.onFinish = onFinish
-        if let saved = current?.selection { selection = saved }
+        if let saved = current?.selection {
+            selection = saved
+            leftOutBefore = saved.leftOut
+        }
     }
 
     /// As the button in the menu that opens it.
@@ -151,7 +160,8 @@ final class SetupModel {
             }
         case .files: return true
         case .folders: return access != nil && blocked.isEmpty
-        case .space: return sizeLimit.bytes != nil
+        // That a disk looks too small is only a warning.
+        case .space: return kind == .disk || sizeLimit.bytes != nil
         case .sheet: return sheet != nil
         case .check: return groups.allSatisfy { typed[$0]?.isEmpty == false }
         case .done: return false
@@ -179,11 +189,19 @@ final class SetupModel {
                 try await self.backend.prepare(self.destination())
                 self.groups = RecoveryKey.randomGroups()
                 self.typed = [:]
-                // It belongs to the place.
+                // They belong to the place.
                 self.sizeLimit = SizeLimitForm()
+                self.room = nil
+                // No other page would show it, and another place may have room for everything.
+                if !self.asksForFiles {
+                    for path in self.selection.leftOut where self.canInclude(path) {
+                        self.selection.include(path)
+                    }
+                }
             }
             if problem == nil, !Task.isCancelled { await enterNextStep() }
         case .files, .folders, .space:
+            problem = nil
             await enterNextStep()
         case .sheet:
             sheet = nil
@@ -228,13 +246,17 @@ final class SetupModel {
     private func enterNextStep() async {
         guard let index = steps.firstIndex(of: step), index + 1 < steps.count else { return }
         await enter(steps[index + 1])
+        guard step == .space, kind == .disk else { return }
+        await checkDisk()
+        // Whoever has stopped it stays, and so does whoever has something to decide.
+        if problem == nil, !Task.isCancelled, isDiskLargeEnough { await enterNextStep() }
     }
 
     private func enter(_ new: Step) async {
         // The sheet has to be there first.
         if new == .sheet { return await showSheet() }
         step = new
-        if new == .space, sizeLimit == SizeLimitForm() { await suggestSizeLimit() }
+        if new == .space, kind != .disk, sizeLimit == SizeLimitForm() { await suggestSizeLimit() }
     }
 
     /// Runs one of the calls here so that it can be ended.
@@ -345,7 +367,7 @@ final class SetupModel {
         get { selection.scope }
         set {
             guard newValue != selection.scope else { return }
-            selection = Selection(scope: newValue)
+            selection.scope = newValue
             access = nil
             sizeLimit = SizeLimitForm()
         }
@@ -365,18 +387,131 @@ final class SetupModel {
     var blocked: [FolderAccess] { selection.blocked(in: access ?? []) }
 
     func leaveOut(_ folder: FolderAccess) {
+        edit { try $0.leaveOut(folder.path, home: self.mac.home) }
+    }
+
+    func pickItemsToLeaveOut() async {
+        await leaveOut(mac.pickItemsToLeaveOut())
+    }
+
+    func leaveOut(_ urls: [URL]) async {
+        await leaveOut(paths: urls.map { $0.path(percentEncoded: false) })
+    }
+
+    /// All or nothing.
+    func leaveOut(paths: [String]) async {
+        await change { for path in paths { try $0.leaveOut(path, home: self.mac.home) } }
+    }
+
+    /// Whether it was left out in this setup, and not in the settings.
+    func canInclude(_ path: String) -> Bool { !leftOutBefore.contains(path) }
+
+    func include(_ paths: Set<String>) async {
+        await change { for path in paths where self.canInclude(path) { $0.include(path) } }
+    }
+
+    private func change(_ action: (inout Selection) throws -> Void) async {
+        guard !isBusy, edit(action), step == .space else { return }
+        if !blocked.isEmpty {
+            // One that macOS does not let us open is not left out any more.
+            step = .folders
+        } else if filesSize == nil {
+            await checkDisk()
+        }
+    }
+
+    /// Returns whether anything is different now.
+    @discardableResult
+    private func edit(_ action: (inout Selection) throws -> Void) -> Bool {
+        var new = selection
+        problem = nil
         do {
-            try selection.leaveOut(folder.path, home: mac.home)
-            sizeLimit = SizeLimitForm()
-            problem = nil
+            try action(&new)
         } catch {
             problem = mac.words(for: error)
         }
+        guard problem == nil, new != selection else { return false }
+        selection = new
+        sizeLimit = SizeLimitForm()
+        return true
     }
 
     func short(_ path: String) -> String { mac.short(path) }
 
     func openFullDiskAccess() { mac.openFullDiskAccess() }
+
+    // MARK: Whether everything fits on the disk
+
+    /// The files that would be backed up now, or nil if that is not known.
+    var filesSize: FilesSize? { measured?.applying(selection) }
+
+    /// The largest folders, if leaving them out would help. One that was left out since they were measured keeps its
+    /// place, so that a second click does not leave out the next one too.
+    var largestFolders: [FilesSize.Folder] {
+        guard filesSize != nil, let measured else { return [] }
+        let folders = measured.folders.prefix(5).filter { $0.bytes > 0 }
+        return isDiskTooSmall || folders.contains(where: isLeftOut) ? folders : []
+    }
+
+    func isLeftOut(_ folder: FilesSize.Folder) -> Bool { selection.leftOut.contains(folder.path) }
+
+    /// Not even one backup may fit. False if nobody knows.
+    var isDiskTooSmall: Bool {
+        guard let filesSize, let room else { return false }
+        return filesSize.bytes > room
+    }
+
+    /// Only if everything could be measured.
+    var isDiskLargeEnough: Bool {
+        guard let filesSize, let room else { return false }
+        return filesSize.unmeasured.isEmpty && filesSize.bytes <= room
+    }
+
+    /// What the comparison says, or nil if there is none at this moment.
+    var diskResult: String? {
+        guard step == .space, kind == .disk, !isMeasuring else { return nil }
+        guard let filesSize else {
+            return """
+                Backfetch does not know whether your files fit on the disk, because their size was not measured.
+                """
+        }
+        guard let room else {
+            return """
+                Backfetch does not know whether your files fit on the disk, because it could not find out how much \
+                space is free there.
+                """
+        }
+        let about = filesSize.unmeasured.isEmpty ? "about" : "at least"
+        let files = "Your files take up \(about) \(Self.text(filesSize.bytes))"
+        if isDiskTooSmall {
+            return """
+                \(files), but the disk only has room for about \(Self.text(room)). Leave out some folders, or go back \
+                and choose a larger disk.
+                """
+        }
+        return "\(files). The disk has room for about \(Self.text(room))."
+            + (isDiskLargeEnough ? " You can continue." : "")
+    }
+
+    static func text(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file)) }
+
+    /// Compares the files with the disk. If that fails or is cancelled, setup can go on all the same.
+    ///
+    /// - Parameter isNew: whether to measure the files even if their size is known.
+    func checkDisk(isNew: Bool = false) async {
+        isMeasuring = true
+        defer { isMeasuring = false }
+        await perform {
+            // First, because it takes no time and is worth something alone. What was free before does not count.
+            self.room = nil
+            self.room = try await self.backend.roomOnDisk()
+            try await self.readSelection()
+            if isNew { self.measured = nil }
+            if self.filesSize == nil {
+                self.measured = try await self.backend.filesSize(self.selection)
+            }
+        }
+    }
 
     // MARK: Size limit
 
@@ -386,14 +521,18 @@ final class SetupModel {
         defer { isMeasuring = false }
         await perform {
             try await self.readSelection()
-            self.sizeLimit.measured(try await self.backend.filesSize(self.selection))
+            self.sizeLimit.measured(try await self.backend.filesSize(self.selection).bytes)
         }
     }
 
-    /// The settings window can have changed it since this setup began.
+    /// The settings window can have changed it since this setup began. What was left out here stays left out.
     private func readSelection() async throws {
         guard !asksForFiles, let current = try await backend.settings()?.selection else { return }
-        selection = current
+        var new = current
+        for path in selection.leftOut where canInclude(path) {
+            try new.leaveOut(path, home: mac.home)
+        }
+        (selection, leftOutBefore) = (new, current.leftOut)
     }
 
     // MARK: Recovery sheet

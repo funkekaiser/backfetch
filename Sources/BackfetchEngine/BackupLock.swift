@@ -28,8 +28,7 @@ public enum BackupLock {
         }
     }
 
-    /// Waits until no other backup runs, to whatever destination, and then runs `body`. There is no order among those
-    /// that wait. Whoever has just had its turn is not started again for a while, so all others get theirs.
+    /// Waits until no other backup runs, to whatever destination, and none that waits comes first. Then runs `body`.
     ///
     /// Tries again and again instead of letting the system wait, because that could not be stopped.
     ///
@@ -37,19 +36,24 @@ public enum BackupLock {
     ///   - root: our own folder.
     ///   - onWait: called once if it has to wait.
     ///   - shouldStop: ends the waiting if it returns a reason.
+    ///   - givesWay: asked while no other backup runs. Whether to let another one go first, and try again later.
     /// - Returns: nil if it was stopped before it had its turn.
     static func inTurn<T>(
-        in root: JSONStore, onWait: () -> Void, shouldStop: () -> String?, _ body: () throws -> T
+        in root: JSONStore, onWait: () -> Void, shouldStop: () -> String?,
+        givesWay: () -> Bool = { false }, _ body: () throws -> T
     ) throws -> T? {
         try withFile(turnFile, in: root) { descriptor in
             var isWaiting = false
-            while try !take(descriptor) {
+            while true {
+                if try take(descriptor) {
+                    if !givesWay() { return try holding(descriptor, body) }
+                    flock(descriptor, LOCK_UN)
+                }
                 if !isWaiting { onWait() }
                 isWaiting = true
                 if shouldStop() != nil { return nil }
                 Thread.sleep(forTimeInterval: pause)
             }
-            return try holding(descriptor, body)
         }
     }
 

@@ -24,14 +24,19 @@ that, start again with a new key. Adding another backup location is not enough, 
 
 From step 2 until the first new backup is complete, there are no new backups. So do this when you have time.
 
-1. **Keep the old sheet.** Until the new backups are complete, it is the only way into the old ones.
+1. **Keep the old sheets of all locations.** Until the new backups are complete, they are the only way into the old ones.
 2. In the settings, select each backup location and click −. The backups there stay.
 3. Open the app Keychain Access and search for "Backfetch". Delete the entry with the account `recovery-key`. Backfetch
    only makes a new key if there is none.
-4. In the menu of Backfetch, click "Add Backup Location…", choose a **new folder**, and print the new sheet. Its key must be
-   a different one. The same disk is fine if there is room for both backups. Do this for each location.
-5. Once each location has a complete backup, delete the old backup folders. Older versions of your files and deleted files
-   are only in there, so first restore what you still need. Then destroy the old sheet.
+4. In the menu of Backfetch, click "Add Backup Location…" and choose a **new folder next to the old one, not inside it**.
+   If the old sheet of your cloud storage names no folder, the old backups fill the whole bucket: use a new bucket. The same
+   disk is fine if there is room for both backups. Print the new sheet, and compare its key with an old sheet: it must be
+   a different one. Do this for each location. All the new sheets have the same new key.
+5. Wait until each location has a complete backup. Older versions of your files and deleted files are only in the old
+   backups, so first restore what you still need: click "Add Backup Location…", then "Restore from an Existing Backup…",
+   and enter the place and the key from the old sheet. A server or cloud storage also needs your login.
+6. Delete the old backup folder, or the old bucket, of each location. **Check first that the new backups are not inside
+   it,** because they would be deleted too. Then destroy the old sheets.
 
 If somebody has copied the old backups already, the old key still opens that copy. Nothing can change that afterwards. If
 passwords were in it, change them.

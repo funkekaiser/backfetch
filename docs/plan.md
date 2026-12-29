@@ -13,10 +13,10 @@ should know about are in [limits.md](limits.md).
 
 ## What is built, and what comes next
 
-It is proven that restic can back up iCloud-only files. What this document describes is built, unless it says otherwise,
-and tested with [made-up files](try-out.md), also with the real launchd and Keychain. Only several destinations were so
-far tested with stand-ins for these two. What nobody has tried by hand yet is in [to-test.md](to-test.md). What comes
-next, in this order:
+It is proven that restic can back up iCloud-only files. What this document describes is built, unless it says otherwise.
+The main parts were tested with [made-up files](try-out.md), also with the real launchd and Keychain, but not with clicks
+in the real windows. Several destinations were only tested with stand-ins for these two. What nobody has tried by hand yet
+is in [to-test.md](to-test.md). What comes next, in this order:
 
 1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but

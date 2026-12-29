@@ -29,12 +29,12 @@ struct RestoreSpaceTests {
     // MARK: - From a full disk
 
     /// Makes a backup on a disk of its own and returns it. The disk is there as long as the object.
-    private func backUpToDisk() throws -> (TestDisk, snapshotID: String) {
+    private func backUpToDisk(megabytes: Int = 10) throws -> (TestDisk, snapshotID: String) {
         // Not APFS, where macOS sometimes still has room for a small file on a full disk.
-        let disk = try TestDisk(in: scratch.url, megabytes: 40)
+        let disk = try TestDisk(in: scratch.url, megabytes: megabytes + 30)
         try disk.attach(at: scratch.url.appending(path: "repo"))
         let repository = try test.setUp()
-        try scratch.writeRandomFile("source/large", megabytes: 10)
+        try scratch.writeRandomFile("source/large", megabytes: megabytes)
         #expect(try test.job.run().lastAttempt?.outcome == .complete(vanished: []))
         return (disk, try #require(try repository.snapshots().first).id)
     }
@@ -123,14 +123,39 @@ struct RestoreSpaceTests {
             guard case .notEnoughSpace(let missing, _, let folder) = $0 as? RestoreError else {
                 return false
             }
-            // It says where the first files are, or that there are none.
-            let unfinished = place.path + "/restored (not finished)"
-            return missing > 15_000_000 && missing < 65_000_000 - free / 2
-                && folder?.path
-                    == (FileManager.default.fileExists(atPath: unfinished) ? unfinished : nil)
+            return missing > 15_000_000 && missing < 65_000_000 - free / 2 && folder == nil
         }
-        #expect(try #require(Volumes.space(at: place.path)).free > 1_000_000)
-        #expect(!FileManager.default.fileExists(atPath: place.path + "/restored"))
+        #expect(try #require(Volumes.space(at: place.path)).free > free - 1_000_000)
+        for name in ["restored", "restored (not finished)"] {
+            #expect(!FileManager.default.fileExists(atPath: place.path + "/" + name))
+        }
+        withExtendedLifetime(disk) {}
+    }
+
+    /// restic takes all the space of a file as soon as it makes it. So one large file could use what has to stay free,
+    /// before restic has said how large everything is.
+    @Test func aLargeFileNeverTakesTheSpaceThatHasToStayFree() throws {
+        var (repository, id) = try backUpMuch()
+        let disk = try TestDisk(in: scratch.url, megabytes: 100)
+        let place = scratch.url.appending(path: "small")
+        try disk.attach(at: place)
+        let free = try #require(Volumes.space(at: place.path)).free
+        #expect(free > 70_000_000)
+        // As if this Mac had 2 GB and 30 MB left, on a disk where it does no harm.
+        repository.spaceForRestore = { folder in
+            Volumes.space(at: folder).map {
+                .init(free: $0.free - free + 2_030_000_000, isOnThisMac: true)
+            }
+        }
+        #expect {
+            try repository.restore([test.source], from: id, into: place.appending(path: "restored"))
+        } throws: {
+            guard case .notEnoughSpace(let missing, true, nil) = $0 as? RestoreError else {
+                return false
+            }
+            return missing > 29_000_000 && missing < 32_000_000
+        }
+        #expect(try #require(Volumes.space(at: place.path)).free > free - 1_000_000)
         withExtendedLifetime(disk) {}
     }
 
@@ -158,8 +183,13 @@ struct RestoreSpaceTests {
 
         // Now it is known before the start.
         try FileManager.default.removeItem(at: unfinished)
-        #expect(throws: RestoreError.notEnoughSpace(missing: 1, isOnThisMac: true, folder: nil)) {
+        #expect {
             try repository.restore([test.source], from: id, into: target)
+        } throws: {
+            guard case .notEnoughSpace(let missing, true, nil) = $0 as? RestoreError else {
+                return false
+            }
+            return missing > 60_000_000
         }
         #expect(!FileManager.default.fileExists(atPath: unfinished.path))
         #expect(!FileManager.default.fileExists(atPath: target.path))

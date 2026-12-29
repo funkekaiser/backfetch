@@ -54,15 +54,21 @@ extension Repository {
                 ? RestoreError.folderExists(target) as any Error
                 : RestoreFolderProblem.notMade(failure, in: folder.deletingLastPathComponent())
         }
-        // From here on, it can also be stopped for lack of space.
         let room = RoomForRestore(in: target, measure: spaceForRestore)
         var repository = self
         repository.restic.onOutput = { [onOutput = restic.onOutput] line in
             onOutput(line)
-            room.record(line)
+            if let progress = RestoreProgress(line: line) { room.expect(progress.totalBytes) }
         }
         repository.shouldStop = { [shouldStop] in shouldStop() ?? room.reasonToStop() }
         do {
+            // Before the restore, because restic takes all the space of a file as soon as it makes it, and says only
+            // later how large everything is.
+            if room.isKnown {
+                room.expect(
+                    try total(ofRestoring: snapshotID, includeFile: includeFile.path, to: target))
+            }
+            // From here on, it can also be stopped for lack of space, also before it begins.
             let (exit, lines) = try repository.output(
                 lockArguments
                     + ResticArguments.restore(
@@ -89,6 +95,21 @@ extension Repository {
         }
     }
 
+    /// How large everything is together. If restic cannot tell, that is no reason to stop: the restore then says why.
+    private func total(
+        ofRestoring snapshotID: String, includeFile: String, to target: String
+    ) throws -> Int64 {
+        var repository = self
+        repository.restic.onOutput = { _ in }
+        // Without a lock, because it only calculates. If something is missing for that, the restore has a lock and says so.
+        let (_, lines) = try repository.output(
+            ["--no-lock"]
+                + ResticArguments.restore(
+                    snapshotID: snapshotID, includeFile: includeFile, target: target, isDryRun: true
+                ))
+        return RestoreProgress.totalBytes(ofDryRun: lines) ?? 0
+    }
+
     /// Compares the name as it is stored, because most Mac disks also find "FOTOS" if there is
     /// only "Fotos". Does not follow a link.
     private static func isRestored(_ path: String, in target: String) -> Bool {
@@ -112,15 +133,15 @@ private final class RoomForRestore: Sendable {
         before = measure(folder)
     }
 
+    /// Whether the free space could be measured.
+    var isKnown: Bool { before != nil }
     var isOnThisMac: Bool { before?.isOnThisMac == true }
     /// How many bytes too few there were when it was stopped for that.
     var missing: Int64? { state.withLock { $0.missing } }
 
-    /// Takes a line from restic. The total grows for a moment, while restic looks through the folders.
-    func record(_ line: String) {
-        if let progress = RestoreProgress(line: line) {
-            state.withLock { $0.total = progress.totalBytes }
-        }
+    /// So many bytes will be restored.
+    func expect(_ total: Int64) {
+        state.withLock { $0.total = max($0.total, total) }
     }
 
     func reasonToStop() -> String? {

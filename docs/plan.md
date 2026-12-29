@@ -45,7 +45,7 @@ Store, whose sandbox conflicts with backing up the whole home folder.
 - **One repository, one Mac, one user account.** Otherwise two Macs with copied settings could replace each
   other's backups. So a new Mac starts a new repository.
 - A restore goes into a new folder and never overwrites anything. If something is missing or damaged, the name of the
-  folder says so. It stops before it fills the disk of this Mac.
+  folder says so. It does not begin if it would fill the disk of this Mac.
 - Only files that were iCloud-only before the backup are evicted again (the local copy is removed), and only
   once restic has finished them and if they have not changed.
 - Passwords and keys are never in arguments, logs or settings. The exception is the SSH key: ssh needs a

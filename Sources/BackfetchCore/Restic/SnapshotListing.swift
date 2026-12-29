@@ -64,6 +64,13 @@ extension RestoreProgress {
             bytesDone: status.bytesRestored ?? 0, totalBytes: status.totalBytes ?? 0)
     }
 
+    /// How large everything is, from what `restic restore --json --dry-run` printed. Nil if it did not say so.
+    public static func totalBytes(ofDryRun lines: [String]) -> Int64? {
+        lines.lazy.compactMap { try? JSONDecoder().decode(Status.self, from: Data($0.utf8)) }
+            .last { $0.messageType == "summary" }
+            .map { $0.totalBytes ?? 0 }
+    }
+
     private struct Status: Decodable {
         var messageType: String
         // restic leaves out counters that are zero.

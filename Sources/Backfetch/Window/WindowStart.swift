@@ -19,7 +19,8 @@ enum WindowStart {
             let backend = try Live.backend()
             run(
                 backend: backend, second: try Live.backend(for: .second),
-                mac: RealMac(home: backend.home, showsNotifications: Live.showsNotifications))
+                mac: RealMac(home: backend.home, showsNotifications: Live.showsNotifications),
+                newVersion: NewVersion(current: AppVersion.number))
         } catch {
             // Without its folder it can do nothing, not even show how things are.
             let alert = NSAlert()
@@ -32,9 +33,12 @@ enum WindowStart {
     }
 
     /// - Parameter second: for the second place, also while there is none.
-    static func run(backend: any Backend, second: any Backend, mac: any Mac) -> Never {
+    static func run(backend: any Backend, second: any Backend, mac: any Mac, newVersion: NewVersion)
+        -> Never
+    {
         let app = NSApplication.shared
-        let controller = AppController(backend: backend, second: second, mac: mac)
+        let controller = AppController(
+            backend: backend, second: second, mac: mac, newVersion: newVersion)
         app.delegate = controller
         // Only in the menu bar, not in the Dock.
         app.setActivationPolicy(.accessory)

@@ -15,6 +15,7 @@ struct MenuView: View {
     var open: (AppWindow, Place) -> Void
     var showSheet: () -> Void
     var quit: () -> Void
+    var newVersion: NewVersion?
     /// So that all of it is on the screen.
     var maxHeight = Double.infinity
 
@@ -95,6 +96,17 @@ struct MenuView: View {
             if !hasTwo { ProblemRows(model: first, open: open) }
             ForEach(places.restorable, id: \.place) { model in
                 Button("\(model.restoreTitle)…") { open(.restore, model.place) }
+            }
+            if let version = newVersion?.available, let page = newVersion?.page {
+                HStack {
+                    Text("Version \(version) is available").textStyle(.small)
+                        .foregroundStyle(Palette.secondaryText)
+                    Spacer()
+                    Link("Open Page", destination: page).buttonStyle(.small)
+                        .accessibilityHint(
+                            "Shows this version on GitHub, where you can download it.")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 3)
             }
             if isSetUp {
                 Button("Settings…") { open(.settings, .first) }.keyboardShortcut(",")

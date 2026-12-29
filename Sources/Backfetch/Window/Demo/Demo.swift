@@ -23,7 +23,9 @@
                         scene: scene.inSecondPlace,
                         configuration: try DemoData.onServer(sizeLimit: 200_000_000_000),
                         first: first)
-                    WindowStart.run(backend: first, second: second, mac: DemoMac())
+                    WindowStart.run(
+                        backend: first, second: second, mac: DemoMac(),
+                        newVersion: NewVersion(madeUp: "1.2.3"))
                 } catch {
                     fputs("\(words(for: error))\n", stderr)
                     exit(EXIT_FAILURE)

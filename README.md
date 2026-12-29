@@ -96,6 +96,11 @@ These places in the home folder are left out with either choice:
 | `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
 | `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |
 
+## New versions
+
+Once a day, the app asks GitHub for the number of the latest version, so that the menu can say if there is a newer one.
+It sends nothing about you or your Mac, but GitHub sees your IP address.
+
 ## Removing Backfetch
 
 1. In the settings, click "Turn Backfetch Off…". This ends the hourly backups and the opening at login.

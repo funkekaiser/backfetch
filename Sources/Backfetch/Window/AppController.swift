@@ -7,6 +7,7 @@ import SwiftUI
 final class AppController: NSObject, NSApplicationDelegate {
     private let places: Places
     private let mac: any Mac
+    private let newVersion: NewVersion
     private let popover = NSPopover()
     private lazy var menu = NSHostingController(rootView: menuView(on: NSScreen.main))
     private var statusItem: NSStatusItem?
@@ -22,8 +23,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         var place: Place
     }
 
-    init(backend: any Backend, second: any Backend, mac: any Mac) {
+    init(backend: any Backend, second: any Backend, mac: any Mac, newVersion: NewVersion) {
         self.mac = mac
+        self.newVersion = newVersion
         places = Places(
             first: AppModel(backend: backend, mac: mac),
             second: AppModel(place: .second, backend: second, mac: mac))
@@ -53,6 +55,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             places.watch()
             if places.first.state == .known(.notSetUp) { open(.setup) }
         }
+        newVersion.watch()
     }
 
     /// Opening the app again, for example in Finder, shows the menu.
@@ -96,7 +99,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         MenuView(
             places: places, open: { [weak self] in self?.open($0, $1) },
             showSheet: { [weak self] in self?.showSheet() },
-            quit: { NSApp.terminate(nil) },
+            quit: { NSApp.terminate(nil) }, newVersion: newVersion,
             // The arrow takes some of it, and there is a little space below.
             maxHeight: (screen?.visibleFrame.height ?? 800) - 40)
     }

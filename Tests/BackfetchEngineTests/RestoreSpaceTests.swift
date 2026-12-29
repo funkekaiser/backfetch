@@ -94,4 +94,98 @@ struct RestoreSpaceTests {
         #expect(!FileManager.default.fileExists(atPath: target.path))
         withExtendedLifetime(disk) {}
     }
+
+    // MARK: - To a place without enough space
+
+    /// Backs up 60 MB, and returns the repository, slow enough to be stopped in between, and the backup.
+    private func backUpMuch() throws -> (Repository, snapshotID: String) {
+        var repository = try test.setUp()
+        try scratch.writeRandomFile("source/large", megabytes: 60)
+        #expect(try test.job.run().lastAttempt?.outcome == .complete(vanished: []))
+        let id = try #require(try repository.snapshots().first).id
+        // 30 seconds, because a busy Mac can be late with stopping it.
+        repository.restic.executable = try scratch.wrappedRestic(
+            #"set -- --limit-download 2000 "$@""#)
+        repository.restic.environment["RESTIC_PROGRESS_FPS"] = "1"
+        return (repository, id)
+    }
+
+    /// Otherwise restic would go on until the last byte, and leave files that are cut off.
+    @Test func stopsAtOnceIfTheFilesDoNotFit() throws {
+        let (repository, id) = try backUpMuch()
+        let disk = try TestDisk(in: scratch.url, megabytes: 40)
+        let place = scratch.url.appending(path: "small")
+        try disk.attach(at: place)
+        let free = try #require(Volumes.space(at: place.path)).free
+        #expect {
+            try repository.restore([test.source], from: id, into: place.appending(path: "restored"))
+        } throws: {
+            guard case .notEnoughSpace(let missing, _, let folder) = $0 as? RestoreError else {
+                return false
+            }
+            // It says where the first files are, or that there are none.
+            let unfinished = place.path + "/restored (not finished)"
+            return missing > 15_000_000 && missing < 65_000_000 - free / 2
+                && folder?.path
+                    == (FileManager.default.fileExists(atPath: unfinished) ? unfinished : nil)
+        }
+        #expect(try #require(Volumes.space(at: place.path)).free > 1_000_000)
+        #expect(!FileManager.default.fileExists(atPath: place.path + "/restored"))
+        withExtendedLifetime(disk) {}
+    }
+
+    /// Without free space, macOS and our own job no longer work.
+    @Test func leavesSomeSpaceOnThisMac() throws {
+        var (repository, id) = try backUpMuch()
+        let isFilling = Mutex(false)
+        let place = scratch.url.path
+        repository.spaceForRestore = { folder in
+            #expect(folder.hasPrefix(place))
+            return .init(
+                free: isFilling.withLock { $0 } ? 1_999_999_999 : 3_000_000_000, isOnThisMac: true)
+        }
+        let unfinished = RestoreResult.unfinished(target)
+        // As if other programs took it meanwhile.
+        repository.restic.onOutput = {
+            if RestoreProgress(line: $0) != nil { isFilling.withLock { $0 = true } }
+        }
+        #expect(
+            throws: RestoreError.notEnoughSpace(missing: 1, isOnThisMac: true, folder: unfinished)
+        ) {
+            try repository.restore([test.source], from: id, into: target)
+        }
+        #expect(FileManager.default.fileExists(atPath: unfinished.path))
+
+        // Now it is known before the start.
+        try FileManager.default.removeItem(at: unfinished)
+        #expect(throws: RestoreError.notEnoughSpace(missing: 1, isOnThisMac: true, folder: nil)) {
+            try repository.restore([test.source], from: id, into: target)
+        }
+        #expect(!FileManager.default.fileExists(atPath: unfinished.path))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
+    /// Such as a USB stick.
+    @Test func smallFilesFitOnASmallDisk() throws {
+        let repository = try test.setUp()
+        #expect(try test.job.run().lastAttempt?.outcome == .complete(vanished: []))
+        let id = try #require(try repository.snapshots().first).id
+        let disk = try TestDisk(in: scratch.url)
+        let place = scratch.url.appending(path: "small")
+        try disk.attach(at: place)
+        #expect(
+            try repository.restore([test.source], from: id, into: place.appending(path: "restored"))
+                == .complete)
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test func knowsTheDiskOfThisMac() throws {
+        #expect(Volumes.spaceForRestore(at: NSHomeDirectory())?.isOnThisMac == true)
+        #expect(Volumes.spaceForRestore(at: scratch.path(of: "nowhere")) == nil)
+        let disk = try TestDisk(in: scratch.url)
+        let place = scratch.url.appending(path: "small")
+        try disk.attach(at: place)
+        #expect(Volumes.spaceForRestore(at: place.path)?.isOnThisMac == false)
+        withExtendedLifetime(disk) {}
+    }
 }

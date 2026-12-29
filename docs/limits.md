@@ -89,6 +89,12 @@ message. The next backup has it, if it is in its place then.
   it.
 - **It was not tested with a real server or in every program.**
 
+## Restoring
+
+- **2 GB stay free on this Mac.** If what you restore does not fit beside that, Backfetch stops and says how much is
+  missing. On another disk, only the files themselves have to fit. Space that macOS could still free by itself, for example
+  from local Time Machine snapshots, does not count.
+
 ## Damage and access
 
 - **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are

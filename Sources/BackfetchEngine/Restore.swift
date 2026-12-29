@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Synchronization
 
 extension Repository {
     /// Restores files and folders from one snapshot into a new folder.
@@ -10,6 +11,8 @@ extension Repository {
     /// The folder gets its name at the end. Until then, and for good if the restore is stopped or cut short, it
     /// is called ``RestoreResult/unfinished(_:)``, because the last files in it can be cut off. If something is missing,
     /// it becomes ``RestoreResult/withGaps(_:)``. ``RestoreResult/location(for:)`` says which.
+    ///
+    /// Ends with ``RestoreError/notEnoughSpace(missing:isOnThisMac:folder:)`` as soon as it is known that the files do not fit.
     ///
     /// - Parameters:
     ///   - paths: absolute paths, spelled as in the snapshot. A folder includes its contents.
@@ -51,8 +54,16 @@ extension Repository {
                 ? RestoreError.folderExists(target) as any Error
                 : RestoreFolderProblem.notMade(failure, in: folder.deletingLastPathComponent())
         }
+        // From here on, it can also be stopped for lack of space.
+        let room = RoomForRestore(in: target, measure: spaceForRestore)
+        var repository = self
+        repository.restic.onOutput = { [onOutput = restic.onOutput] line in
+            onOutput(line)
+            room.record(line)
+        }
+        repository.shouldStop = { [shouldStop] in shouldStop() ?? room.reasonToStop() }
         do {
-            let (exit, lines) = try output(
+            let (exit, lines) = try repository.output(
                 lockArguments
                     + ResticArguments.restore(
                         snapshotID: snapshotID, includeFile: includeFile.path, target: target))
@@ -70,8 +81,11 @@ extension Repository {
             }
             return result
         } catch {
-            rmdir(target)
-            throw error
+            let isEmpty = rmdir(target) == 0
+            guard let missing = room.missing else { throw error }
+            throw RestoreError.notEnoughSpace(
+                missing: missing, isOnThisMac: room.isOnThisMac,
+                folder: isEmpty ? nil : RestoreResult.unfinished(folder))
         }
     }
 
@@ -81,6 +95,42 @@ extension Repository {
         let stored = try? URL(filePath: target + path).resourceValues(forKeys: [.canonicalPathKey])
         guard let stored = stored?.canonicalPath else { return false }
         return path == "/" || stored.hasSuffix(path)
+    }
+}
+
+/// Watches whether what restic is about to restore fits into the folder. See ``RestoreSpace``.
+private final class RoomForRestore: Sendable {
+    private let folder: String
+    private let measure: @Sendable (String) -> RestoreSpace?
+    /// Measured before restic writes anything.
+    private let before: RestoreSpace?
+    private let state = Mutex<(total: Int64, missing: Int64?)>((0, nil))
+
+    init(in folder: String, measure: @escaping @Sendable (String) -> RestoreSpace?) {
+        self.folder = folder
+        self.measure = measure
+        before = measure(folder)
+    }
+
+    var isOnThisMac: Bool { before?.isOnThisMac == true }
+    /// How many bytes too few there were when it was stopped for that.
+    var missing: Int64? { state.withLock { $0.missing } }
+
+    /// Takes a line from restic. The total grows for a moment, while restic looks through the folders.
+    func record(_ line: String) {
+        if let progress = RestoreProgress(line: line) {
+            state.withLock { $0.total = progress.totalBytes }
+        }
+    }
+
+    func reasonToStop() -> String? {
+        guard let before else { return nil }
+        // On another disk, what is free later does not count. Not asked, because a network drive may not answer.
+        let now = before.isOnThisMac ? measure(folder) ?? before : before
+        return state.withLock {
+            $0.missing = before.missing(for: $0.total, now: now)
+            return $0.missing == nil ? nil : "not enough space"
+        }
     }
 }
 

@@ -20,6 +20,8 @@ public struct Repository: Sendable {
     ///
     /// Also off for a restore from a disk that is too full for a lock.
     var mayLock = true
+    /// The space where a restore writes to, or nil if it cannot be measured, which is no reason to stop.
+    var spaceForRestore: @Sendable (_ folder: String) -> RestoreSpace? = Volumes.spaceForRestore
 
     /// Creates a value. Nothing is started yet.
     public init(restic: ResticRunner) {

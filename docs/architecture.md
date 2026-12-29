@@ -234,6 +234,9 @@ Every restore makes a new folder. While it runs, and for good if it is stopped, 
 something is missing or damaged at the end, it ends with "(incomplete)", because a damaged or cut-off file has its right
 name, size and date. Only a complete one gets the plain name. `RestoreResult.location` says which.
 
+restic says at the beginning how large everything is together. If that does not fit, the restore is stopped at once,
+before the disk is full. On this Mac, 2 GB have to stay free, as with downloads for a backup (`RestoreSpace`).
+
 ## All versions of a file
 
 `VersionsModel` asks `StoredBackups.versions` for them, for the backups of this Mac and of another one alike. That

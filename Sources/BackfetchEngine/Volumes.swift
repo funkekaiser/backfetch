@@ -168,6 +168,14 @@ public enum Volumes {
             size: Int64(info.f_blocks) * Int64(info.f_bsize))
     }
 
+    /// The same for a restore. Nil also if it cannot be found out whether that is the disk of this Mac.
+    static func spaceForRestore(at path: String) -> RestoreSpace? {
+        guard let space = space(at: path),
+            let isOnThisMac = try? areOnSameVolume(path, NSHomeDirectory())
+        else { return nil }
+        return .init(free: space.free, isOnThisMac: isOnThisMac)
+    }
+
     /// The size of all files in this folder that were written since then. The free space would not tell, because
     /// other programs change it as well. Two seconds earlier count too, because some file systems, such as HFS+
     /// and FAT, round the dates down.

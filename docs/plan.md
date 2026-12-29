@@ -22,8 +22,9 @@ be built, in this order:
 1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
-3. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
-   when a share disappears during a backup, and how the Mac connects to it again.
+3. **Network shares (SMB) as a place for backups.** The connection is built and tested with a server on the same Mac, but
+   nothing uses it yet, and setup refuses them. Next comes [a try with a real server](try-share.md), because only that shows
+   what macOS asks.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.

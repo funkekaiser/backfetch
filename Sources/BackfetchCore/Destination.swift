@@ -234,7 +234,7 @@ extension Destination {
 }
 
 /// The checks that several kinds of destination share.
-private enum Check {
+enum Check {
     /// Whether `text` has only ASCII letters, digits and `extra`, and could not be taken for an
     /// option.
     static func name(_ text: String, extra: String) -> Bool {
@@ -268,8 +268,7 @@ private enum Check {
 
     /// The path without slashes at either end or doubled ones.
     static func path(_ path: String) throws -> String {
-        guard !path.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
-        else {
+        guard !hasControlCharacter(path) else {
             throw InvalidDestination(
                 "The folder name contains a line break or another invisible character.")
         }
@@ -278,6 +277,10 @@ private enum Check {
             throw InvalidDestination("The folder may not contain the parts \".\" or \"..\".")
         }
         return parts.joined(separator: "/")
+    }
+
+    static func hasControlCharacter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.properties.generalCategory == .control }
     }
 
     static func bracketed(_ host: String) -> String { host.contains(":") ? "[\(host)]" : host }

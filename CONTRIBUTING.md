@@ -8,8 +8,9 @@ and confirms that they have the right to do so.
 
 ## Setup
 
-You need a Mac with macOS 15 or later, Xcode with Swift 6, and `brew install shellcheck rclone`. rclone
-plays the SFTP and S3 server in the tests; without it, those tests are skipped.
+You need a Mac with macOS 15 or later, Xcode with Swift 6, and `brew install shellcheck rclone samba`. rclone
+plays the SFTP and S3 server in the tests, and Samba the server with shared folders. Without them, those tests are skipped.
+`TEST_SAMBA` can name another folder with Samba.
 
 ```sh
 make hooks    # once per clone: checks before each commit and push
@@ -20,6 +21,7 @@ make help     # all targets
 swift run Backfetch --demo    # the app with made-up data; it touches none of your files
 scripts/try-out.sh start      # the app with made-up files and real backups, see docs/try-out.md
 scripts/try-volume.sh         # made-up backups as a volume in Finder
+scripts/try-share.sh          # a real server with a shared folder, see docs/try-share.md
 make screenshots              # every window as a picture, in build/screenshots
 ```
 

@@ -2,11 +2,11 @@ import Darwin
 import Foundation
 
 /// Runs the small programs that come with macOS. They print far less than fits into a pipe.
-enum Tool {
-    struct Result {
-        var code: Int32
-        var output: String
-        var errors: String
+package enum Tool {
+    package struct Result {
+        package var code: Int32
+        package var output: String
+        package var errors: String
     }
 
     /// - Parameter timeout: in seconds. After that, the program is killed.

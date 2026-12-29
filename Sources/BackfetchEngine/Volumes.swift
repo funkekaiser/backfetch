@@ -182,7 +182,8 @@ public enum Volumes {
         return sum
     }
 
-    private struct FileSystem {
+    /// A mounted volume, as macOS lists it.
+    struct FileSystem {
         var id: fsid_t
         var mountPoint: String
         var isLocal: Bool
@@ -190,11 +191,14 @@ public enum Volumes {
         var isSnapshot: Bool
         /// Such as "/dev/disk3s5", or the address of a network drive.
         var device: String
+        /// Such as "apfs" or "smbfs".
+        var type: String
 
         init(_ info: statfs) {
             id = info.f_fsid
             mountPoint = Self.text(info.f_mntonname)
             device = Self.text(info.f_mntfromname)
+            type = Self.text(info.f_fstypename)
             isLocal = info.f_flags & UInt32(MNT_LOCAL) != 0
             isReadOnly = info.f_flags & UInt32(MNT_RDONLY) != 0
             isSnapshot = info.f_flags & UInt32(MNT_SNAPSHOT) != 0
@@ -207,7 +211,8 @@ public enum Volumes {
         }
     }
 
-    private static func mounted() throws -> [FileSystem] {
+    /// All volumes. Never waits for a server.
+    static func mounted() throws -> [FileSystem] {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count >= 0 else { throw POSIXFailure("getfsstat") }
         // Room for disks that are connected between the two calls.

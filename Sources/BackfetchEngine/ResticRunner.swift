@@ -1,3 +1,4 @@
+import BackfetchCore
 import Darwin
 import Foundation
 import Synchronization
@@ -20,6 +21,9 @@ public struct ResticRunner: Sendable {
     public var options: [String] = []
     /// Where restic runs, or nil for our own folder. For SFTP, ssh finds its settings there.
     public var workingDirectory: URL?
+    /// The connection, if the repository is in a shared folder. While its server is silent, restic does not even end when
+    /// it is killed.
+    package var share: ShareMount?
     /// How many seconds restic may take to stop by itself before it is killed. Asked when it is told to stop.
     var timeToStop: @Sendable () -> TimeInterval = { Self.usualTimeToStop }
     /// With a slow connection, restic was seen to need 12 to 30 seconds. If it is killed, unfinished files stay in the
@@ -49,6 +53,8 @@ public struct ResticRunner: Sendable {
         public var code: Int32
         /// Why we stopped it, or nil if it ended by itself.
         public var stopReason: String?
+        /// False if it was killed, but macOS still holds it up on a shared folder. It does nothing any more.
+        var hasEnded = true
     }
 
     /// Runs one command and waits until it ends. Blocks the calling thread.
@@ -66,18 +72,18 @@ public struct ResticRunner: Sendable {
         if timeToStop() <= 0, let reason = shouldStop() {
             return Exit(code: 128 + SIGINT, stopReason: reason)
         }
-        let process = try ChildProcess(
-            executable: executable.path, arguments: ["--repo", repository] + options + arguments,
-            environment: childEnvironment(), workingDirectory: workingDirectory?.path)
+        let process = try start(["--repo", repository] + options + arguments)
 
         // Both streams must be read at the same time, or restic blocks when one of them is full.
-        let gate = Mutex(())
+        let gate = Mutex(true)
         let activity = Mutex((busyReaders: 0, last: ContinuousClock.now))
         let setBusy: @Sendable (Bool) -> Void = { isBusy in
             activity.withLock { $0 = ($0.busyReaders + (isBusy ? 1 : -1), .now) }
         }
-        let deliver: @Sendable (String) -> Void = { line in
-            gate.withLock { _ in
+        let deliver: @Sendable (String) -> Void = { [share] line in
+            if let share, ResticFailure.isTroubleAtDestination(line) { share.recordInterruption() }
+            gate.withLock { isOpen in
+                guard isOpen else { return }
                 onOutput(line)
                 onLine(line)
             }
@@ -89,14 +95,26 @@ public struct ResticRunner: Sendable {
 
         var stopReason: String?
         var killTime: ContinuousClock.Instant?
+        var endOfPatience: ContinuousClock.Instant?
         while !process.waitForExit(seconds: 1) {
             if let killTime {
+                guard ContinuousClock.now >= killTime else { continue }
+                if let endOfPatience, ContinuousClock.now >= endOfPatience {
+                    // Later lines must not reach anybody who has already moved on.
+                    gate.withLock { $0 = false }
+                    return Exit(code: 128 + SIGKILL, stopReason: stopReason, hasEnded: false)
+                }
                 // restic can ignore SIGINT while a read is blocked.
-                if ContinuousClock.now >= killTime { process.send(SIGKILL) }
-            } else if let reason = shouldStop() {
+                process.send(SIGKILL)
+                if let share, endOfPatience == nil, !process.waitForExit(seconds: 1) {
+                    share.force()
+                    endOfPatience = .now + .seconds(share.limits.killing)
+                }
+            } else if let reason = shouldStop() ?? share?.reasonToStop() {
                 stopReason = reason
                 process.send(SIGINT)
-                killTime = .now + .seconds(timeToStop())
+                let limit = share.map { min($0.limits.stopping, timeToStop()) } ?? timeToStop()
+                killTime = .now + .seconds(limit)
             }
         }
         let exitTime = ContinuousClock.now
@@ -111,6 +129,18 @@ public struct ResticRunner: Sendable {
             }
         }
         return Exit(code: process.exitCode, stopReason: stopReason)
+    }
+
+    private func start(_ arguments: [String]) throws -> ChildProcess {
+        let environment = childEnvironment()
+        if let share {
+            return try share.start(
+                executable: executable.path, arguments: arguments, environment: environment,
+                workingDirectory: workingDirectory?.path)
+        }
+        return try ChildProcess(
+            executable: executable.path, arguments: arguments, environment: environment,
+            workingDirectory: workingDirectory?.path)
     }
 
     private func childEnvironment() -> [String: String] {

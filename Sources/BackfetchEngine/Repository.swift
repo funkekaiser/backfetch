@@ -326,6 +326,7 @@ public struct Repository: Sendable {
     /// so, but keep trying for 15 minutes to create a lock there.
     var isReadOnly: Bool {
         let folder = restic.repository.trimmingPrefix("local:")
+        if let share = restic.share { return share.isReadOnly(folder + "/locks") }
         guard folder.hasPrefix("/"), access(folder + "/locks", W_OK) != 0 else { return false }
         return errno == EROFS || errno == EACCES
     }

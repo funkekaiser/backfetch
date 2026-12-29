@@ -171,6 +171,31 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - **Disks:** a cloned disk has the same volume UUID. Free space "for important usage" is wrong for our
   purpose, and 0 on external disks.
 
+## Shared folders
+
+Tested 2026-12-29 with Samba 4.25.4 on the same Mac, from Terminal unless something else is said. Not tested yet: a real
+server.
+
+- **The share is disconnected during a backup, and its empty folder is removed:** restic makes the folder again, writes to this
+  Mac and ends with 0. The server has no snapshot. If the folder stays and nobody can write in it, restic ends with 1 and
+  nothing is written here. A test does both ends of this.
+- **The server loses a snapshot that it had confirmed:** over the same connection, `snapshots --no-cache` still shows it for
+  up to a minute. Over a new one, it is an error.
+- **The server crashes during a backup and loses data files that it had confirmed:** once it is back, restic goes on and ends
+  with 0, and the snapshot can be read over a new connection too. Only `check` finds it. restic had said "returned error,
+  retrying". Sometimes it does not try again, because the server no longer has a file that was being written: then it says
+  "Save(…) failed: … no such file or directory" and ends with 1.
+- **A silent server** holds up restic without a limit, and SIGKILL does not end it. `umount -f` does, after seconds or
+  minutes, and goes on if it is killed itself. Until it is through, even asking whether the folder exists hangs.
+- **Codes of NetFS:** 80 for a wrong login, 60 within a second for an unknown share, 61 if nothing listens, 65 if there is no
+  such server. While this Mac is signed in to the same server otherwise, a wrong password is accepted.
+- NetFS connects a shared folder of the same Mac also without `kNetFSAllowLoopbackKey`. So it does not keep anybody from
+  saving backups on the same disk.
+- NetFS does not keep the dispatch queue for its answer alive. If we do not either, the program crashes.
+- **An app that was opened by macOS** could connect the share, but its first `mkdir` there was held up for as long as we
+  waited, 80 seconds, without a server problem. Most likely macOS was asking about network volumes. Started from Terminal,
+  the same program was not held up. SIGKILL ends such a wait, unlike one for a silent server.
+
 ## macOS permissions and Keychain
 
 Tested on macOS 27.3.1 with small apps signed with a self-signed certificate.

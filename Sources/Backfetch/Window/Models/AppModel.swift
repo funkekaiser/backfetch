@@ -254,16 +254,18 @@ final class AppModel {
         watch()
     }
 
-    /// Not while files from there are being restored.
+    /// Not while files from there are being restored, or before the user has seen what became of that.
     func canRemove(_ destination: DestinationModel) -> Bool {
         switching == nil && destination.switching == nil
-            && !(restore.source === destination && restore.isRunning)
+            && !(restore.source === destination && restore.isOccupied)
     }
 
     /// What the button for that says next to the pointer.
     func removeHelp(_ destination: DestinationModel?) -> String {
-        if let destination, restore.source === destination, restore.isRunning {
-            return "Files are being restored from this location, so it cannot be removed now"
+        if let destination, restore.source === destination, restore.isOccupied {
+            return restore.isRunning
+                ? "Files are being restored from this location, so it cannot be removed now"
+                : "You have not seen the result of the last restore from this location. Open “Restore” in the menu first"
         }
         return "Remove the selected backup location"
     }

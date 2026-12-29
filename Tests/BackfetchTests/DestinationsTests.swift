@@ -400,15 +400,23 @@ struct DestinationsTests {
             #expect(mac.notices.map(\.title) == [title])
             #expect(mac.notices.map(\.identifier) == ["restore"])
             #expect(app.restore.menuTitle == row)
+            #expect(app.restore.hasUnseenProblem == (title != "Your files are back"))
             #expect(app.quitText.contains("You have not seen the result of your last restore"))
             // Setting up again must not hide it.
             let model = app.restore.model
+            #expect(app.restore.isOccupied)
             app.restore.open(backend)
             #expect(app.restore.model === model && app.restore.hasWork)
+            // Nor must a removal, also if it does not work.
+            #expect(app.canRemove(app.destinations[0]) && !app.canRemove(app.destinations[1]))
+            #expect(app.removeHelp(app.destinations[1]).contains("have not seen the result"))
+            await app.remove(app.destinations[1])
+            #expect(app.restore.model === model && app.destinations.count == 3)
 
             app.restore.open(app.destinations)
             #expect(app.restore.model === model && app.restore.menuTitle == "Restore…")
-            #expect(!app.quitText.contains("restore"))
+            #expect(!app.quitText.contains("restore") && !app.restore.hasUnseenProblem)
+            #expect(!app.restore.isOccupied && app.canRemove(app.destinations[1]))
             app.restore.close()
             #expect(app.restore.model == nil && mac.notices.count == 1)
         }
@@ -433,6 +441,8 @@ struct DestinationsTests {
         work.cancel()
         await work.value
         #expect(restore.work.title == "The restore was stopped" && mac.notices.isEmpty)
+        #expect(app.restore.menuTitle == "Restore: stopped…")
+        #expect(!app.quitText.contains("restore") && app.canRemove(app.destinations[1]))
     }
 
     private func restoreWithoutWindow(

@@ -32,8 +32,18 @@ final class RestoreChoice {
     /// Whether there is something to go back to, although the window may be closed.
     var hasWork: Bool { model.map { $0.work != .none } ?? false }
 
-    /// Whether a restore has ended while its window was closed.
-    var hasUnseenResult: Bool { model?.isWindowClosed == true && !isRunning }
+    /// Whether a restore has ended while its window was closed. Whoever has stopped it knows that.
+    var hasUnseenResult: Bool {
+        guard let model, model.isWindowClosed else { return false }
+        switch model.work {
+        case .done, .failed: return true
+        case .none, .running, .stopped: return false
+        }
+    }
+
+    /// Whether a restore runs or has a result that nobody has seen. Until then, nothing may take its place, because the
+    /// result is nowhere else.
+    var isOccupied: Bool { isRunning || hasUnseenResult }
 
     /// Whether that restore did not get everything.
     var hasUnseenProblem: Bool {
@@ -92,7 +102,7 @@ final class RestoreChoice {
     /// Shows other backups than those of this Mac, until the window is closed. A restore that is still running, or
     /// whose result nobody has seen, stays there instead.
     func open(_ others: any StoredBackups) {
-        guard !isRunning, !hasUnseenResult else { return }
+        guard !isOccupied else { return }
         close()
         model = RestoreModel(backups: others, mac: mac)
     }

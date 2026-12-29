@@ -234,6 +234,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .setup:
             let setup = SetupModel(
                 backend: app.backend, mac: mac, current: app.settings, isAfterDamage: app.isDamaged,
+                onChooseExisting: { [weak self] in
+                    // First, because it would stay in the window, and the key would be typed for nothing.
+                    if self?.app.restore.isOccupied == true { self?.open(.restore) }
+                },
                 onOpen: { [weak self] in self?.restore(from: $0) },
                 onFinish: { [app] in await app.added($0.id, jobProblem: $0.jobProblem) })
             self.setup = setup

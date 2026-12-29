@@ -41,6 +41,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - An unchanged backup of 200,000 small files took 6.6 s and added 4 to 12 KB.
 - An interrupted first backup leaves no snapshot: everything is read again, and nearly all of it stored
   again if it ran for less than about 10 minutes.
+- If SIGINT comes when `backup` has saved its snapshot but not yet ended, it can exit with 130 although it has printed
+  the summary and the snapshot is there (6 of 40 tries, tested on 2026-12-29).
 - restic never returns to a file after reporting it as finished.
 - If an unchanged file can no longer be opened, `backup` says "incomplete metadata" and exits with 3, but
   the snapshot has the contents from the parent.

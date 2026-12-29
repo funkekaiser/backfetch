@@ -95,13 +95,14 @@ struct BackupPass: Sendable {
         evictions.finish()
 
         let (report, inUse) = state.withLock { ($0.report, $0.inUse) }
-        if let reason = exit.stopReason {
-            return Outcome(
-                result: .failed(reason: reason), suggestsDamage: report.suggestsDamage)
-        }
+        // The stop can come when the snapshot is saved already. restic then ends with 130 instead of 0 if it is
+        // still removing its lock. Without a snapshot, the backup has failed with any code.
+        let exitCode = exit.stopReason != nil && exit.code == 130 ? 0 : exit.code
         let vanished = report.pathsToCheck.filter(Self.isGone)
+        var result = report.result(exitCode: exitCode, vanished: vanished)
+        if let reason = exit.stopReason, case .failed = result { result = .failed(reason: reason) }
         return Outcome(
-            result: report.result(exitCode: exit.code, vanished: vanished),
+            result: result,
             suggestsDamage: report.suggestsDamage, inUse: inUse.sorted())
     }
 

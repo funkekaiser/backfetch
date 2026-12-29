@@ -390,6 +390,24 @@ struct SetupModelTests {
         await backend.set(room: nil)
         await model.checkDisk(isNew: true)
         #expect(model.step == .space && !model.isDiskLargeEnough && !model.isDiskTooSmall)
+        #expect(model.diskResult?.contains("how much space is free") == true)
+    }
+
+    /// The page shows this text, and VoiceOver reads it when it changes.
+    @Test func saysWhatTheComparisonMeans() async {
+        let model = await modelWithASmallDisk()
+        #expect(model.diskResult?.contains("only has room for about") == true)
+        await model.leaveOut(paths: [path("Movies")])
+        #expect(model.diskResult?.hasSuffix("You can continue.") == true)
+        await backend.set(unmeasured: [path("In iCloud")])
+        await model.checkDisk(isNew: true)
+        #expect(model.diskResult?.contains("at least") == true)
+        #expect(model.diskResult?.contains("You can continue") == false)
+        await backend.set(filesSize: nil)
+        await model.checkDisk(isNew: true)
+        #expect(model.diskResult?.contains("size was not measured") == true)
+        await model.back()
+        #expect(model.diskResult == nil)
     }
 
     @Test func measuringTheFilesForADiskCanBeCancelledOrFail() async {
@@ -460,6 +478,76 @@ struct SetupModelTests {
         var expected = try #require(settings.selection)
         try expected.leaveOut(path("Movies"), home: mac.home)
         #expect(await backend.calls.last == .finishSetup(typed, expected, sizeLimit: nil))
+    }
+
+    /// For a further destination, no other page shows what was left out, and it counts for all of them. The next place may
+    /// not need it.
+    @Test(arguments: [SetupModel.Kind.disk, .s3])
+    func whatWasLeftOutForASmallDiskIsForgottenWithThatDisk(next: SetupModel.Kind) async throws {
+        let settings = try BackupSettings.madeUp(DemoData.destinations(1))
+        await backend.set(settings)
+        let model = await modelWithASmallDisk(current: settings)
+        await model.leaveOut(paths: [path("Movies")])
+        await model.back()
+        #expect(model.step == .destination)
+        await backend.set(room: 2_000_000_000)
+        if next == .s3 { fillInStorage(model) }
+        await model.next()
+        #expect(model.selection == settings.selection)
+        if next == .s3 {
+            #expect(model.step == .space && model.sizeLimit.gigabytes == "2")
+            await model.next()
+        }
+        #expect(model.step == .sheet)
+        await model.next()
+        typeKey(into: model)
+        let typed = model.typed
+        await model.next()
+        #expect(
+            await backend.calls.last
+                == .finishSetup(
+                    typed, try #require(settings.selection),
+                    sizeLimit: next == .s3 ? 2_000_000_000 : nil))
+    }
+
+    /// It would make no sense there.
+    @Test func aProblemWithTheListDoesNotFollowToTheNextPage() async {
+        let model = await model(at: .files)
+        await model.leaveOut(paths: ["/Applications"])
+        #expect(model.problem != nil)
+        await model.next()
+        #expect(model.step == .folders && model.problem == nil)
+    }
+
+    /// Nobody has to leave out anything only because something could not be measured.
+    @Test func foldersAreOnlyNamedIfTheDiskLooksTooSmall() async {
+        await backend.set(unmeasured: [path("In iCloud")])
+        await backend.set(folderSizes: [.init(path: path("Movies"), bytes: 600_000_000)])
+        let model = await model(at: .folders)
+        await model.askForFolders()
+        #expect(model.step == .space && !model.isDiskTooSmall && model.largestFolders.isEmpty)
+        await backend.set(room: 500_000_000)
+        await model.checkDisk(isNew: true)
+        #expect(model.isDiskTooSmall && model.largestFolders.map(\.path) == [path("Movies")])
+    }
+
+    @Test func aFolderIsTakenBackWithoutMeasuringAgain() async {
+        let model = await modelWithASmallDisk()
+        await model.leaveOut(paths: [path("Movies")])
+        #expect(model.isDiskLargeEnough)
+        await model.include([path("Movies")])
+        #expect(model.isDiskTooSmall && model.selection.leftOut.isEmpty)
+        #expect(await measurements == 1)
+    }
+
+    /// The disk can be gone by then.
+    @Test func whatWasFreeBeforeDoesNotCountIfTheDiskCannotBeAsked() async {
+        let model = await modelWithASmallDisk()
+        await model.leaveOut(paths: [path("Movies")])
+        #expect(model.isDiskLargeEnough)
+        await backend.set(isFailing: true)
+        await model.checkDisk()
+        #expect(model.problem != nil && !model.isDiskLargeEnough && model.room == nil)
     }
 
     // MARK: Size limit

@@ -168,10 +168,12 @@ settings controls.
   goes on by itself.
 - **A disk that looks too small** is only found out after the permissions, because sizes cannot be measured before.
   Setup compares the files, those only in iCloud with their full size, with the free space, minus what has to stay free.
-  If they fit, it goes on without a question. Otherwise it names both sizes and the five largest folders, and one click
-  leaves each out. It is a warning and no block: compression and duplicates can make the files fit. If something could
-  not be measured, or the user cancels, setup says so, never that everything fits, and can go on. For a further
-  destination, more can be left out too. That counts for all of them, and only once the new one is in the list.
+  If they fit, it goes on without a question. If they do not, it names both sizes and the five largest folders, and one
+  click leaves each out or takes it back. It is a warning and no block: compression and duplicates can make the files
+  fit. If something could not be measured, or the user cancels, setup says so, never that everything fits, and can go
+  on. For a further destination, more can be left out too. That counts for all of them, and only once the new one is in
+  the list. Whoever goes back and chooses another place begins again with what the settings leave out: the new place may
+  have room for everything, and no other page would show what is missing.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
   provider. Showing the key again needs Touch ID or the Mac password. The settings
   first try whether it opens the backups, and refuse to show a wrong one. There is no "change key" button: the

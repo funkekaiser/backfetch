@@ -361,6 +361,29 @@ struct SetupTests {
         #expect(try fixture.settings()?.destinations.count == 2)
     }
 
+    /// Such settings have no list for it. Setup must not say that something is left out if it is not.
+    @Test func settingsWithFixedSourcesRefuseToLeaveOutMore() async throws {
+        let home = scratch.path(of: "home")
+        try await fixture.finish()
+        var settings = BackupSettings(
+            host: try #require(try fixture.settings()).host, sources: ["\(home)/Documents"],
+            exclusions: [])
+        settings.add(try fixture.only())
+        try fixture.saved.save(settings)
+        let setup = fixture.setup()
+        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
+        var more = Selection()
+        try more.leaveOut("\(home)/Documents/Films", home: home)
+        await #expect(throws: SetupProblem.cannotLeaveOutMore) {
+            try await setup.finishSetup(
+                keyGroups: fixture.groups(), selection: more, sizeLimit: nil)
+        }
+        #expect(try fixture.settings() == settings)
+        _ = try await setup.finishSetup(
+            keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
+        #expect(try fixture.settings()?.destinations.count == 2)
+    }
+
     @Test func wrongGroupsSaveNothing() async throws {
         let setup = fixture.setup()
         try await setup.prepare(.folder(fixture.disk))

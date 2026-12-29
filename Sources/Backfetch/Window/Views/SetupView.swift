@@ -14,7 +14,7 @@ struct SetupView: View {
     var body: some View {
         ScrollViewReader { scroll in
             PanelWindow(
-                title: model.title, heading: heading,
+                title: model.title, heading: LocalizedStringKey(heading),
                 note: model.opensExisting ? "Restore from an existing backup" : nil,
                 step: stepNumber, dogHasFile: dogHasFile
             ) {
@@ -22,6 +22,10 @@ struct SetupView: View {
                 if let problem = model.problem { ProblemText(problem).id(Target.problem) }
             } footer: {
                 footer
+            }
+            // A page can come by itself, and the comparison with the disk changes with the list below it.
+            .onChange(of: [heading, model.diskResult ?? ""]) { _, new in
+                AccessibilityNotification.Announcement(new.joined(separator: ". ")).post()
             }
             .onChange(of: model.step) { scroll.scrollTo(Target.top, anchor: .top) }
             // It may be further down than the window reaches.
@@ -51,7 +55,7 @@ struct SetupView: View {
         }
     }
 
-    private var heading: LocalizedStringKey {
+    private var heading: String {
         switch model.step {
         case .destination:
             if model.opensExisting {
@@ -66,7 +70,10 @@ struct SetupView: View {
             if model.kind != .disk {
                 "How much space may the backups use?"
             } else {
-                model.isDiskTooSmall ? "The disk looks too small" : "Is the disk large enough?"
+                model.isDiskTooSmall
+                    ? "The disk looks too small"
+                    : model.isDiskLargeEnough
+                        ? "The disk looks large enough" : "Is the disk large enough?"
             }
         case .sheet: "Print your recovery sheet"
         case .check: "Do you have the sheet?"
@@ -319,9 +326,9 @@ private struct FilesStep: View {
             options: Selection.Scope.allCases.map {
                 ($0, $0 == .myFiles ? "\($0.title) (recommended)" : $0.title, $0.explanation)
             })
-        LeaveOutSection(model: model) {
-            Text("What is in this list is not backed up. You can change it later, in Settings.")
-        }
+        LeaveOutSection(
+            model: model,
+            remark: "What is in this list is not backed up. You can change it later, in Settings.")
         Notes(
             "Files that are only in iCloud are included. Backfetch fetches them for the backup.",
             "Other disks, other cloud services and photos that are only in iCloud are not included yet."
@@ -330,9 +337,9 @@ private struct FilesStep: View {
 }
 
 /// The list of what is left out, under its own title.
-private struct LeaveOutSection<Remark: View>: View {
+private struct LeaveOutSection: View {
     var model: SetupModel
-    @ViewBuilder var remark: Remark
+    var remark: LocalizedStringKey?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -343,7 +350,9 @@ private struct LeaveOutSection<Remark: View>: View {
                 drop: { files in model.start { await $0.leaveOut(files) } },
                 include: { paths in model.start { await $0.include(paths) } },
                 canInclude: model.canInclude)
-            remark.textStyle(.small).foregroundStyle(Palette.secondaryText)
+            if let remark {
+                Text(remark).textStyle(.small).foregroundStyle(Palette.secondaryText)
+            }
         }
         .disabled(model.isBusy)
     }
@@ -359,53 +368,51 @@ private struct DiskStep: View {
                 "Backfetch is adding up the size of your files. This can take a few minutes. It does not read or download them."
             )
             .textStyle(.body)
-            Text("If you do not want to wait, click “Cancel”. You can then go on without the size.")
-                .textStyle(.body).foregroundStyle(Palette.secondaryText)
+            Text(
+                "If you do not want to wait, click “Cancel”. You can then continue without the size."
+            )
+            .textStyle(.body).foregroundStyle(Palette.secondaryText)
         } else {
             result
-            if !model.isDiskLargeEnough {
-                Text(
-                    model.isDiskTooSmall
-                        ? "You can still go on. Backfetch compresses files and stores copies only once, so everything may fit after all. If it does not, the backup fails and nothing is backed up on this disk. The files on your Mac stay as they are, and Backfetch tells you."
-                        : "You can still go on. If the disk is too small, the backup fails and nothing is backed up on it. The files on your Mac stay as they are, and Backfetch tells you."
-                )
-                .textStyle(.body)
-            }
+            Text(
+                model.isFurther
+                    ? "What you leave out is no longer backed up at any of your backup locations."
+                    : "What you leave out is not backed up. You can change it later, in Settings."
+            )
+            .textStyle(.body)
             if !model.largestFolders.isEmpty { largest }
-            LeaveOutSection(model: model) {
-                Text(
-                    model.isFurther
-                        ? "What is in this list is not backed up at any of your backup locations. What you add here counts as soon as this location is set up. Older backups keep what is in them."
-                        : "What is in this list is not backed up. You can change it later, in Settings."
-                )
-            }
+            LeaveOutSection(
+                model: model,
+                remark: model.isFurther
+                    ? "What you add counts as soon as this location is set up. Older backups keep what is in them."
+                    : nil)
             Button("Measure Again") { model.start { await $0.checkDisk(isNew: true) } }
                 .buttonStyle(.secondary).disabled(model.isBusy)
         }
     }
 
     @ViewBuilder private var result: some View {
-        if let size = model.filesSize, let room = model.room {
-            let files = "\(size.unmeasured.isEmpty ? "about" : "at least") \(Self.text(size.bytes))"
+        if let result = model.diskResult {
             if model.isDiskTooSmall {
-                ProblemText(
-                    "Your files take up \(files), but the disk only has room for about \(Self.text(room)). Leave out some folders, or go back and choose a larger disk."
-                )
+                ProblemText(result)
             } else {
-                Text(
-                    "Your files take up \(files). The disk has room for about \(Self.text(room))."
-                )
-                .textStyle(.body)
+                Text(result).textStyle(.body)
             }
-            if !size.unmeasured.isEmpty {
-                Text(
-                    "Backfetch could not measure everything, so it can be more than that. Not measured: \(names(size.unmeasured))."
-                )
-                .textStyle(.body)
-            }
-        } else {
+        }
+        if let unmeasured = model.filesSize?.unmeasured, !unmeasured.isEmpty {
             Text(
-                "Backfetch does not know whether your files fit on the disk, because their size was not measured."
+                "It can be more, because Backfetch could not measure everything, such as folders that are only in iCloud. Not measured: \(names(unmeasured))."
+            )
+            .textStyle(.body)
+        }
+        if model.isDiskTooSmall {
+            Text(
+                "You can also continue anyway. Backfetch compresses files, so they may still fit. If not, the backup fails and Backfetch tells you. Nothing happens to the files on your Mac."
+            )
+            .textStyle(.body)
+        } else if !model.isDiskLargeEnough {
+            Text(
+                "If you think that all your files fit, just continue. If they do not, the backup fails and Backfetch tells you. Nothing happens to the files on your Mac."
             )
             .textStyle(.body)
         }
@@ -415,33 +422,47 @@ private struct DiskStep: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Largest folders").textStyle(.sectionTitle).accessibilityAddTraits(.isHeader)
             LinedGroup {
-                ForEach(model.largestFolders, id: \.path) { folder in
-                    let name = model.short(folder.path)
-                    let isLeftOut = model.isLeftOut(folder)
-                    GroupLine(
-                        name, value: (isLeftOut ? "Left out, " : "") + Self.text(folder.bytes),
-                        isDense: true
-                    ) {
-                        // It keeps its place, so that all sizes stay below each other.
-                        Button("Leave Out") {
-                            model.start { await $0.leaveOut(paths: [folder.path]) }
-                        }
-                        .buttonStyle(.small)
-                        .disabled(model.isBusy || isLeftOut)
-                        .accessibilityLabel("Leave out \(name)")
+                ForEach(model.largestFolders, id: \.path) { row($0) }
+            }
+        }
+    }
+
+    private func row(_ folder: FilesSize.Folder) -> some View {
+        let name = model.short(folder.path)
+        let isLeftOut = model.isLeftOut(folder)
+        return GroupLine(name, isDense: true) {
+            // Not as a value, which would make room for a long name. The size is what people decide by.
+            Text((isLeftOut ? "Left out, " : "") + SetupModel.text(folder.bytes))
+                .textStyle(.small).foregroundStyle(Palette.secondaryText).fixedSize()
+            Button(isLeftOut ? "Include" : "Leave Out") {
+                if Self.isSecondClick { return }
+                model.start {
+                    if isLeftOut {
+                        await $0.include([folder.path])
+                    } else {
+                        await $0.leaveOut(paths: [folder.path])
                     }
                 }
             }
+            .buttonStyle(.small)
+            .disabled(model.isBusy || isLeftOut && !model.canInclude(folder.path))
+            .accessibilityLabel(isLeftOut ? "Back up \(name) again" : "Leave out \(name)")
+            // Both words fit, so that all sizes end below each other.
+            .fixedSize().frame(width: 96, alignment: .trailing)
         }
+        .lineLimit(1).truncationMode(.middle)
+        .help(name)
+    }
+
+    /// Of a double click, which must not take back at once what the first click did.
+    private static var isSecondClick: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseUp else { return false }
+        return event.clickCount > 1
     }
 
     private func names(_ paths: [String]) -> String {
         let names = paths.prefix(3).map { "“\(model.short($0))”" }.joined(separator: ", ")
         return paths.count > 3 ? "\(names) and \(paths.count - 3) more" : names
-    }
-
-    private static func text(_ bytes: Int64) -> String {
-        bytes.formatted(.byteCount(style: .file))
     }
 }
 
@@ -501,7 +522,9 @@ private struct FoldersStep: View {
             GroupLine(
                 "3. Come back here and click “\(checkTitle)”.")
         }
-        remark("macOS may want to reopen Backfetch. Setup then begins again, and nothing is lost.")
+        remark(
+            "macOS may want to reopen Backfetch. Setup then begins again, and you choose again what to leave out."
+        )
     }
 
     @ViewBuilder private var answers: some View {

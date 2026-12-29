@@ -233,9 +233,11 @@ public final class Setup: Sendable {
                 if current.isTurnedOff == true { throw TurnedOff() }
                 settings = current
                 // Together with the new destination, so that a setup that is broken off changes nothing.
-                for path in empty.selection?.leftOut ?? [] {
-                    try settings.selection?.leaveOut(path, home: home)
+                let leftOut = empty.selection?.leftOut ?? []
+                if settings.selection == nil, !leftOut.isEmpty {
+                    throw SetupProblem.cannotLeaveOutMore
                 }
+                for path in leftOut { try settings.selection?.leaveOut(path, home: home) }
             } else {
                 settings.opensAtLogin = try saved.current()?.opensAtLogin
             }
@@ -591,6 +593,10 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     static let savedKeyDoesNotFit = SetupProblem(
         "The recovery key in the keychain does not open the backups in this location, so it is not shown. "
             + "Your recovery sheet has the right one. Enter it again in Settings.")
+
+    static let cannotLeaveOutMore = SetupProblem(
+        "Nothing was saved, because nothing more can be left out here. Your settings have a fixed list of files. Go back, "
+            + "and take off the list what you have added.")
 
     static let diskNeedsNoLimit = SetupProblem(
         "These backups go to a disk. It needs no size limit, because the disk itself is the limit."

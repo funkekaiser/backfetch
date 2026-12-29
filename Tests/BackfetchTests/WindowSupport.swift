@@ -186,7 +186,10 @@ actor TestBackend: Backend, StoredBackups {
             folders: folderSizes.filter { !selection.leftOut.contains($0.path) },
             unmeasured: unmeasured)
     }
-    func roomOnDisk() -> Int64? { room }
+    func roomOnDisk() throws -> Int64? {
+        if isFailing { throw Failure() }
+        return room
+    }
     func sheetReminder() -> SheetReminder? { reminder }
     func save(_ reminder: SheetReminder) throws {
         if cannotSaveReminder { throw Failure() }

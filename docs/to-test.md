@@ -12,6 +12,8 @@ New features add their own lines here when they are built.
       three groups of the key.
 - [ ] Leaving out folders in setup: with +, by dropping them on the list, and with "Leave Out" next to a large folder.
       Afterwards they are in the list in the settings and not in the backup.
+- [ ] "Include" takes back "Leave Out" next to a large folder. A double click on "Leave Out" still leaves it out.
+- [ ] With VoiceOver: setup reads the result after measuring and after "Leave Out", and the heading of each new page.
 - [ ] How long setup needs to add up a real home folder, and that the window stays usable and "Cancel" works meanwhile.
 - [ ] A real disk that is too small: the two sizes are about right. The same when adding a second location.
 - [ ] The first backup of a real home folder becomes complete, or names what is missing.

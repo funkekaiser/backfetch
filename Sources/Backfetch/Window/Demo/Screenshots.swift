@@ -267,13 +267,15 @@
             }
             /// Until the page about the disk, with "Downloads" left out.
             func model(
-                room: Int64, canMeasureAll: Bool = true, measuringDelay: Duration? = nil
+                room: Int64, canMeasureAll: Bool = true, hasLongNames: Bool = false,
+                measuringDelay: Duration? = nil
             ) async throws -> SetupModel {
                 let mac = DemoMac()
                 let model = SetupModel(
                     backend: try DemoBackend(
                         scene: .notSetUp, delay: .zero, access: [], room: room,
-                        canMeasureAll: canMeasureAll, measuringDelay: measuringDelay), mac: mac)
+                        canMeasureAll: canMeasureAll, hasLongNames: hasLongNames,
+                        measuringDelay: measuringDelay), mac: mac)
                 model.pickFolder()
                 await model.next()
                 await model.leaveOut(paths: ["\(mac.home)/Downloads"])
@@ -299,6 +301,12 @@
                 try await save(unclear, "setup-4-disk-not-all-measured-\(name)")
             }
 
+            let long = try await model(room: 49_000_000_000, hasLongNames: true)
+            await long.askForFolders()
+            try await save(long, "setup-4-disk-long-names")
+            await long.leaveOut(paths: long.largestFolders.prefix(3).map(\.path))
+            try await save(long, "setup-4-disk-long-names-left-out")
+
             let slow = try await model(room: 49_000_000_000, measuringDelay: .seconds(600))
             slow.start { await $0.askForFolders() }
             while !slow.isMeasuring { await Task.yield() }
@@ -312,7 +320,9 @@
                 backend: backend, mac: DemoMac(), current: try await backend.settings())
             further.pickFolder()
             await further.next()
-            try await save(further, "add-2-disk-too-small")
+            try await window(
+                SetupView(model: further, close: {}), .setup, "add-2-disk-too-small", into: folder)
+            try await save(further, "add-2-disk-too-small-all")
             await further.leaveOut(paths: further.largestFolders.prefix(1).map(\.path))
             try await save(further, "add-2-disk-one-left-out")
         }

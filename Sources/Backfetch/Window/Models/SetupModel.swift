@@ -192,9 +192,16 @@ final class SetupModel {
                 // They belong to the place.
                 self.sizeLimit = SizeLimitForm()
                 self.room = nil
+                // No other page would show it, and another place may have room for everything.
+                if !self.asksForFiles {
+                    for path in self.selection.leftOut where self.canInclude(path) {
+                        self.selection.include(path)
+                    }
+                }
             }
             if problem == nil, !Task.isCancelled { await enterNextStep() }
         case .files, .folders, .space:
+            problem = nil
             await enterNextStep()
         case .sheet:
             sheet = nil
@@ -438,11 +445,12 @@ final class SetupModel {
     /// The files that would be backed up now, or nil if that is not known.
     var filesSize: FilesSize? { measured?.applying(selection) }
 
-    /// The largest folders. One that was left out since they were measured keeps its place, so that a second click does
-    /// not leave out the next one too.
+    /// The largest folders, if leaving them out would help. One that was left out since they were measured keeps its
+    /// place, so that a second click does not leave out the next one too.
     var largestFolders: [FilesSize.Folder] {
         guard filesSize != nil, let measured else { return [] }
-        return measured.folders.prefix(5).filter { $0.bytes > 0 }
+        let folders = measured.folders.prefix(5).filter { $0.bytes > 0 }
+        return isDiskTooSmall || folders.contains(where: isLeftOut) ? folders : []
     }
 
     func isLeftOut(_ folder: FilesSize.Folder) -> Bool { selection.leftOut.contains(folder.path) }
@@ -459,6 +467,34 @@ final class SetupModel {
         return filesSize.unmeasured.isEmpty && filesSize.bytes <= room
     }
 
+    /// What the comparison says, or nil if there is none at this moment.
+    var diskResult: String? {
+        guard step == .space, kind == .disk, !isMeasuring else { return nil }
+        guard let filesSize else {
+            return """
+                Backfetch does not know whether your files fit on the disk, because their size was not measured.
+                """
+        }
+        guard let room else {
+            return """
+                Backfetch does not know whether your files fit on the disk, because it could not find out how much \
+                space is free there.
+                """
+        }
+        let about = filesSize.unmeasured.isEmpty ? "about" : "at least"
+        let files = "Your files take up \(about) \(Self.text(filesSize.bytes))"
+        if isDiskTooSmall {
+            return """
+                \(files), but the disk only has room for about \(Self.text(room)). Leave out some folders, or go back \
+                and choose a larger disk.
+                """
+        }
+        return "\(files). The disk has room for about \(Self.text(room))."
+            + (isDiskLargeEnough ? " You can continue." : "")
+    }
+
+    static func text(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file)) }
+
     /// Compares the files with the disk. If that fails or is cancelled, setup can go on all the same.
     ///
     /// - Parameter isNew: whether to measure the files even if their size is known.
@@ -466,7 +502,8 @@ final class SetupModel {
         isMeasuring = true
         defer { isMeasuring = false }
         await perform {
-            // First, because it takes no time and is worth something alone.
+            // First, because it takes no time and is worth something alone. What was free before does not count.
+            self.room = nil
             self.room = try await self.backend.roomOnDisk()
             try await self.readSelection()
             if isNew { self.measured = nil }

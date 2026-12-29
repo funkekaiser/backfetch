@@ -138,13 +138,21 @@
 
         static let filesSize: Int64 = 96_400_000_000
 
+        private static let longName = "Photos and films from the old computer, please do not delete"
+
         /// - Parameter isComplete: whether everything could be measured.
-        static func measured(_ selection: Selection, isComplete: Bool = true) -> FilesSize {
+        static func measured(
+            _ selection: Selection, isComplete: Bool = true, hasLongNames: Bool = false
+        ) -> FilesSize {
             let all = FilesSize(
                 selection: Selection(scope: selection.scope), bytes: filesSize,
                 folders: [
-                    ("Movies", 41_300),
+                    (hasLongNames ? longName : "Movies", 41_300),
                     ("Library/Mobile Documents/com~apple~CloudDocs/Film", 22_800),
+                    (
+                        "Library/Mobile Documents/F3LWYJ7GM7~com~apple~mobilegarageband",
+                        hasLongNames ? 20_000 : 0
+                    ),
                     ("Pictures", 17_900), ("Documents", 6_200), ("Downloads", 3_100),
                     ("Music", 900),
                 ].map { .init(path: "\(home)/\($0)", bytes: $1 * 1_000_000) },

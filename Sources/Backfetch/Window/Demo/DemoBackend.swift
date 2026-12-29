@@ -28,6 +28,7 @@
         /// How much fits on the disk.
         private let room: Int64
         private let canMeasureAll: Bool
+        private let hasLongNames: Bool
         /// How long it takes to add up the files, if not as long as everything else.
         private let measuringDelay: Duration?
 
@@ -36,7 +37,7 @@
             scene: DemoScene, destinations: [SavedDestination]? = nil,
             delay: Duration = .seconds(1), access: [FolderAccess] = DemoData.access,
             answerDelay: Duration? = nil, room: Int64 = 980_000_000_000,
-            canMeasureAll: Bool = true, measuringDelay: Duration? = nil,
+            canMeasureAll: Bool = true, hasLongNames: Bool = false, measuringDelay: Duration? = nil,
             clock: @escaping @Sendable () -> Date = { Date() }
         ) throws {
             self.scene = scene
@@ -46,6 +47,7 @@
             self.clock = clock
             self.room = room
             self.canMeasureAll = canMeasureAll
+            self.hasLongNames = hasLongNames
             self.measuringDelay = measuringDelay
             isDamaged = scene == .damagedSettings
             if scene == .notSetUp || scene == .damagedSettings { return }
@@ -139,7 +141,8 @@
 
         func filesSize(_ selection: Selection) async throws -> FilesSize {
             try await Task.sleep(for: measuringDelay ?? delay)
-            return DemoData.measured(selection, isComplete: canMeasureAll)
+            return DemoData.measured(
+                selection, isComplete: canMeasureAll, hasLongNames: hasLongNames)
         }
 
         func roomOnDisk() -> Int64? { room }

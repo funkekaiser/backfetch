@@ -125,17 +125,25 @@ struct DownloadPlanTests {
 
     /// Every line of a large snapshot is looked at for a few files. Reading the times takes far longer
     /// than the rest.
-    @Test func linesThatNobodyWantsAreQuick() {
+    @Test func linesThatNobodyWantsAreQuick() throws {
         let line =
             #"{"type":"file","path":"/a","size":1,"mtime":"2026-09-21T14:13:20.123456789+02:00","inode":7}"#
-        func time(isWanted: Bool) -> Duration {
-            ContinuousClock().measure {
-                for _ in 0..<2000 {
-                    #expect((SnapshotFile(line: line) { _ in isWanted } != nil) == isWanted)
+        /// The shortest of several, because something else can keep the Mac busy during one of them.
+        func shortest(isWanted: Bool) -> Duration? {
+            (0..<10).map { _ in
+                var found = 0
+                let time = ContinuousClock().measure {
+                    for _ in 0..<200
+                    where SnapshotFile(line: line, isWanted: { _ in isWanted }) != nil {
+                        found += 1
+                    }
                 }
-            }
+                #expect(found == (isWanted ? 200 : 0))
+                return time
+            }.min()
         }
-        #expect(time(isWanted: false) * 2 < time(isWanted: true))
+        let (unwanted, wanted) = (shortest(isWanted: false), shortest(isWanted: true))
+        #expect(try #require(unwanted) * 2 < #require(wanted))
     }
 
     @Test func leavingOutIsNeverComplete() {

@@ -209,7 +209,6 @@ Besides those in the README:
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
 - If the key was lost and setup of a new place was then begun but not finished, the settings can show the new key for the
   old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.
-- With thousands of missed files, the window that lists them can stand still for seconds while it is scrolled.
 - If somebody quits the app and turns off opening at login, backups go on, but nobody is told about
   problems.
 - Two backups at the same time can get in each other's way with files that are only in iCloud: one can remove the

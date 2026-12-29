@@ -42,11 +42,14 @@ struct DetailsView: View {
         case .incomplete(let missed):
             Text(model.missedFilesText).textStyle(.body).textSelection(.enabled)
             guide
-            // Only draws what is visible, because thousands of files can be missing.
+            let leftOut = Set(settings.leftOut)
+            // Only makes the rows that are visible, because thousands of files can be missing. That needs exactly
+            // one view for each file. With a second one for some, SwiftUI makes all rows to count them.
             LazyVStack(spacing: 0) {
-                ForEach(missed, id: \.self) { item in
-                    if item != missed.first { Line().padding(.horizontal, 16) }
-                    row(item)
+                ForEach(missed.indices, id: \.self) { index in
+                    MissedRow(
+                        item: missed[index], isFirst: index == 0,
+                        isLeftOut: leftOut.contains(missed[index].path), settings: settings)
                 }
             }
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
@@ -66,26 +69,36 @@ struct DetailsView: View {
             Link("How to repair damaged backups…", destination: guide).buttonStyle(.textLink)
         }
     }
+}
 
-    private func row(_ item: MissedItem) -> some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(settings.mac.short(item.path)).textStyle(.strong)
-                Text(settings.mac.short(item.explanation)).textStyle(.small)
-                    .foregroundStyle(Palette.secondaryText)
+private struct MissedRow: View {
+    var item: MissedItem
+    var isFirst: Bool
+    var isLeftOut: Bool
+    var settings: SettingsModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !isFirst { Line().padding(.horizontal, 16) }
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(settings.mac.short(item.path)).textStyle(.strong)
+                    Text(settings.mac.short(item.explanation)).textStyle(.small)
+                        .foregroundStyle(Palette.secondaryText)
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isLeftOut {
+                    Text("Left out from now on").textStyle(.small).lineLimit(1)
+                        .foregroundStyle(Palette.secondaryText).layoutPriority(1)
+                } else {
+                    Button("Leave Out") { Task { await settings.leaveOut(paths: [item.path]) } }
+                        .buttonStyle(.small).fixedSize()
+                        .disabled(settings.isBusy)
+                        .accessibilityLabel("Leave out \(settings.mac.short(item.path))")
+                }
             }
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if settings.leftOut.contains(item.path) {
-                Text("Left out from now on").textStyle(.small).lineLimit(1)
-                    .foregroundStyle(Palette.secondaryText).layoutPriority(1)
-            } else {
-                Button("Leave Out") { Task { await settings.leaveOut(paths: [item.path]) } }
-                    .buttonStyle(.small).fixedSize()
-                    .disabled(settings.isBusy)
-                    .accessibilityLabel("Leave out \(settings.mac.short(item.path))")
-            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
     }
 }

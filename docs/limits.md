@@ -47,6 +47,11 @@ These endings are checked: `.dmg`, `.sparseimage`, `.img`, `.hc`, `.tc`, `.vmdk`
 (`.sparsebundle`), and containers with another ending. Logs and the databases of apps change all the time, so nearly
 every backup would be incomplete.
 
+## Files that are moved during a backup
+
+A file or folder that is moved while a backup runs, or is away for a moment, can be missing in that backup without a
+message. The next backup has it, if it is in its place then.
+
 ## Backups in Finder
 
 "Browse Backups in Finder" shows what is in the backups, with these limits:

@@ -16,7 +16,7 @@ public enum BackupMessage: Equatable, Sendable {
     /// if the line did not say which item it was about.
     case itemError(path: String?, reason: String)
     /// restic's first look, which only counts files, could not read something. That alone is
-    /// harmless: the backup itself visits every item again and reports its own errors.
+    /// harmless if the item is still there at the end: the backup itself visits it again and reports its own errors.
     case scanError(path: String?, reason: String)
     /// Left out because of an exclusion.
     case excluded(path: String)

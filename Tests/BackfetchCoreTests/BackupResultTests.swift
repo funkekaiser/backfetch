@@ -51,6 +51,26 @@ struct BackupResultTests {
         #expect(result([error, summary], exitCode: 0) == .complete(snapshotID: "abc"))
     }
 
+    /// If it was renamed before the backup itself came to it, restic says nothing more and ends with 0.
+    @Test func whatWasRefusedWhileCountingAndIsGoneLaterIsMissing() {
+        let reason = "openfile for readdirnames failed: open /s/a: permission denied"
+        let refused = BackupMessage.scanError(path: "/s/a", reason: reason)
+        #expect(result([refused, summary], exitCode: 0) == .complete(snapshotID: "abc"))
+        #expect(
+            result([refused, refused, summary], exitCode: 0, vanished: ["/s/a"])
+                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: reason)]))
+        #expect(
+            result([refused, summary], exitCode: 0, sources: ["/s/a"], vanished: ["/s/a"])
+                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: reason)]))
+        var report = BackupReport(sources: [])
+        report.record(refused)
+        #expect(report.pathsToCheck == ["/s/a"])
+        let gone = BackupMessage.scanError(path: "/s/a", reason: absent("/s/a"))
+        #expect(
+            result([gone, summary], exitCode: 0, vanished: ["/s/a"]) == .complete(snapshotID: "abc")
+        )
+    }
+
     @Test func anErrorWithoutAPathIsNeverComplete() {
         let error = BackupMessage.itemError(path: nil, reason: "?")
         #expect(

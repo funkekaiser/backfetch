@@ -108,7 +108,8 @@ struct BackupPass: Sendable {
 
     private static func isGone(_ path: String) -> Bool {
         var info = stat()
-        return lstat(path, &info) != 0 && errno == ENOENT
+        // The second if a file is now where its folder was.
+        return lstat(path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
     }
 
     /// Whether restic has just finished a ``FragileFile`` that has changed since the backup began.

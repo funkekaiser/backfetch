@@ -13,10 +13,11 @@ the same program as the app.
 | A source folder vanishes during the backup | exit 0, snapshot, no message | complete only if restic reported every source as finished |
 | The destination is unmounted, and its mount point is a folder the user can write to | exit 0, snapshot written to the startup disk | after the backup, read the new snapshot back from the repository |
 | A source is missing at the start | exit 3, named only as plain text: "/path does not exist, skipping" | same check as the first row |
-| A temporary file vanishes while restic counts files | error with `during: scan`, exit 0 | ignore scan errors; the backup itself reports real ones |
-| A folder inside a source vanishes | often nothing | cannot be told from a normal deletion |
+| A temporary file vanishes while restic counts files | error with `during: scan`, exit 0 | ignored, as the backup itself reports real ones |
+| A folder or file cannot be read while restic counts files, and is renamed before the backup itself gets there | error with `during: scan`, exit 0, in no snapshot | missing if it is gone at the end. If it is still there, the backup itself has reported it or read it |
+| A folder inside a source vanishes, or is away for a moment | often nothing | cannot be told from a normal deletion, see [limits.md](limits.md) |
 | A folder or file cannot be read, and is renamed or deleted before the backup ends | exit 3, "permission denied" or the like for the old path | never excused as deleted |
-| A file vanishes just before restic opens it | exit 3, the message ends with the path and "no such file or directory". Without a message if it was gone a moment earlier | excused if it is still gone. The same words after another path can be about the repository |
+| A file vanishes just before restic opens it | exit 3, the message ends with the path and "no such file or directory". Without a message if it was gone a moment earlier | excused if it is still gone. The same words after another path can be about the repository. Rarely, the message is `xattr.get`, the path and the name of an attribute: not excused, which is the safe side |
 | A file changes while it is read | saved as a mixture, no message | check disk images and the like, say so for the rest in [limits.md](limits.md) |
 
 A disk mounted normally under `/Volumes` is safe from the second row: restic exits with 1.

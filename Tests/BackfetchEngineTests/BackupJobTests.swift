@@ -153,6 +153,31 @@ struct BackupJobTests {
                 == [["backfetch", "complete"], ["backfetch", "incomplete"]])
     }
 
+    /// restic counts the files far ahead of the backup itself, which then finds nothing there and says nothing.
+    @Test(arguments: [false, true])
+    func whatWasRefusedWhileCountingAndThenMovedIsMissing(isReplacedByAFile: Bool) throws {
+        let repository = try setUp()
+        try scratch.write("text", to: "source/folder/file.txt")
+        let folder = scratch.path(of: "source/folder")
+        let refused = folder + "/file.txt"
+        var job = job
+        job.restic = try scratch.wrappedRestic(
+            """
+            if [ $command = backup ]; then
+              echo '{"message_type":"error","error":{"message":"lstat \(refused): permission denied"},\
+            "during":"scan","item":"\(refused)"}' >&2
+              mv '\(folder)' '\(folder)-renamed'
+              \(isReplacedByAFile ? "touch '\(folder)'" : "")
+            fi
+            """)
+        #expect(
+            try job.run().lastAttempt?.outcome
+                == .incomplete(missed: [
+                    .init(path: refused, reason: "lstat \(refused): permission denied")
+                ]))
+        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "incomplete"]])
+    }
+
     @Test func aMissingSourceIsNamed() throws {
         try setUp()
         var changed = try configuration()

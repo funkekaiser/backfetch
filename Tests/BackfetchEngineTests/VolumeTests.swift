@@ -512,6 +512,11 @@ struct VolumeTests {
         }
     }
 
+    /// How many files were read. A class, because Swift 6.3 does not let several tasks use a local mutex.
+    private final class Done: Sendable {
+        let count = Mutex(0)
+    }
+
     /// A program may have 256 open files, and a backup in the same one needs some of them.
     @Test func neverHasMoreThanAHundredFilesOpen() async throws {
         let backups = try MadeUpBackups()
@@ -534,13 +539,13 @@ struct VolumeTests {
         try await backups.withVolume { _, volume in
             let pictures = try MadeUpBackups.newest(in: volume)
                 .appending(path: "Home Folder/Pictures")
-            let done = Mutex(0)
+            let done = Done()
             let most = try await withThrowingTaskGroup(of: Int.self) { group in
                 for folder in 1...12 {
                     for number in [1, 40] {
                         group.addTask {
                             try await onOwnThread { _ in
-                                defer { done.withLock { $0 += 1 } }
+                                defer { done.count.withLock { $0 += 1 } }
                                 return try readFile(
                                     pictures.appending(path: "\(folder)/\(number)")
                                 ).count
@@ -549,7 +554,7 @@ struct VolumeTests {
                     }
                 }
                 var most = 0
-                while done.withLock({ $0 }) < 24 {
+                while done.count.withLock({ $0 }) < 24 {
                     most = max(most, openFiles())
                     try await Task.sleep(for: .milliseconds(20))
                 }

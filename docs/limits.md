@@ -65,6 +65,10 @@ every backup would be incomplete.
   open them.
 - **It cannot be ejected while a program has something from it open** or still waits for it. If you quit Backfetch anyway, or log out, that
   program can no longer read it. The backups are not changed.
+- **Other programs can read the backups too while they are open,** also files for which macOS would otherwise ask you
+  first. Eject them when you are done.
+- **Searching through all backups needs much memory,** because Backfetch remembers each file that was listed. Ejecting frees
+  it.
 - **It was not tested with a real server or in every program.**
 
 ## Damage and access
@@ -73,7 +77,9 @@ every backup would be incomplete.
   there. It does not re-read their contents, so it does not notice if a disk or server returns something
   else than what was saved.
 - **Someone who takes over your Mac.** A person or a harmful program with access to your account may
-  also be able to delete the backup.
+  also be able to read the backups and to delete them. [SECURITY.md](../SECURITY.md#known-limits) says what helps.
+- **Someone who has the disk or runs the server.** They cannot read your files, but they can delete backups. Backfetch may
+  not notice if a single one is missing. So have a second backup location.
 
 ## Places that are always left out
 

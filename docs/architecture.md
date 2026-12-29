@@ -267,8 +267,11 @@ from an NFS server without an extension or an administrator, so a small one runs
 - `VolumeFolder` is where it is mounted, in the temporary folder of the user and so in no backup. A lock on it tells the
   next start whether a crash has left it.
 
+The secret in the handle of the top folder only protects the moment until macOS is connected. After that, other programs
+can find it out. So the server must never accept a second connection.
+
 Known limit: if the app crashes, the port is free, and macOS tries to reach the server for some seconds more. Another
-program of the same user could answer instead and keep the volume, with contents of its own. It learns nothing from the
+program, also of another user, could answer instead and keep the volume, with contents of its own. It learns nothing from the
 backups that way. The app's next start removes such a volume, with `Backend.removeOldVolumes()`.
 
 `scripts/try-volume.sh` shows made-up backups in Finder.
@@ -354,7 +357,7 @@ backups that way. The app's next start removes such a volume, with `Backend.remo
 | The comments in the source files that are in restic are searched for other owners | some libraries contain code of others and name them only there. What is not named in full anywhere is in `packaging/restic-notices.txt`, which has to be looked at again for each restic |
 | Warnings are errors, Swift 6 language mode | the compiler finds data races |
 | The volume comes over TCP on this Mac and not over a Unix socket | with a socket, macOS always calls the server "<" |
-| The server listens until a connection has shown the secret that only macOS gets from us. It serves this one, and ends all others | other programs can connect to a port. If the first one were taken, or the port were free earlier, another program could stand in between and get the secret |
+| The server listens until a connection has shown the secret that only macOS knows at that time. It serves this one, ends all others, and never accepts another | other programs can connect to a port. If the first one were taken, or the port were free earlier, another program could stand in between and get the secret |
 | The volume is mounted with `mount(2)` and not with `mount_nfs` | that takes the address for the name of the server |
 | The server answers within 3 seconds, if only with "try later" | after 5 seconds without an answer, macOS begins to take the server for gone, and removes the volume some seconds later, also in the middle of a copy |
 | When restic has failed, the volume gives that error for 45 seconds before it tries again | after "try later", macOS asks again only after up to 30 seconds. An error that was forgotten by then would never reach the program, which would wait for ever |

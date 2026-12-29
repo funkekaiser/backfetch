@@ -77,6 +77,10 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] A waiting backup that is stopped after its next full hour has passed: whether launchd starts it again at once.
 - [ ] Adding, selecting and removing locations with real clicks, and the menu with five of them on a small screen.
 - [ ] A new Mac or a new user account: restore with only the recovery sheet.
+- [ ] The steps in [removing.md](removing.md#if-somebody-else-may-have-your-recovery-sheet) for a sheet that somebody else
+      may have, with made-up files and Keychain Access: the new sheet has another key, and the old one still opens the old
+      backups. So far, only an automatic test with a stand-in for the Keychain has done this.
+- [ ] Whether macOS asks before another program reads the backups that are open in Finder.
 - [ ] A backup of at least 100 GB: how long the check, the estimate and the clean-up take.
 - [ ] A Mac with 8 GB of memory, and one with an Intel processor.
 - [ ] A download from iCloud that fails or hangs, and a power cut during a backup.

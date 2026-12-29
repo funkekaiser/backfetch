@@ -22,7 +22,9 @@ be built, in this order:
 1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
-3. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
+3. **Better protection from harmful programs on the same Mac,** see the known limits in [SECURITY.md](../SECURITY.md).
+   Before the first release.
+4. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
    when a share disappears during a backup, and how the Mac connects to it again.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
@@ -183,8 +185,8 @@ settings controls.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
   provider. Showing the key again needs Touch ID or the Mac password. The settings
   first try whether it opens the backups, and refuse to show a wrong one. There is no "change key" button: the
-  data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the
-  sheet.
+  data stays encrypted with the same inner key, so if somebody else may have the sheet, only new backups with a new key
+  help. A further destination gets the key that is there. [removing.md](removing.md) has the steps.
 - **Once a year** after setup, or after the sheet was last confirmed or shown, the menu and one silent
   notification ask whether it is still there. "I Have It" or showing it ends that. With several destinations,
   only "I Have Them" does, because the question is about all sheets. It waits while there is a problem. A date from a wrong clock can make it come late or once too early, but not again and again.

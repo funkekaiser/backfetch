@@ -245,7 +245,7 @@ private struct DestinationStep: View {
         Text(
             model.opensExisting
                 ? "These details are on your recovery sheet."
-                : "Your server or storage provider tells you these details."
+                : "Your server or storage provider tells you these details. If you can, use an account that can only reach the backup folder."
         )
         .textStyle(.body)
         VStack(spacing: 8) {

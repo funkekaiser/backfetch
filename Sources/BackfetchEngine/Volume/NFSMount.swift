@@ -6,7 +6,7 @@ import Foundation
 /// `mount_nfs` cannot do it: the name of the server, which Finder shows in the sidebar, would be the address. The
 /// arguments are described in `nfs/nfs.h`, but its constants are not visible in Swift.
 enum NFSMount {
-    /// In seconds. If our program is gone, macOS removes the volume by itself after this time.
+    /// In seconds. After this time without an answer, macOS begins to take the server for gone, and soon removes the volume.
     private static let limitWithoutServer: UInt32 = 5
 
     /// - Parameters:

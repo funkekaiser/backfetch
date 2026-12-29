@@ -43,7 +43,7 @@ In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder 
 | **Disk** connected to the Mac | Works in tests with generated files |
 | **Server** (SFTP) | Works in tests with a simulated server, not yet tried with a real one |
 | **Cloud storage** (S3-compatible) | Works in tests with simulated storage, not yet tried with a real provider |
-| **Network share** (SMB) | Not supported |
+| **Network share** (SMB) | Planned |
 
 ### A second backup place
 

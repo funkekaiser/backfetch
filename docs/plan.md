@@ -22,6 +22,8 @@ be built, in this order:
 1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
+3. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
+   when a share disappears during a backup, and how the Mac connects to it again.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.

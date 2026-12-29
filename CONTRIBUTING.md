@@ -44,8 +44,10 @@ runs with access to all of the user's files, though, so it has to pass this test
 - it replaces delicate or substantial code, not a few lines
 - it is actively maintained by Apple or an established project, and brings few packages with it
 - its version is pinned in `Package.resolved`, and updates are read before they are taken
-- its licence is compatible with GPL-3.0
+- its licence is compatible with GPL-3.0. After adding or updating a package, run `make licences`
 - the reason is in the decisions table in `docs/architecture.md`
+
+A font needs its licence in `packaging/licences/<name of the font file>.txt`, then `make licences`.
 
 ## Tests
 
@@ -75,6 +77,7 @@ or secrets; `make lint` checks for the obvious ones.
    0.20.0.
 3. Put the version and the four SHA-256 values into `scripts/fetch-restic.sh`: two from
    `SHA256SUMS`, and two computed from the unpacked files.
-4. Run `make licences`, which collects the licences of the libraries in the new restic, and look at the changes
-   in `packaging/restic-libraries.txt`. Compare `packaging/restic-LICENSE.txt` with the one of restic.
+4. Look at each part of `packaging/restic-notices.txt` again: is it still in restic, in which version, and does restic
+   contain other code whose owner it does not name in full? Then put the new version into its first line. Run
+   `make licences` and look at the changes in `packaging/licences`.
 5. Run `make restic`, `make gate` and `make spike`. Capture new fixtures if the output changed.

@@ -12,10 +12,11 @@ cd "$(dirname "$0")/.."
 # limits in the tests run out if all of them start at once.
 if [ -n "${CI:-}" ]; then
   if [[ " $* " == *" --filter "* ]]; then exec swift test "$@"; fi
+  result=0
   for tests in BackfetchCoreTests BackfetchEngineTests BackfetchTests; do
-    swift test --filter "^$tests\." "$@"
+    swift test --filter "^$tests\." "$@" || result=1
   done
-  exit
+  exit $result
 fi
 
 NAME=backfetch-tests-$$

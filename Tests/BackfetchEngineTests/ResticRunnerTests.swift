@@ -115,7 +115,8 @@ struct ResticRunnerTests {
         let start = Date.now
         _ = try restic.run([], onLine: lines.add)
         #expect(lines.all.map(\.utf8.count) == [50_000_000, 3])
-        #expect(Date.now.timeIntervalSince(start) < 30)
+        // About a second, or 45 on a small and busy Mac. If every piece is searched again: minutes on any Mac.
+        #expect(Date.now.timeIntervalSince(start) < 120)
     }
 
     /// The script goes on only when its first line has arrived.

@@ -61,6 +61,39 @@ struct ScheduleTests {
         #expect(hours == [0, 1, 3, 7, 8, 9, 11])
     }
 
+    /// With backups to several destinations that take longer than the start may be early. Each still gets one an hour.
+    @Test(arguments: [2.0, 10, 18])
+    func whoeverWaitsForOthersStillGetsABackupEveryHour(minutes: Double) {
+        var all = [Status(), Status(), Status()]
+        for hour in 0..<12 {
+            let asked = now + Double(hour) * 3600 + Double(hour * 7 % 5)
+            var free = asked
+            // Always another order.
+            for place in 0..<3 {
+                let index = (place + hour * 2) % 3
+                #expect(Schedule.isDue(now: asked, status: all[index]), "\(hour) \(index)")
+                let start = free
+                free = start + minutes * 60
+                all[index].record(
+                    .init(asked: asked, start: start, end: free, outcome: .complete(vanished: [])))
+            }
+        }
+    }
+
+    /// Or it could take its next turn before those that have waited for its end.
+    @Test(
+        arguments: [.complete(vanished: []), .incomplete(missed: []), .failed(reason: "no")]
+            as [Status.Outcome])
+    func afterALongBackupTheOthersGetTheirTurnFirst(outcome: Status.Outcome) {
+        var status = Status()
+        status.record(.init(asked: now, start: now, end: now + 50 * 3600, outcome: outcome))
+        #expect(!Schedule.isDue(now: now + 50 * 3600, status: status))
+        #expect(!Schedule.isDue(now: now + 50 * 3600 + 4 * 60, status: status))
+        #expect(Schedule.isDue(now: now + 50 * 3600 + 6 * 60, status: status))
+        // The clock was wrong.
+        #expect(Schedule.isDue(now: now - 60, status: status))
+    }
+
     /// Neither is a failure, and neither solves anything.
     @Test(arguments: [.waitingForDisk, .failed(reason: Status.stoppedBackup)] as [Status.Outcome])
     func waitingForTheDiskAndStoppingChangeNothing(outcome: Status.Outcome) {

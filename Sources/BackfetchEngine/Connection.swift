@@ -3,8 +3,10 @@ import Foundation
 
 /// Finds the destination and opens the repository there.
 public struct Connection: Sendable {
-    /// Our folder. The SSH key and the pinned host key are in it too.
+    /// The folder of the destination, or one just for this connection. ssh finds its files there.
     public var store: JSONStore
+    /// See ``SSHSetup/write(for:keyFolder:)``.
+    var keyFolder: String?
     /// Where the recovery key and the storage keys are.
     public var secrets: any SecretStore
     /// The restic program.
@@ -50,7 +52,7 @@ public struct Connection: Sendable {
             guard case .here(let path) = try Volumes.locate(folder) else { return nil }
             repository = Destination.Folder.repository(at: path)
         case .sftp(let server):
-            try SSHSetup(folder: store.folder).write(for: server)
+            try SSHSetup(folder: store.folder).write(for: server, keyFolder: keyFolder)
             repository = server.repository
         case .s3(let bucket):
             // restic would look for other keys on this Mac if one of these were missing.

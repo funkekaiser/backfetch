@@ -27,13 +27,13 @@ final class SetupFixture: Sendable {
     ///
     /// - Parameter allowsAnyDisk: because the folder `disk` is on the disk of the home folder.
     func setup(
-        _ place: Place = .first, restic: URL? = nil, questions: FolderQuestions? = nil,
+        restic: URL? = nil, questions: FolderQuestions? = nil,
         limit: TimeInterval = 120,
         allowsAnyDisk: Bool = true,
         confirmOwner: @escaping @Sendable () async throws -> Void = {}
     ) -> Setup {
         Setup(
-            place: place, store: store, secrets: secrets,
+            root: store, secrets: secrets,
             restic: restic ?? scratch.restic().executable,
             cacheDirectory: scratch.url.appending(path: "cache"),
             home: scratch.path(of: "home"), questions: questions, limit: limit,
@@ -53,22 +53,35 @@ final class SetupFixture: Sendable {
     }
 
     /// Does all steps at once.
-    func finish(_ place: Place = .first, on folder: URL? = nil) async throws {
-        let setup = setup(place)
+    @discardableResult
+    func finish(on folder: URL? = nil, selection: Selection = Selection()) async throws -> UUID {
+        let setup = setup()
         try await setup.prepare(.folder(folder ?? disk))
-        try await setup.finishSetup(keyGroups: groups(), selection: Selection(), sizeLimit: nil)
+        return try await setup.finishSetup(
+            keyGroups: groups(), selection: selection, sizeLimit: nil)
     }
 
-    func settings() throws -> Configuration? {
-        try store.read(Configuration.self, from: FileName.config)
+    var saved: SavedSettings { SavedSettings(root: store) }
+
+    func settings() throws -> BackupSettings? { try saved.saved() }
+
+    /// The settings of the only destination.
+    func only() throws -> SavedDestination {
+        let destinations = try #require(try settings()).destinations
+        try #require(destinations.count == 1)
+        return destinations[0]
     }
 
-    /// Whether a backup could open the repository with what is saved.
+    /// Whether backups could open all repositories with what is saved.
     func canOpen() throws -> Bool {
-        let connection = Connection(
-            store: store, secrets: secrets, restic: scratch.restic().executable,
-            cacheDirectory: scratch.url.appending(path: "cache"))
-        return try connection.repository(for: #require(try settings())) != nil
+        let settings = try #require(try settings())
+        return try !settings.destinations.isEmpty
+            && settings.destinations.allSatisfy {
+                try saved.connection(
+                    to: $0.id, secrets: secrets, restic: scratch.restic().executable,
+                    cacheDirectory: scratch.url.appending(path: "cache")
+                ).repository(for: settings.configuration(for: $0)) != nil
+            }
     }
 
     /// All files in the backup folder with their contents.
@@ -116,170 +129,92 @@ struct SetupTests {
         let setup = fixture.setup()
         try await setup.prepare(.folder(fixture.disk))
         #expect(try fixture.settings() == nil)
-        let sheet = try await setup.recoverySheet(forSetup: true)
+        let sheet = try await setup.newRecoverySheet()
         #expect(try sheet.key == fixture.savedKey)
         #expect(sheet.place.map(\.value).allSatisfy { $0.hasSuffix("/disk") })
         #expect(try fixture.settings() == nil)
 
-        // From an earlier setup or another Mac.
-        var old = Status()
-        old.record(.init(start: .now, end: .now, outcome: .complete(vanished: [])))
-        try fixture.store.write(old, to: FileName.status)
         let selection = Selection(scope: .everything)
-        try await setup.finishSetup(
+        _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: selection, sizeLimit: nil)
 
         let settings = try #require(try fixture.settings())
         #expect(settings.selection == selection)
         #expect(settings.host == (try ThisMac.id()))
-        #expect(try fixture.store.read(Status.self, from: FileName.status) == nil)
+        #expect(settings.destinations.count == 1 && settings.isTurnedOff == nil)
         #expect(try fixture.canOpen())
     }
 
-    /// The disk can be lost, damaged or too small.
-    @Test func thePlaceCanBeChangedLater() async throws {
-        try await finish()
-        var old = try #require(try fixture.settings())
-        old.selection = Selection(scope: .everything)
-        old.opensAtLogin = false
-        // As if it had been a server.
-        old.sizeLimit = 5
-        // The new place gets backups.
-        old.isTurnedOff = true
-        try fixture.store.write(old, to: FileName.config)
-        var status = Status()
-        status.record(.init(start: .now, end: .now, outcome: .complete(vanished: [])))
-        try fixture.store.write(status, to: FileName.status)
-        let key = try fixture.savedKey
-        let before = try fixture.diskContents()
-
-        // Not the place in use, although its repository is still empty.
-        await #expect(throws: RepositoryError.alreadyExists) {
-            try await self.fixture.setup().prepare(.folder(self.fixture.disk))
-        }
-        let asked = Mutex(0)
-        let setup = fixture.setup { asked.withLock { $0 += 1 } }
-        let new = scratch.url.appending(path: "new")
-        try await setup.prepare(.folder(new))
-        // The key is only shown to the owner, also here.
-        let sheet = try await setup.recoverySheet(forSetup: true)
-        #expect(asked.withLock { $0 } == 1)
-        #expect(sheet.key == key && sheet.place.allSatisfy { $0.value.hasSuffix("/new") })
-        let current = try await setup.recoverySheet(forSetup: false)
-        #expect(current.place.allSatisfy { $0.value.hasSuffix("/disk") })
-        await #expect(throws: RecoveryKey.WrongGroups.self) {
-            try await setup.finishSetup(keyGroups: [1: "a"], selection: Selection(), sizeLimit: nil)
-        }
-        // Until the end, the backups go on as before.
-        #expect(try fixture.settings() == old && fixture.canOpen())
-        #expect(try fixture.store.read(Status.self, from: FileName.status) == status)
-
-        try await setup.finishSetup(
-            keyGroups: fixture.groups(), selection: Selection(), sizeLimit: 7)
-        let settings = try #require(try fixture.settings())
-        // A disk has none.
-        #expect(settings.sizeLimit == nil)
-        #expect(
-            settings.repositoryID != old.repositoryID && settings.destination != old.destination)
-        #expect(settings.selection == old.selection && settings.opensAtLogin == false)
-        #expect(settings.isTurnedOff == nil)
-        #expect(try fixture.store.read(Status.self, from: FileName.status) == nil)
-        #expect(try fixture.canOpen() && fixture.savedKey == key)
-        #expect(try fixture.diskContents() == before)
-    }
-
-    /// Every backup to the new place would fail, and the printed sheet would be wrong.
-    @Test func doesNotFinishWithAKeyThatDoesNotOpenTheNewPlace() async throws {
-        try await finish()
-        let old = try fixture.settings()
-        let key = try fixture.savedKey
-        try fixture.secrets.remove(SecretName.recoveryKey)
+    /// Setup with damaged settings makes another key if the saved one is lost.
+    ///
+    /// Every backup to the new destination would fail, and the printed sheet would be wrong.
+    @Test func doesNotFinishWithAKeyThatDoesNotOpenTheNewDestination() async throws {
         let setup = fixture.setup()
-        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
-        try await setup.enterKeysAgain(key, s3Keys: nil)
-        let groups = try fixture.groups()
-        await #expect(throws: RepositoryError.self) {
-            try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
-        }
-        #expect(try fixture.settings() == old && fixture.canOpen())
-    }
-
-    /// Whoever can type a key could otherwise see it again without being asked.
-    @Test func onlyTheKeyThatThisSetupHasMadeIsShownWithoutAsking() async throws {
-        try await finish()
-        let old = try fixture.savedKey
+        try await setup.prepare(.folder(fixture.disk))
+        let other = RecoveryKey.random()
         try fixture.secrets.remove(SecretName.recoveryKey)
-        let asked = Mutex(0)
-        let setup = fixture.setup { asked.withLock { $0 += 1 } }
-        try await setup.prepare(.folder(scratch.url.appending(path: "new")))
-        #expect(try await setup.recoverySheet(forSetup: true).key != old)
-        #expect(asked.withLock { $0 } == 0)
-        try await setup.enterKeysAgain(old, s3Keys: nil)
-        #expect(try await setup.recoverySheet(forSetup: true).key == old)
-        #expect(asked.withLock { $0 } == 1)
-        // In the settings, always.
-        #expect(try await setup.recoverySheet(forSetup: false).key == old)
-        #expect(asked.withLock { $0 } == 2)
+        try fixture.secrets.add(other.text, for: SecretName.recoveryKey)
+        await #expect(throws: RepositoryError.self) {
+            try await setup.finishSetup(
+                keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
+        }
+        #expect(try fixture.settings() == nil)
+        // The key of that sheet is not the one that this setup has made, so it is only for the owner.
+        let refused = fixture.setup { throw OwnerNotConfirmed(reason: "no") }
+        try await refused.prepare(.folder(scratch.url.appending(path: "new")))
+        await #expect(throws: OwnerNotConfirmed.self) { try await refused.newRecoverySheet() }
     }
 
     /// Whoever prints that sheet and throws the old one away could never open the old backups again.
-    @Test(arguments: [false, true])
-    func theSettingsNeverShowAKeyThatDoesNotFit(isAppRestarted: Bool) async throws {
+    @Test func theSheetOfADestinationNeverHasAKeyThatDoesNotFit() async throws {
         try await finish()
+        let destination = try fixture.only()
         let old = try fixture.savedKey
         try fixture.secrets.remove(SecretName.recoveryKey)
-        let first = fixture.setup()
-        try await first.prepare(.folder(scratch.url.appending(path: "new")))
-        let setup = isAppRestarted ? fixture.setup() : first
-        #expect(try fixture.savedKey != old)
+        try fixture.secrets.add(RecoveryKey.random().text, for: SecretName.recoveryKey)
+        let setup = fixture.setup()
         await #expect(throws: SetupProblem.savedKeyDoesNotFit) {
-            try await setup.recoverySheet(forSetup: false)
+            try await setup.recoverySheet(for: destination)
         }
-        try await setup.enterKeysAgain(old, s3Keys: nil)
-        #expect(try await setup.recoverySheet(forSetup: false).key == old)
+        try await setup.enterKeysAgain(old, s3Keys: nil, for: destination.id)
+        #expect(try await setup.recoverySheet(for: destination).key == old)
     }
 
-    /// Either way, the place in the settings would get a key that does not open it.
-    @Test(arguments: [true, false])
-    func aKeyThatIsEnteredWhileSetupEndsNeverGoesToTheWrongPlace(isSetupFirst: Bool) async throws {
+    /// The new destination would get a key that does not open it.
+    @Test func aKeyThatIsEnteredWhileSetupEndsIsNoticed() async throws {
         try await finish()
-        let old = (settings: try fixture.settings(), key: try fixture.savedKey)
-        try fixture.secrets.remove(SecretName.recoveryKey)
+        let destination = try fixture.only()
+        let key = try fixture.savedKey
         let (wait, began) = (scratch.path(of: "wait"), scratch.path(of: "began"))
         let slow = try scratch.wrappedRestic(
             "while [ -e '\(wait)' ]; do touch '\(began)'; sleep 0.05; done")
-        let setup = fixture.setup(restic: isSetupFirst ? nil : slow)
+        let setup = fixture.setup(restic: slow)
         try await setup.prepare(.folder(scratch.url.appending(path: "new")))
-        let new = try fixture.savedKey
         let groups = try fixture.groups()
-        let other = fixture.setup(restic: isSetupFirst ? slow : nil)
-        let finish = { @Sendable in
+        try scratch.write("", to: "wait")
+        let late = Task {
             try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
         }
-        let enter = { @Sendable in try await other.enterKeysAgain(old.key, s3Keys: nil) }
-
-        try scratch.write("", to: "wait")
-        let late = Task { try await isSetupFirst ? enter() : finish() }
-        let limit = ContinuousClock.now + .seconds(20)
-        while !FileManager.default.fileExists(atPath: began), ContinuousClock.now < limit {
+        while !FileManager.default.fileExists(atPath: began) {
             try await Task.sleep(for: .milliseconds(20))
         }
-        try await (isSetupFirst ? finish() : enter())
+        // As if a wrong one had been there until now, and was typed in again.
+        try fixture.secrets.remove(SecretName.recoveryKey)
+        try fixture.secrets.add(RecoveryKey.random().text, for: SecretName.recoveryKey)
         try FileManager.default.removeItem(atPath: wait)
         await #expect(throws: SetupProblem.changedMeanwhile) { try await late.value }
+        #expect(try fixture.only() == destination)
+        try await fixture.setup().enterKeysAgain(key, s3Keys: nil, for: destination.id)
         #expect(try fixture.canOpen())
-        #expect(try fixture.savedKey == (isSetupFirst ? new : old.key))
-        #expect(try (fixture.settings() == old.settings) == !isSetupFirst)
     }
 
-    @Test func anotherChangeOfTheSettingsDoesNotUndoTheNewPlace() async throws {
+    @Test func anotherChangeOfTheSettingsDoesNotUndoTheNewDestination() async throws {
         try await finish()
-        let old = try fixture.settings()
         let setup = fixture.setup()
         try await setup.prepare(.folder(scratch.url.appending(path: "new")))
         let groups = try fixture.groups()
         let (began, isFinished) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
-        let saved = SavedSettings(store: fixture.store, place: .first)
+        let saved = fixture.saved
         async let change: Void = onOwnThread { _ in
             try saved.change {
                 began.signal()
@@ -289,11 +224,11 @@ struct SetupTests {
             }
         }
         try #require(await waits(for: began))
-        try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
+        _ = try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
         isFinished.signal()
         try await change
         let settings = try #require(try fixture.settings())
-        #expect(settings.destination != old?.destination && settings.opensAtLogin == false)
+        #expect(settings.destinations.count == 2 && settings.opensAtLogin == false)
         #expect(try fixture.canOpen())
     }
 
@@ -331,31 +266,10 @@ struct SetupTests {
         }
         #expect(try fixture.settings() == nil)
         // The sheet can be printed again, and then it works.
-        _ = try await setup.recoverySheet(forSetup: true)
-        try await setup.finishSetup(
+        _ = try await setup.newRecoverySheet()
+        _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         #expect(try fixture.settings() != nil)
-    }
-
-    @Test func doesNotFinishWhileABackupHoldsTheLock() async throws {
-        let setup = fixture.setup()
-        try await setup.prepare(.folder(fixture.disk))
-        let groups = try fixture.groups()
-        let held = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let store = fixture.store
-        Thread.detachNewThread {
-            try? BackupLock.run(in: store) {
-                held.signal()
-                release.wait()
-            }
-        }
-        try #require(await waits(for: held))
-        await #expect(throws: BackupLock.Busy.self) {
-            try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
-        }
-        #expect(try fixture.settings() == nil)
-        release.signal()
     }
 
     private func waits(for semaphore: DispatchSemaphore) async throws -> Bool {
@@ -365,13 +279,13 @@ struct SetupTests {
     @Test func nothingWorksBeforeADestinationIsChosen() async throws {
         let setup = fixture.setup()
         await #expect(throws: SetupProblem.noDestination) {
-            try await setup.recoverySheet(forSetup: true)
+            try await setup.newRecoverySheet()
         }
         await #expect(throws: SetupProblem.noDestination) {
             try await setup.finishSetup(keyGroups: [:], selection: Selection(), sizeLimit: nil)
         }
         await #expect(throws: NotSetUp.self) {
-            try await setup.enterKeysAgain(.random(), s3Keys: nil)
+            try await setup.enterKeysAgain(.random(), s3Keys: nil, for: UUID())
         }
         // After a destination that failed, not even the one before it counts.
         try await setup.prepare(.folder(fixture.disk))
@@ -379,7 +293,7 @@ struct SetupTests {
             try await setup.prepare(.folder(self.scratch.url.appending(path: "gone/Backfetch")))
         }
         await #expect(throws: SetupProblem.noDestination) {
-            try await setup.recoverySheet(forSetup: true)
+            try await setup.newRecoverySheet()
         }
     }
 
@@ -410,7 +324,7 @@ struct SetupTests {
         } else {
             try await first.prepare(.folder(fixture.disk))
         }
-        if step == .afterTheSheet { _ = try await first.recoverySheet(forSetup: true) }
+        if step == .afterTheSheet { _ = try await first.newRecoverySheet() }
         if step == .afterWrongGroups {
             await #expect(throws: RecoveryKey.WrongGroups.self) {
                 try await first.finishSetup(
@@ -426,8 +340,8 @@ struct SetupTests {
         try await second.prepare(.folder(fixture.disk))
         #expect(try fixture.savedKey == key)
         if step != .beforeTheRepository { #expect(try fixture.diskContents() == before) }
-        #expect(try await second.recoverySheet(forSetup: true).key == key)
-        try await second.finishSetup(
+        #expect(try await second.newRecoverySheet().key == key)
+        _ = try await second.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         #expect(try fixture.canOpen())
     }
@@ -450,8 +364,7 @@ struct SetupTests {
             try await self.fixture.setup().prepare(.folder(self.fixture.disk))
         }
         #expect(error?.description.contains("Keychain Access") == true)
-        // Without settings, there is no such button.
-        #expect(error?.description.contains("in Settings") == false)
+        #expect(error?.description.contains("“recovery-key”") == true)
         #expect(throws: KeychainFailure.self) { try self.fixture.savedKey }
     }
 
@@ -487,7 +400,7 @@ struct SetupTests {
     @Test func settingsFromAnotherMacAllowANewSetupButNotItsRepository() async throws {
         let first = fixture.setup()
         try await first.prepare(.folder(fixture.disk))
-        try await first.finishSetup(
+        _ = try await first.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         var copied = try #require(try fixture.settings())
         copied.host = "another Mac"
@@ -500,11 +413,12 @@ struct SetupTests {
         let other = scratch.url.appending(path: "other")
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         try await setup.prepare(.folder(other))
-        try await setup.finishSetup(
+        _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         let settings = try #require(try fixture.settings())
         #expect(settings.host == (try ThisMac.id()))
-        #expect(settings.repositoryID != copied.repositoryID)
+        #expect(settings.destinations.count == 1)
+        #expect(settings.destinations[0].repositoryID != copied.destinations[0].repositoryID)
     }
 
     @Test func afterDamagedSettingsSetupCanBeDoneAgain() async throws {
@@ -519,7 +433,7 @@ struct SetupTests {
         let damaged = Data("damaged".utf8)
         try damaged.write(to: fixture.store.folder.appending(path: FileName.config))
 
-        #expect(throws: DamagedSettings()) { try self.fixture.setup().finishedSettings() }
+        #expect(throws: DamagedSettings()) { try self.fixture.saved.current() }
         await #expect(throws: RepositoryError.alreadyExists) {
             try await self.fixture.setup().prepare(.folder(self.fixture.disk))
         }
@@ -527,14 +441,14 @@ struct SetupTests {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         // Broken off once.
         try await fixture.setup().prepare(.folder(other))
-        #expect(throws: DamagedSettings()) { try self.fixture.setup().finishedSettings() }
+        #expect(throws: DamagedSettings()) { try self.fixture.saved.current() }
         let setup = fixture.setup()
         try await setup.prepare(.folder(other))
-        #expect(try await setup.recoverySheet(forSetup: true).key == key)
-        try await setup.finishSetup(
+        #expect(try await setup.newRecoverySheet().key == key)
+        _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
 
-        #expect(try setup.finishedSettings() != nil)
+        #expect(try fixture.saved.current() != nil)
         #expect(try fixture.canOpen())
         // The old backup, its key and the damaged file are still there.
         #expect(try fixture.savedKey == key)
@@ -587,11 +501,6 @@ struct SetupTests {
             await #expect(throws: VolumeProblem.self) { try await setup.prepare(.folder(folder)) }
         }
         #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
-        // The same for the second place.
-        try await finish()
-        let second = fixture.setup(.second, allowsAnyDisk: false)
-        await #expect(throws: VolumeProblem.self) { try await second.prepare(.folder(mountPoint)) }
-        #expect(try fixture.secrets.secret(for: "second-recovery-key") == nil)
         withExtendedLifetime(disk) {}
     }
 
@@ -688,13 +597,14 @@ struct SetupTests {
     @Test func showsTheSheetAgainOnlyToTheOwner() async throws {
         try await finish()
         let asked = Mutex(0)
-        let sheet = try await fixture.setup { asked.withLock { $0 += 1 } }.recoverySheet(
-            forSetup: false)
+        let destination = try fixture.only()
+        let sheet = try await fixture.setup { asked.withLock { $0 += 1 } }
+            .recoverySheet(for: destination)
         #expect(try sheet.key == fixture.savedKey)
         #expect(asked.withLock { $0 } == 1)
         await #expect(throws: OwnerNotConfirmed(reason: "no")) {
-            try await self.fixture.setup { throw OwnerNotConfirmed(reason: "no") }.recoverySheet(
-                forSetup: false)
+            try await self.fixture.setup { throw OwnerNotConfirmed(reason: "no") }
+                .recoverySheet(for: destination)
         }
     }
 
@@ -709,12 +619,12 @@ struct SetupTests {
         let refused = fixture.setup { throw OwnerNotConfirmed(reason: "no") }
         try await refused.prepare(.folder(other))
         await #expect(throws: OwnerNotConfirmed(reason: "no")) {
-            try await refused.recoverySheet(forSetup: true)
+            try await refused.newRecoverySheet()
         }
         let asked = Mutex(0)
         let setup = fixture.setup { asked.withLock { $0 += 1 } }
         try await setup.prepare(.folder(other))
-        #expect(try await setup.recoverySheet(forSetup: true).key == fixture.savedKey)
+        #expect(try await setup.newRecoverySheet().key == fixture.savedKey)
         #expect(asked.withLock { $0 } == 1)
     }
 
@@ -724,13 +634,13 @@ struct SetupTests {
         // Going back to choose another place changes nothing.
         for place in ["other", "disk"] {
             try await setup.prepare(.folder(scratch.url.appending(path: place)))
-            _ = try await setup.recoverySheet(forSetup: true)
+            _ = try await setup.newRecoverySheet()
         }
         #expect(asked.withLock { $0 } == 0)
-        try await setup.finishSetup(
+        _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         try await setup.prepare(.folder(scratch.url.appending(path: "third")))
-        _ = try await setup.recoverySheet(forSetup: true)
+        _ = try await setup.newRecoverySheet()
         #expect(asked.withLock { $0 } == 1)
     }
 
@@ -739,7 +649,7 @@ struct SetupTests {
         let key = try fixture.savedKey
         fixture.secrets.lock(SecretName.recoveryKey)
         #expect(throws: KeychainFailure.self) { try self.fixture.canOpen() }
-        try await fixture.setup().enterKeysAgain(key, s3Keys: nil)
+        try await fixture.setup().enterKeysAgain(key, s3Keys: nil, for: fixture.only().id)
         #expect(try fixture.savedKey == key)
         #expect(try fixture.canOpen())
     }
@@ -748,7 +658,8 @@ struct SetupTests {
         try await finish()
         let key = try fixture.savedKey
         await #expect(throws: RepositoryError.self) {
-            try await self.fixture.setup().enterKeysAgain(.random(), s3Keys: nil)
+            try await self.fixture.setup().enterKeysAgain(
+                .random(), s3Keys: nil, for: self.fixture.only().id)
         }
         #expect(try fixture.savedKey == key)
     }
@@ -763,7 +674,8 @@ struct SetupTests {
         restic.repository = fixture.disk.path
         #expect(try restic.run(["init"], onLine: { _ in }).code == 0)
         await #expect(throws: WrongRepository.self) {
-            try await self.fixture.setup().enterKeysAgain(other, s3Keys: nil)
+            try await self.fixture.setup().enterKeysAgain(
+                other, s3Keys: nil, for: self.fixture.only().id)
         }
         #expect(try fixture.savedKey == key)
     }
@@ -805,10 +717,10 @@ struct ServerSetupTests {
         // Broken off, and begun again.
         let second = fixture.setup()
         try await second.prepare(.sftp(destination))
-        #expect(try await second.recoverySheet(forSetup: true).place.map(\.value).last == "back up")
-        try await second.finishSetup(
+        #expect(try await second.newRecoverySheet().place.map(\.value).last == "back up")
+        _ = try await second.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
-        #expect(try fixture.settings()?.destination == .sftp(destination))
+        #expect(try fixture.only().destination == .sftp(destination))
         #expect(try fixture.canOpen())
         withExtendedLifetime(server) {}
     }
@@ -831,28 +743,38 @@ struct ServerSetupTests {
         }
         #expect(try fixture.secrets.secret(for: SecretName.s3Secret) == nil)
 
-        // Left over from an earlier try.
-        try fixture.secrets.add("old", for: SecretName.s3Secret)
         try await setup.prepare(.s3(bucket, right))
-        let sheet = try await setup.recoverySheet(forSetup: true)
+        let sheet = try await setup.newRecoverySheet()
         #expect(sheet.text.contains("eu-central-1"))
         #expect(!sheet.text.contains("test-secret"))
-        // Backups in another place may still need the old ones.
-        #expect(try fixture.secrets.secret(for: SecretName.s3Secret) == "old")
-        try await setup.finishSetup(
+        #expect(try fixture.secrets.secret(for: SecretName.s3Secret) == nil)
+        _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: Selection(), sizeLimit: 7)
-        #expect(try fixture.settings()?.sizeLimit == 7)
+        let id = try fixture.only().id
+        #expect(try fixture.only().sizeLimit == 7)
+        // Only under the name of the destination, because another one has a login of its own.
+        #expect(try fixture.secrets.secret(for: SecretName.s3Secret) == nil)
+        let secrets = fixture.secrets.entries(of: id)
+        #expect(try secrets.secret(for: SecretName.s3Secret) == "test-secret")
         #expect(try fixture.canOpen())
 
         let key = try fixture.savedKey
-        for keys in [nil, wrong] {
-            await #expect(throws: (any Error).self) {
-                try await setup.enterKeysAgain(key, s3Keys: keys)
-            }
+        await #expect(throws: (any Error).self) {
+            try await setup.enterKeysAgain(key, s3Keys: wrong, for: id)
         }
         #expect(try fixture.canOpen())
-        fixture.secrets.lock(SecretName.recoveryKey, SecretName.s3KeyID, SecretName.s3Secret)
-        try await setup.enterKeysAgain(key, s3Keys: right)
+        let login = [SecretName.s3KeyID, SecretName.s3Secret].map { "\($0)-\(id.uuidString)" }
+        for name in login { fixture.secrets.lock(name) }
+        // It cannot use a login that it cannot read.
+        await #expect(throws: (any Error).self) {
+            try await setup.enterKeysAgain(key, s3Keys: nil, for: id)
+        }
+        // Only the login, and the saved key.
+        try await setup.enterKeysAgain(nil, s3Keys: right, for: id)
+        #expect(try fixture.canOpen())
+        // Only the key, and the saved login.
+        fixture.secrets.lock(SecretName.recoveryKey)
+        try await setup.enterKeysAgain(key, s3Keys: nil, for: id)
         #expect(try fixture.canOpen())
         withExtendedLifetime(server) {}
     }

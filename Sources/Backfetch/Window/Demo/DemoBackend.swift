@@ -4,11 +4,11 @@
     import Foundation
 
     /// Made-up data for demo mode and the pictures. Touches no folder, no Keychain and no launchd.
-    actor DemoBackend: Backend {
+    actor DemoBackend: PlaceBackend {
         private var scene: DemoScene
         /// When the made-up backup began, if one runs by itself.
         private var start: Date?
-        private var configuration: Configuration?
+        private var configuration: PlaceSettings?
         private var destination: Destination?
         private var reminder: SheetReminder?
         private let key = RecoveryKey.random()
@@ -24,7 +24,7 @@
         private var wasTurnedOff = false
 
         init(
-            scene: DemoScene, configuration: Configuration? = nil, delay: Duration = .seconds(1),
+            scene: DemoScene, configuration: PlaceSettings? = nil, delay: Duration = .seconds(1),
             access: [FolderAccess] = DemoData.access, answerDelay: Duration? = nil,
             first: DemoBackend? = nil, clock: @escaping @Sendable () -> Date = { Date() }
         ) {
@@ -136,12 +136,12 @@
             keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
         ) async throws {
             try key.confirm(keyGroups)
-            configuration = Configuration(
-                destination: try destination ?? DemoData.destination(),
-                repositoryID: "demo", host: "demo", selection: selection)
+            configuration = PlaceSettings(
+                destination: try destination ?? DemoData.destination(), selection: selection)
             configuration?.sizeLimit = sizeLimit
             if scene == .backupsOff {
-                throw HourlyBackupsOff(reason: "\(LaunchProblem.notTurnedOn(5))")
+                throw HourlyBackupsOff(
+                    reason: "\(LaunchProblem.notTurnedOn(5))", destination: UUID())
             }
             scene = .firstBackup
             start = clock()
@@ -153,10 +153,10 @@
 
         // MARK: Settings
 
-        func settings() throws -> Configuration? {
+        func settings() throws -> PlaceSettings? {
             if scene == .notSetUp { return nil }
             if scene == .damagedSettings {
-                throw DamagedSettings(place: first == nil ? .first : .second)
+                throw DamagedSettings()
             }
             if configuration == nil { configuration = try DemoData.configuration() }
             return configuration

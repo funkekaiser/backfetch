@@ -60,19 +60,18 @@
             .folder(try .init(volume: volume, path: "Backfetch"))
         }
 
-        static func configuration() throws -> Configuration {
+        static func configuration() throws -> PlaceSettings {
             var selection = Selection()
             for name in ["Downloads", "Movies/Raw footage"] {
                 try selection.leaveOut("\(home)/\(name)", home: home)
             }
-            var configuration = Configuration(
-                destination: try destination(), repositoryID: "demo", host: "demo",
-                selection: selection)
+            var configuration = PlaceSettings(
+                destination: try destination(), selection: selection)
             configuration.placeName = "Backup Disk"
             return configuration
         }
 
-        static func onServer(sizeLimit: Int64?) throws -> Configuration {
+        static func onServer(sizeLimit: Int64?) throws -> PlaceSettings {
             var configuration = try configuration()
             configuration.destination = .sftp(
                 try .init(

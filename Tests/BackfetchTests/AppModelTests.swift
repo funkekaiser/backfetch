@@ -280,6 +280,36 @@ struct AppModelTests {
         #expect(!model.needsAttention)
     }
 
+    /// The first backup to another destination can take days. That is no reason to think that macOS starts nothing, but it
+    /// does not hide either that this one gets too old.
+    @Test func whileItWaitsForItsTurnOnlyAnOldBackupIsAProblem() async {
+        let complete = Status.after((now - 60, .complete(vanished: [])))
+        await backend.set(.running(.init(phase: .waiting), complete))
+        var uptime: TimeInterval = 1000
+        var time = now
+        let model = AppModel(backend: backend, mac: mac, clock: { time }, uptime: { uptime })
+        for hour in 0...80 {
+            await model.refresh()
+            #expect(!model.text.contains("No backup has started"))
+            #expect(
+                model.title
+                    == (model.needsAttention ? "Needs your attention" : "Waiting for its turn"))
+            // Three days.
+            #expect(model.needsAttention == (hour >= 72))
+            time += 60 * 60
+            uptime += 60 * 60
+        }
+        #expect(mac.notices.count == 1)
+        // Its turn has come.
+        await backend.set(.running(.init(phase: .preparing), complete))
+        await model.refresh()
+        #expect(model.dog == .backingUp)
+        // Or it was stopped: a silent job is only one after hours.
+        await backend.set(.idle(Status.after((time - 60, .complete(vanished: [])))))
+        await model.refresh()
+        #expect(!model.needsAttention)
+    }
+
     /// After failures the job runs less often. The notification still comes every day.
     @Test func aJobThatWaitsAfterFailuresIsNoSilentJob() async {
         var status = Status.after((now - 60, .complete(vanished: [])))

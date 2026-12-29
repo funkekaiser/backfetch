@@ -24,7 +24,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         var place: Place
     }
 
-    init(backend: any Backend, second: any Backend, mac: any Mac, newVersion: NewVersion) {
+    init(backend: any PlaceBackend, second: any PlaceBackend, mac: any Mac, newVersion: NewVersion)
+    {
         self.mac = mac
         self.newVersion = newVersion
         places = Places(

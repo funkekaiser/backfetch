@@ -20,10 +20,11 @@ on making backups, but calls none of them complete and removes no old ones.
 If you need something from an old backup, restore it first, with "Restore…" in the menu of Backfetch. Before the
 repair, Backfetch still names each file that it cannot restore.
 
-## 2. Start a new backup in another place, if you can
+## 2. Start a new backup somewhere else, if you can
 
-A disk that has lost data once can do it again. In the settings of Backfetch, click "Change…" next to "Backups go to"
-and choose another disk or server. New backups go there, and the old ones stay as they are.
+A disk that has lost data once can do it again. In the settings of Backfetch, add another
+disk or server to the list of backup destinations. Once its first backup is complete, you can remove the damaged one from
+the list. The old backups there stay as they are.
 
 You can stop here and keep the old backups only for restoring. The steps below are for going on with the damaged
 ones. If there is room, first copy the whole backup folder, because a repair cannot be undone.

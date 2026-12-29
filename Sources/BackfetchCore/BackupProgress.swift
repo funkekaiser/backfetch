@@ -1,7 +1,9 @@
 /// How far a running backup has got. Only for showing it: no decision depends on it.
 public struct BackupProgress: Codable, Equatable, Sendable {
-    /// What a backup does, in this order. A backup that is not followed by a tidy-up ends after the second.
+    /// What a backup does, in this order. A backup that is not followed by a tidy-up ends after ``backingUp``.
     public enum Phase: String, Codable, Sendable {
+        /// Another backup is running, and only one runs at a time. Can take days, but nothing is wrong.
+        case waiting
         /// Opening the repository and looking through the folders.
         case preparing
         /// restic is running.

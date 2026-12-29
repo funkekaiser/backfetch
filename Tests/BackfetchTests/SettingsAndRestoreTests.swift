@@ -140,8 +140,7 @@ struct SettingsModelTests {
         let storage = try Destination.S3(
             endpoint: "https://s3.example.com", bucket: "backup", prefix: nil, region: "eu")
         await backend.set(
-            Configuration(
-                destination: .s3(storage), repositoryID: "a", host: "b", selection: Selection()))
+            PlaceSettings(destination: .s3(storage), selection: Selection()))
         let model = SettingsModel(backend: backend, mac: mac)
         await model.load()
         model.isEnteringKeys = true

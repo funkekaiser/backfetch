@@ -10,8 +10,11 @@ import Testing
 /// real restic. Nothing of it touches the settings, the Keychain or the launchd of this Mac.
 final class RealProgram: Sendable {
     let folder: URL
-    let store: JSONStore
+    /// Our own folder.
+    let root: JSONStore
     let source: URL
+    /// Of the destination that there is from the beginning.
+    private let firstID = UUID()
 
     private static let tests = URL(filePath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent()
@@ -36,7 +39,7 @@ final class RealProgram: Sendable {
             try files.createDirectory(
                 at: folder.appending(path: name), withIntermediateDirectories: true)
         }
-        store = try JSONStore(folder: folder.appending(path: "Application Support"))
+        root = try JSONStore(folder: folder.appending(path: "Application Support"))
         let quick = Self.tests.appending(path: "BackfetchEngineTests/Fixtures/quick-repository")
         for name in ["config", "keys"] {
             try files.copyItem(
@@ -51,16 +54,21 @@ final class RealProgram: Sendable {
         if !isSetUp { return }
         try write("one", to: "one.txt")
         try backend().secrets.add("test-password", for: SecretName.recoveryKey)
-        try store.write(
-            Configuration(
+        var settings = BackupSettings(
+            host: try ThisMac.id(), sources: [source.path], exclusions: [])
+        settings.add(
+            SavedDestination(
+                id: firstID,
                 destination: .folder(
                     try Volumes.destination(for: folder.appending(path: "repo"))),
-                repositoryID: try repository.open(), host: try ThisMac.id(),
-                sources: [source.path], exclusions: []), to: FileName.config)
+                repositoryID: try repository.open()))
+        try saved.save(settings)
+        _ = try saved.createStore(of: firstID)
     }
 
     deinit {
-        Place.allCases.forEach(killJob)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasPrefix("pid-") { killJob(named: name) }
         for (disk, device) in devices.withLock({ $0 }) {
             // The folder cannot be removed while the disk is mounted in it. Both in one step often fails, because
             // macOS says that the disk is busy.
@@ -115,24 +123,39 @@ final class RealProgram: Sendable {
     // MARK: Running it
 
     /// What the app works with, put together as in the program itself.
-    func backend(for place: Place = .first) throws -> LiveBackend {
-        try TestSurroundings(folder: folder).backend(for: place)
+    func backend() throws -> LiveBackend { try TestSurroundings(folder: folder).backend() }
+
+    /// What the windows work with for one place.
+    func place(_ place: Place = .first) throws -> BridgedBackend {
+        BridgedBackend(backend: try backend(), place: place)
     }
 
-    /// Does in short what the setup of a second place does, and returns its repository.
-    func addSecondPlace() throws -> Repository {
-        let new = folder.appending(path: "repo 2")
+    var saved: SavedSettings { SavedSettings(root: root) }
+
+    /// The ID of a destination in the list, the oldest first.
+    func id(_ index: Int = 0) throws -> UUID {
+        try #require(try saved.saved()).destinations[index].id
+    }
+
+    func destination(_ index: Int = 0) throws -> LiveDestination {
+        try backend().live(id(index))
+    }
+
+    /// The folder with the status and the lock of a destination.
+    func store(_ index: Int = 0) throws -> JSONStore { try saved.store(of: id(index)) }
+
+    /// Does in short what the setup of another destination does, and returns its repository.
+    func addDestination(named name: String) throws -> Repository {
+        let new = folder.appending(path: "repo \(name)")
         try FileManager.default.createDirectory(at: new, withIntermediateDirectories: false)
-        var second = repository
-        second.restic.repository = new.path
-        let backend = try backend(for: .second)
-        try backend.secrets.add("test-password", for: SecretName.recoveryKey)
-        var settings = Configuration(
+        var added = repository
+        added.restic.repository = new.path
+        let destination = SavedDestination(
             destination: .folder(try Volumes.destination(for: new)),
-            repositoryID: try second.create(), host: try ThisMac.id(), sources: [], exclusions: [])
-        settings.placeName = "T7"
-        try JSONStore(folder: backend.store.folder).write(settings, to: FileName.config)
-        return second
+            repositoryID: try added.create(), diskName: name)
+        try saved.change { $0.add(destination) }
+        _ = try saved.createStore(of: destination.id)
+        return added
     }
 
     /// Does what we need of launchd: a job for each label, each at most once and in a process group of its own.
@@ -148,9 +171,8 @@ final class RealProgram: Sendable {
         }
         start() {
           is_running && return
-          second=$(argument 2) || second=
           set -m
-          Backfetch.app/Contents/MacOS/Backfetch "$(argument 1)" $second >>log 2>&1 &
+          Backfetch.app/Contents/MacOS/Backfetch "$(argument 1)" "$(argument 2)" >>log 2>&1 &
           echo $! >"pid-$label"
         }
         echo "$1" >>launchctl-calls
@@ -237,9 +259,20 @@ final class RealProgram: Sendable {
         return (process.terminationStatus, try String(contentsOf: output, encoding: .utf8))
     }
 
-    func status() throws -> Status? { try store.read(Status.self, from: FileName.status) }
+    func status(_ index: Int = 0) throws -> Status? {
+        // Before setup, there is no destination yet.
+        guard try saved.saved()?.destinations.isEmpty == false else { return nil }
+        return try store(index).read(Status.self, from: FileName.status)
+    }
 
-    func isBackupRunning() throws -> Bool { try BackupLock.isHeld(in: store) }
+    func isBackupRunning(_ index: Int = 0) throws -> Bool {
+        try BackupLock.isHeld(in: store(index))
+    }
+
+    /// As launchd starts the job.
+    func runJob(_ index: Int = 0) throws -> (code: Int32, output: String) {
+        try run("run", id(index).uuidString)
+    }
 
     /// Waits for at most five minutes, without blocking the thread: there is only one for all windows.
     func wait(
@@ -256,19 +289,24 @@ final class RealProgram: Sendable {
         }
     }
 
-    private func job(_ place: Place = .first) -> pid_t? {
-        let label = place == .first ? "app.backfetch.job" : "app.backfetch.job.second"
-        let text = try? String(
-            contentsOf: folder.appending(path: "pid-\(label)"), encoding: .utf8)
+    private func job(named file: String) -> pid_t? {
+        let text = try? String(contentsOf: folder.appending(path: file), encoding: .utf8)
         return text.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
-    func waitForJob(_ place: Place = .first) async throws {
-        try await wait { job(place).map { kill($0, 0) != 0 } ?? false }
+    private func file(_ id: UUID) -> String { "pid-app.backfetch.job.\(id.uuidString)" }
+
+    func waitForJob(_ index: Int = 0) async throws {
+        let file = file(try id(index))
+        try await wait { job(named: file).map { kill($0, 0) != 0 } ?? false }
+    }
+
+    private func killJob(named file: String) {
+        if let job = job(named: file) { kill(-job, SIGKILL) }
     }
 
     /// Ends the job and what it has started, as launchd does after a crash and macOS when the power goes.
-    func killJob(_ place: Place = .first) { if let job = job(place) { kill(-job, SIGKILL) } }
+    func killJob(_ index: Int = 0) throws { killJob(named: file(try id(index))) }
 
     /// "Back up now" in Terminal, to its end.
     func backUp() async throws -> Status.Outcome? {

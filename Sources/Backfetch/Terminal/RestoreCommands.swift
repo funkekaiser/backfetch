@@ -7,10 +7,10 @@ struct SnapshotsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "snapshots", abstract: "List your backups, newest first.")
 
-    @OptionGroup var place: PlaceOption
+    @OptionGroup var from: DestinationOption
 
     func run() async throws {
-        let snapshots = try await place.backend().readableSnapshots()
+        let snapshots = try await from.destination().readableSnapshots()
         if snapshots.isEmpty { print("There are no backups yet.") }
         for snapshot in snapshots { print(snapshot.line) }
     }
@@ -28,13 +28,13 @@ struct RestoreCommand: AsyncParsableCommand {
             "The backup, by the start of its ID in “backfetch snapshots”. Otherwise the newest one."
     )
     var backup: String?
-    @OptionGroup var place: PlaceOption
+    @OptionGroup var from: DestinationOption
 
     func run() async throws {
-        let backend = try await place.backend()
-        let snapshot = try Self.choose(backup, from: try await backend.readableSnapshots())
+        let destination = try await from.destination()
+        let snapshot = try Self.choose(backup, from: try await destination.readableSnapshots())
         print("Restoring from this backup: \(snapshot.line)")
-        let result = try await backend.restore(
+        let result = try await destination.restore(
             paths.map(Self.fullPath), from: snapshot.id, into: URL(filePath: Self.fullPath(into)),
             onProgress: Self.show)
         let folder = shown(Self.fullPath(into), home: Live.home)
@@ -85,11 +85,11 @@ struct RestoreCommand: AsyncParsableCommand {
     }
 }
 
-extension LiveBackend {
+extension LiveDestination {
     /// Those that can be read. Says so if there are others, or if a check has found damage, which the label of a
     /// backup does not show.
     fileprivate func readableSnapshots() async throws -> [Snapshot] {
-        // Not from the situation: that of the second place needs the settings of the first.
+        // Not from the situation: that is about the whole destination, and an unreadable status must not stop this.
         if (try? store.read(Status.self, from: FileName.status))?.damage != nil {
             fputs("\(Status.damageWarning)\n", stderr)
         }

@@ -2,9 +2,10 @@ import Foundation
 
 /// How things are right now. The app and Terminal both show this, in the same words.
 public enum Situation: Equatable, Sendable {
-    /// There are no settings yet.
+    /// There are no settings yet, or this destination is not in them.
     case notSetUp
-    /// A backup is running, with how far it has got if that is known, and the status from before.
+    /// A backup is running or waiting for its turn, with how far it has got if that is known, and the status from
+    /// before.
     case running(BackupProgress?, Status)
     /// No backup is running.
     case idle(Status)
@@ -45,12 +46,23 @@ public enum Situation: Equatable, Sendable {
         case needsAttention
     }
 
-    /// The state of the dog. While a backup runs, it shows that. Problems are still in ``words(now:)`` then.
+    /// Whether the backup waits until another one has ended. It can be stopped like a running one.
+    public var isWaiting: Bool {
+        guard case .running(let progress, _) = self else { return false }
+        return progress?.phase == .waiting
+    }
+
+    /// The state of the dog. While a backup runs, it shows that. Problems are still in ``words(now:)`` then. While it
+    /// only waits, which can take days, a problem shows.
     public func dog(now: Date) -> Dog {
         switch self {
         case .notSetUp, .stopped, .turnedOff: .asleep
-        case .running(let progress, _):
+        case .running(let progress, let before):
             switch progress?.phase {
+            // Nothing is wrong yet before the very first backup.
+            case .waiting where before.lastAttempt != nil && before.needsAttention(now: now):
+                .needsAttention
+            case .waiting: .asleep
             case .checking, .makingRoom: .checking
             case .preparing, .backingUp, nil: .backingUp
             }
@@ -64,6 +76,7 @@ public enum Situation: Equatable, Sendable {
         case .notSetUp: return "Not set up yet"
         case .stopped: return "Stopped"
         case .turnedOff: return "Turned off"
+        case .running where isWaiting: return "Waiting for its turn"
         case .running, .idle: break
         }
         switch dog(now: now) {
@@ -115,6 +128,8 @@ public enum Situation: Equatable, Sendable {
     private static func words(for progress: BackupProgress?) -> String {
         switch progress?.phase {
         case nil: return "This can take a while."
+        case .waiting:
+            return "Another backup is running. This one starts by itself when that has ended."
         case .preparing: return "Getting ready to back up."
         case .checking: return "Checking the stored backups for damage."
         case .makingRoom: return "Making room for new backups."

@@ -6,12 +6,19 @@ import Synchronization
 final class StopRequest: Sendable {
     private let ask: @Sendable () -> String?
     private let grace: Duration
+    private let limit: Duration
     private let firstAsked = Mutex<ContinuousClock.Instant?>(nil)
 
-    /// - Parameter grace: in seconds.
-    init(grace: TimeInterval, _ ask: @escaping @Sendable () -> String?) {
+    /// - Parameters:
+    ///   - grace: how much longer than all others the short steps get, in seconds.
+    ///   - limit: how long after a stop restic may still run, in seconds, whatever it does.
+    init(
+        grace: TimeInterval, limit: TimeInterval = ResticRunner.usualTimeToStop,
+        _ ask: @escaping @Sendable () -> String?
+    ) {
         self.ask = ask
         self.grace = .seconds(grace)
+        self.limit = .seconds(limit)
     }
 
     /// The reason to stop, or nil.
@@ -27,5 +34,12 @@ final class StopRequest: Sendable {
             first.duration(to: .now) >= grace
         else { return nil }
         return reason
+    }
+
+    /// How many seconds restic may take to end by itself. The time counts from the stop on, for all commands together,
+    /// because macOS kills the job a minute after it.
+    @Sendable func timeLeft() -> TimeInterval {
+        guard let first = firstAsked.withLock({ $0 }) else { return limit / .seconds(1) }
+        return max(0, (limit - first.duration(to: .now)) / .seconds(1))
     }
 }

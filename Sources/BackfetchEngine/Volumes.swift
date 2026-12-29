@@ -55,15 +55,15 @@ public enum Volumes {
         }
     }
 
-    /// Refuses a folder on the disk of the other place, also on another partition. If the other place is not
-    /// mounted, this cannot tell: nearly always its disk is not connected, and then the folder is not on it.
+    /// Refuses a folder on the disk of another destination, also on another partition. If that is not mounted,
+    /// this cannot tell: nearly always its disk is not connected, and then the folder is not on it.
     static func refuseDisk(
-        ofOtherPlace other: Destination.Folder, for folder: URL
+        ofOther other: Destination.Folder, for folder: URL
     ) throws {
         guard let volume = try mounted(other) else { return }
         guard try disk(of: folder.path) != disk(ofDevice: volume.device) else {
             throw VolumeProblem(
-                "This folder is on the same disk as your other backups, so both would be lost together. Choose "
+                "This folder is on the same disk as other backups of yours, so both would be lost together. Choose "
                     + "a folder on another disk.")
         }
     }

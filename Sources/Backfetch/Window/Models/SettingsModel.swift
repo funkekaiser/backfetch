@@ -5,7 +5,7 @@ import Observation
 /// The settings window, and leaving out files that were missed.
 @MainActor @Observable
 final class SettingsModel {
-    private(set) var settings: Configuration?
+    private(set) var settings: PlaceSettings?
     private(set) var problem: String?
     private(set) var isBusy = false
     /// Whether macOS is asking about folders. That ends with ``stopAsking()``.
@@ -23,11 +23,11 @@ final class SettingsModel {
     private(set) var isMeasuring = false
 
     @ObservationIgnored let mac: any Mac
-    @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private let backend: any PlaceBackend
     @ObservationIgnored private var asking: Task<Void, Never>?
     @ObservationIgnored private var measuring: Task<Void, Never>?
 
-    init(backend: any Backend, mac: any Mac) {
+    init(backend: any PlaceBackend, mac: any Mac) {
         self.backend = backend
         self.mac = mac
     }

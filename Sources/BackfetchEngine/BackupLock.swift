@@ -1,8 +1,11 @@
 import Foundation
 
-/// Makes sure that two backups never run at the same time.
+/// Two locks of the system, which end with the process that has them, however that ends.
+///
+/// One in the folder of each destination says that its job is there. Another one, for all of them, lets only one backup
+/// run at a time: so downloads from iCloud never get in each other's way, and restic needs its memory only once.
 public enum BackupLock {
-    /// Another backup is running.
+    /// Another job for the same destination is there.
     public struct Busy: Error, CustomStringConvertible {
         /// For the user.
         public var description: String {
@@ -11,30 +14,47 @@ public enum BackupLock {
     }
 
     static let lockFile = "backup.lock"
+    static let turnFile = "turn.lock"
+    /// How often a waiting backup tries again, in seconds.
+    private static let pause = 0.5
 
-    /// Runs `body` while holding the lock, or throws ``Busy`` at once if another backup has it.
+    /// Runs `body` while holding the lock of a destination, or throws ``Busy`` at once if another job has it.
     ///
-    /// The system releases the lock when this process ends, however it ends.
+    /// - Parameter store: the folder of the destination.
     public static func run<T>(in store: JSONStore, _ body: () throws -> T) throws -> T {
-        // The file is never deleted. Otherwise two processes could lock two different files of the
-        // same name. A child such as ssh must not inherit the lock, or it would keep it after we
-        // were killed.
-        let path = store.folder.appending(path: lockFile).path
-        let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw POSIXFailure("open") }
-        defer { close(descriptor) }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-            if errno == EWOULDBLOCK { throw Busy() }
-            throw POSIXFailure("flock")
+        try withFile(lockFile, in: store) { descriptor in
+            guard try take(descriptor) else { throw Busy() }
+            return try holding(descriptor, body)
         }
-        // Closing alone is not enough: a process that is just being started somewhere else in the
-        // program has a copy of the descriptor for a moment, and with it the lock.
-        defer { flock(descriptor, LOCK_UN) }
-        return try body()
     }
 
-    /// Whether a backup is running. Only asks and never takes the lock, not even for a moment: a backup that
-    /// starts in that moment would give up.
+    /// Waits until no other backup runs, to whatever destination, and then runs `body`. There is no order among those
+    /// that wait. Whoever has just had its turn is not started again for a while, so all others get theirs.
+    ///
+    /// Tries again and again instead of letting the system wait, because that could not be stopped.
+    ///
+    /// - Parameters:
+    ///   - root: our own folder.
+    ///   - onWait: called once if it has to wait.
+    ///   - shouldStop: ends the waiting if it returns a reason.
+    /// - Returns: nil if it was stopped before it had its turn.
+    static func inTurn<T>(
+        in root: JSONStore, onWait: () -> Void, shouldStop: () -> String?, _ body: () throws -> T
+    ) throws -> T? {
+        try withFile(turnFile, in: root) { descriptor in
+            var isWaiting = false
+            while try !take(descriptor) {
+                if !isWaiting { onWait() }
+                isWaiting = true
+                if shouldStop() != nil { return nil }
+                Thread.sleep(forTimeInterval: pause)
+            }
+            return try holding(descriptor, body)
+        }
+    }
+
+    /// Whether the job of a destination is there, with a backup that runs or waits for its turn. Only asks and never
+    /// takes the lock, not even for a moment: a backup that starts in that moment would give up.
     public static func isHeld(in store: JSONStore) throws -> Bool {
         let descriptor = open(
             store.folder.appending(path: lockFile).path, O_RDONLY | O_CLOEXEC)
@@ -49,5 +69,31 @@ public enum BackupLock {
         lock.l_type = Int16(F_WRLCK)
         guard fcntl(descriptor, F_GETLK, &lock) == 0 else { throw POSIXFailure("fcntl") }
         return lock.l_type != Int16(F_UNLCK)
+    }
+
+    private static func withFile<T>(
+        _ name: String, in store: JSONStore, _ body: (Int32) throws -> T
+    ) throws -> T {
+        // The file is never deleted while it could be in use. Otherwise two processes could lock two different files of
+        // the same name. A child such as ssh must not inherit the lock, or it would keep it after we
+        // were killed.
+        let path = store.folder.appending(path: name).path
+        let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw POSIXFailure("open") }
+        defer { close(descriptor) }
+        return try body(descriptor)
+    }
+
+    private static func take(_ descriptor: Int32) throws -> Bool {
+        if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { return true }
+        guard errno == EWOULDBLOCK else { throw POSIXFailure("flock") }
+        return false
+    }
+
+    private static func holding<T>(_ descriptor: Int32, _ body: () throws -> T) throws -> T {
+        // Closing alone is not enough: a process that is just being started somewhere else in the
+        // program has a copy of the descriptor for a moment, and with it the lock.
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
     }
 }

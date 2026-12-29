@@ -13,7 +13,7 @@ final class AppModel {
         /// The status cannot be read, and the technical reason.
         case unreadable(String)
         /// The way out is to set up Backfetch again, or only the second place.
-        case damagedSettings(Place)
+        case damagedSettings(DamagedSettings)
     }
 
     private(set) var state = State.loading
@@ -53,7 +53,7 @@ final class AppModel {
     let place: Place
     /// The model of the other place, also while there is none.
     @ObservationIgnored weak var other: AppModel?
-    @ObservationIgnored let backend: any Backend
+    @ObservationIgnored let backend: any PlaceBackend
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let clock: () -> Date
     /// In seconds. Stands still while the Mac sleeps, like the job.
@@ -76,7 +76,8 @@ final class AppModel {
 
     /// - Parameter restore: only for pictures of the menu.
     init(
-        place: Place = .first, backend: any Backend, mac: any Mac, restore: RestoreModel? = nil,
+        place: Place = .first, backend: any PlaceBackend, mac: any Mac,
+        restore: RestoreModel? = nil,
         clock: @escaping () -> Date = Date.init,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -136,7 +137,7 @@ final class AppModel {
         do {
             new = .known(try await backend.situation())
         } catch let error as DamagedSettings {
-            new = .damagedSettings(error.place)
+            new = .damagedSettings(error)
         } catch let error as UnreadableStatus {
             new = .unreadable(mac.short(error.reason))
         } catch {
@@ -144,10 +145,6 @@ final class AppModel {
         }
         let settings = try? await backend.settings()
         let mayNotify = await mac.mayNotify()
-        // The first place may not have noticed yet, and only one of the two should say it.
-        if place == .second, new == .damagedSettings(.first), let other, other.state != new {
-            await other.refresh()
-        }
         // An interrupted read says nothing about the backups.
         guard !Task.isCancelled else { return }
         now = clock()
@@ -166,8 +163,8 @@ final class AppModel {
         }
         // A state that cannot be read, or damaged settings, are news all the same.
         let isOldNews = attemptWhenTurnedOn != nil && jobProblem == nil && state.status != nil
-        // The first place says it already, or the place is just being removed.
-        let isQuiet = wasStopped || isOldNews || isCoveredByFirst || switching == .removal
+        // Or the place is just being removed.
+        let isQuiet = wasStopped || isOldNews || switching == .removal
         if !isQuiet, var notice = notices.notice(for: shown, jobProblem: jobProblem, now: now) {
             notice.text = mac.short(withName(notice.text))
             notice.place = place
@@ -212,12 +209,7 @@ final class AppModel {
     /// Whether the user has this place. There is always a first one, even if it is not set up.
     var isListed: Bool {
         place == .first
-            || state != .loading && state != .known(.notSetUp) && !isCoveredByFirst
-    }
-
-    /// The second place needs the settings of the first, so a problem with those is the same for both.
-    private var isCoveredByFirst: Bool {
-        place == .second && state == .damagedSettings(.first) && other?.state == state
+            || state != .loading && state != .known(.notSetUp)
     }
 
     /// What to call this place, or nil if there is only one. Then nothing mentions places.
@@ -329,7 +321,7 @@ final class AppModel {
     /// From which place the restore window restores, or nil if there is only one, or for other backups.
     var restoreName: String? {
         if restoresOthers { return nil }
-        return isCoveredByFirst ? savedName ?? "Second place" : name
+        return name
     }
 
     /// What to call the place in the restore window if something is not there. Also if there is only one.
@@ -337,8 +329,8 @@ final class AppModel {
 
     var restoreTitle: String { restoreName.map { "Restore from “\($0)”" } ?? "Restore" }
 
-    /// Whether there can be backups of this Mac here. The second place needs nothing of the first for them.
-    var hasBackups: Bool { needsSetup ? state == .damagedSettings(place.other) : isListed }
+    /// Whether there can be backups of this Mac here.
+    var hasBackups: Bool { !needsSetup && isListed }
 
     /// Before setup there is nothing to restore from, except what was opened there.
     var canOpenRestore: Bool { hasBackups || restore.isRunning || restore.work != .none }
@@ -643,7 +635,7 @@ extension AppModel.State {
         switch self {
         case .loading: "Looking at your backups."
         case .unreadable(let reason): UnreadableStatus(reason: reason).description
-        case .damagedSettings(let place): DamagedSettings(place: place).description
+        case .damagedSettings(let damage): damage.description
         case .known(let situation): situation.words(now: now)
         }
     }

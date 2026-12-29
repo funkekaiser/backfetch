@@ -2,7 +2,10 @@ import Foundation
 
 /// Decides whether the background job should back up when it starts, about once an hour.
 public enum Schedule {
-    /// How long after the start of the last backup the next one is due: an hour. After each failure in a row, whatever
+    /// How long after the end of a backup the next one is due at the earliest.
+    private static let pause: TimeInterval = 5 * 60
+
+    /// How long after the last backup was due the next one is: an hour. After each failure in a row, whatever
     /// the reason, twice as long, up to 4 hours: 1, 2, 4, 4 and so on. Slightly less, so that waking a little early
     /// does not skip a turn.
     public static func wait(after status: Status) -> TimeInterval {
@@ -24,9 +27,12 @@ public enum Schedule {
         let last: Date?
         switch status.lastAttempt?.outcome {
         case .waitingForDisk: return true
-        case .failed(let reason) where reason != Status.stoppedBackup:
-            last = status.lastAttempt?.start
-        case .failed, .complete, .incomplete, nil: last = status.lastSnapshot
+        case .failed(Status.stoppedBackup), nil: last = status.lastSnapshot
+        case .complete, .incomplete, .failed:
+            // After a long backup, those that waited for its end get their turn first.
+            if let end = status.lastAttempt?.end, now >= end, now < end + pause { return false }
+            // Not from the time when it had its turn: one that waited for ten minutes would skip every other hour.
+            last = status.lastAttempt?.asked ?? status.lastAttempt?.start
         }
         guard let last else { return true }
         // A date in the future means that the clock was wrong. That must not stop backups.

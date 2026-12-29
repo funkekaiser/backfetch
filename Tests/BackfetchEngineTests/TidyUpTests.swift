@@ -299,7 +299,7 @@ extension BackupJobTests {
     /// Keeps a copy of our files as they are during the check, and goes on from there.
     @Test func aShutdownDuringTheTidyUpDoesNotLoseTheBackup() throws {
         try setUp()
-        let folder = store.folder.path
+        let folder = root.folder.path
         let copy = scratch.path(of: "during check")
         let calls = scratch.path(of: "calls")
         _ = try job(
@@ -314,15 +314,17 @@ extension BackupJobTests {
         #expect(before.contains("tag\n"))
 
         let interrupted = try JSONStore(folder: URL(filePath: copy))
-        let saved = try #require(try interrupted.read(Status.self, from: FileName.status))
+        let copied = SavedSettings(root: interrupted)
+        let saved = try #require(
+            try copied.store(of: id).read(Status.self, from: FileName.status))
         #expect(saved.lastAttempt?.outcome == .complete(vanished: []))
         #expect(saved.lastComplete != nil && saved.isTidyUpDue(now: .now))
 
         var next = job
-        next.store = interrupted
+        next.root = interrupted
         var changed = try configuration()
         changed.destination = .folder(try .init(volume: UUID(), path: "repo"))
-        try interrupted.write(changed, to: FileName.config)
+        try copied.save(only: changed, id: id)
         let status = try next.run()
         #expect(status.lastAttempt?.outcome == .waitingForDisk)
         #expect(status.lastComplete == saved.lastComplete)

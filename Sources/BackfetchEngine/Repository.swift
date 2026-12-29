@@ -31,7 +31,7 @@ public struct Repository: Sendable {
     @discardableResult
     public func open(timeLimit: TimeInterval = 30) throws -> String {
         var impatient = self
-        impatient.restic.gracePeriod = min(restic.gracePeriod, 2)
+        impatient.restic.timeToStop = { [restic] in min(restic.timeToStop(), 2) }
         // Without a lock, nothing is left behind if restic has to be killed.
         let lines = try impatient.run(["cat", "config", "--json", "--no-lock"], timeLimit)
         // Not parsed as a whole, because a warning can end up between any two of its lines.

@@ -34,9 +34,9 @@ Download it with a browser, because macOS checks only downloaded apps in full, a
       backup runs without a question.
 - [ ] **iCloud:** put files into `~/Documents/Backfetch Test/`, evict them, and back up. They are in the backup,
       and only in iCloud again afterwards.
-- [ ] **A second place:** back up to both at the same time, with new files that are only in iCloud, large ones too.
-      Both backups become complete, and the next ones download nothing. Unplug one disk: the other place goes on.
-      Stop using the second place: its job is gone from System Settings, and its backups are still there.
+- [ ] **Three destinations:** back up to all, with new files that are only in iCloud, large ones too. One runs and the
+      others wait for their turn. All become complete, and the next ones download nothing. Unplug one disk: the others go
+      on. Remove the oldest destination: its job is gone, and its backups are still there.
 - [ ] **Clicking through:** every window and menu item, light and dark, once with the keyboard only. Stop a
       backup, pull the disk out during one, turn "Open at login" off and on.
 - [ ] **A big backup:** at least 100 GB and 200,000 generated files. A second one is quick, and the check and

@@ -4,6 +4,9 @@ import Foundation
 public struct Status: Codable, Equatable, Sendable {
     /// One try to make a backup.
     public struct Attempt: Codable, Equatable, Sendable {
+        /// When the job wanted to begin, which is earlier than the start if it had to wait for its turn. For
+        /// ``Schedule``. Nil means at the start.
+        public var asked: Date?
         /// When it started.
         public var start: Date
         /// When it ended.
@@ -12,7 +15,8 @@ public struct Status: Codable, Equatable, Sendable {
         public var outcome: Outcome
 
         /// Creates an attempt.
-        public init(start: Date, end: Date, outcome: Outcome) {
+        public init(asked: Date? = nil, start: Date, end: Date, outcome: Outcome) {
+            self.asked = asked
             self.start = start
             self.end = end
             self.outcome = outcome
@@ -47,7 +51,7 @@ public struct Status: Codable, Equatable, Sendable {
 
     /// The last attempt, whatever came of it.
     public private(set) var lastAttempt: Attempt?
-    /// Start of the last backup that made a snapshot, complete or not. For ``Schedule``.
+    /// Start of the last backup that made a snapshot, complete or not.
     public private(set) var lastSnapshot: Date?
     /// Start of the last complete backup. Files changed after this moment may not be in it.
     public private(set) var lastComplete: Date?
@@ -212,7 +216,7 @@ extension Status {
         var sentences: [String] = []
         if damage != nil {
             sentences.append(Self.damageWarning)
-            sentences.append("You can choose another place for new backups in Settings.")
+            sentences.append("You can add another destination for new backups in Settings.")
         }
         sentences.append(lastAttempt.map { Self.text(for: $0, now: now) } ?? "No backup yet.")
         // Without the disk, that would not be said any more.

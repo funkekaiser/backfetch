@@ -46,11 +46,14 @@ extension BackupJobTests {
     /// It is only for showing.
     @Test func aBackupWorksWithoutTheProgressFile() throws {
         try setUp()
-        try scratch.write("", to: "Application Support/progress.json/in the way")
+        try FileManager.default.createDirectory(
+            at: store.folder.appending(path: "progress.json/in the way"),
+            withIntermediateDirectories: true)
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
     }
 
     @Test func theFileIsWrittenAboutOnceASecond() throws {
+        let store = try saved.createStore(of: id)
         let reported = Mutex(0)
         let report = ProgressReport(store: store) { _ in reported.withLock { $0 += 1 } }
         func counters(_ files: Int) -> BackupMessage.Progress {

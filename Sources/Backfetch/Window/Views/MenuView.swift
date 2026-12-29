@@ -211,10 +211,9 @@ private struct PlaceStatus: View {
 
     @ViewBuilder private var mainButton: some View {
         if model.needsSetup {
-            // Without the first place, the second one cannot be set up.
-            if model.place == .first || model.state == .damagedSettings(.second) {
+            if model.place == .first {
                 Button(action: setUp) {
-                    Text(model.place == .first ? "Set Up Backfetch…" : "Set Up Second Place…")
+                    Text("Set Up Backfetch…")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.primary)

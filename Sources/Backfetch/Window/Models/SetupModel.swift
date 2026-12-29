@@ -84,8 +84,8 @@ final class SetupModel {
     /// The recovery key of those backups.
     var typedKey = "" { didSet { if typedKey != oldValue { problem = nil } } }
 
-    @ObservationIgnored private let backend: any Backend
-    @ObservationIgnored private let first: any Backend
+    @ObservationIgnored private let backend: any PlaceBackend
+    @ObservationIgnored private let first: any PlaceBackend
     @ObservationIgnored private let mac: any Mac
     @ObservationIgnored private let onFinish: (String?) async -> Void
     @ObservationIgnored private let onOpen: (any StoredBackups) -> Void
@@ -98,7 +98,8 @@ final class SetupModel {
     ///   - onOpen: called with existing backups that the user has opened.
     ///   - onFinish: called when setup is finished, with the reason if macOS has not started the first backup.
     init(
-        place: Place = .first, backend: any Backend, first: (any Backend)? = nil, mac: any Mac,
+        place: Place = .first, backend: any PlaceBackend, first: (any PlaceBackend)? = nil,
+        mac: any Mac,
         isChange: Bool = false,
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
         onFinish: @escaping (String?) async -> Void = { _ in }

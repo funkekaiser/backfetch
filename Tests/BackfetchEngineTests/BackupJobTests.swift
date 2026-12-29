@@ -9,21 +9,27 @@ import Testing
 @Suite(.ownThreads)
 struct BackupJobTests {
     let scratch: Scratch
-    let store: JSONStore
+    let root: JSONStore
+    /// Of the only destination.
+    let id = UUID()
     let secrets = InMemorySecretStore()
     let source: String
 
     init() throws {
         scratch = try Scratch()
-        store = try JSONStore(folder: scratch.url.appending(path: "Application Support"))
+        root = try JSONStore(folder: scratch.url.appending(path: "Application Support"))
         source = scratch.path(of: "source")
         try scratch.write("one", to: "source/one.txt")
         try secrets.add("test-password", for: SecretName.recoveryKey)
     }
 
+    var saved: SavedSettings { SavedSettings(root: root) }
+    /// The folder of the destination.
+    var store: JSONStore { saved.store(of: id) }
+
     var job: BackupJob {
         BackupJob(
-            store: store, secrets: secrets, restic: scratch.restic().executable,
+            root: root, id: id, secrets: secrets, restic: scratch.restic().executable,
             cacheDirectory: scratch.url.appending(path: "cache"), home: source)
     }
 
@@ -34,7 +40,7 @@ struct BackupJobTests {
         let destination = Destination.folder(
             try Volumes.destination(for: scratch.url.appending(path: "repo")))
         let connection = Connection(
-            store: store, secrets: secrets, restic: job.restic, cacheDirectory: job.cacheDirectory)
+            store: root, secrets: secrets, restic: job.restic, cacheDirectory: job.cacheDirectory)
         let repository = Repository(
             restic: try #require(
                 try connection.runner(for: destination, password: "test-password")))
@@ -43,15 +49,16 @@ struct BackupJobTests {
                 destination: destination, repositoryID: try repository.open(),
                 host: try ThisMac.id(),
                 sources: [source], exclusions: exclusions))
+        _ = try saved.createStore(of: id)
         return repository
     }
 
     func save(_ configuration: Configuration) throws {
-        try store.write(configuration, to: FileName.config)
+        try saved.save(only: configuration, id: id)
     }
 
     func configuration() throws -> Configuration {
-        try #require(try store.read(Configuration.self, from: FileName.config))
+        try saved.configuration(of: id)
     }
 
     func changeStatus(_ change: (inout Status) -> Void) throws {
@@ -135,9 +142,7 @@ struct BackupJobTests {
         try save(changed)
         var job = job
         job.restic = try scratch.wrappedRestic("")
-        #expect(
-            try job.run().lastAttempt?.outcome
-                == .failed(reason: SettingsFromElsewhere().description))
+        #expect(throws: NotSetUp.self) { try job.run() }
         #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "calls")))
         #expect(try repository.snapshots().isEmpty)
     }
@@ -182,7 +187,7 @@ struct BackupJobTests {
     /// Backups must go on, and what the file contained may help to find out what happened.
     @Test func anUnreadableStatusIsPutAsideAndTheBackupGoesOn() throws {
         try setUp()
-        try scratch.write("{ not a status", to: "Application Support/status.json")
+        try Data("{ not a status".utf8).write(to: store.folder.appending(path: FileName.status))
         let status = try job.run()
         #expect(status.lastAttempt?.outcome == .complete(vanished: []))
         #expect(try store.read(Status.self, from: FileName.status) == status)
@@ -198,9 +203,8 @@ struct BackupJobTests {
     /// For example a status from another version. The check at once after that may not be able to finish.
     @Test func knownDamageIsNotForgottenWithAnUnreadableStatus() throws {
         try setUp()
-        try scratch.write(
-            #"{"lastAttempt":{"new":1},"damage":"pack x does not exist"}"#,
-            to: "Application Support/status.json")
+        try Data(#"{"lastAttempt":{"new":1},"damage":"pack x does not exist"}"#.utf8)
+            .write(to: store.folder.appending(path: FileName.status))
         var job = job
         job.restic = try scratch.wrappedRestic("[ $command != check ] || exit 1")
         let status = try job.run()
@@ -213,7 +217,9 @@ struct BackupJobTests {
     @Test func foldersInPlaceOfOurFilesDoNotStopTheBackup() throws {
         try setUp()
         for name in [FileName.status, FileName.progress] {
-            try scratch.write("text", to: "Application Support/\(name)/file")
+            let folder = store.folder.appending(path: name)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try Data("text".utf8).write(to: folder.appending(path: "file"))
         }
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
         #expect(try store.read(Status.self, from: FileName.status) != nil)
@@ -223,8 +229,8 @@ struct BackupJobTests {
     @Test func unreadableSettingsAreAnError() throws {
         try setUp()
         try scratch.write("{", to: "Application Support/config.json")
-        #expect(throws: UnreadableFile.self) { try job.run() }
-        let file = store.folder.appending(path: FileName.config)
+        #expect(throws: DamagedSettings()) { try job.run() }
+        let file = root.folder.appending(path: FileName.config)
         #expect(try String(contentsOf: file, encoding: .utf8) == "{")
     }
 

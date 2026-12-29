@@ -99,35 +99,16 @@ struct PlacesTests {
         #expect(mac.copied.last?.hasPrefix("backup.example.com: ") == true)
     }
 
-    @Test func damagedSettingsOfTheFirstPlaceAreOneProblem() async {
-        await show(complete, complete)
+    @Test(arguments: [true, false])
+    func damagedSettingsAreSaidOnce(isAtTheStart: Bool) async {
+        if !isAtTheStart { await show(complete, complete) }
         await backend.damageSettings()
-        await secondBackend.damageSettings()
-        await places.first.refresh()
+        await secondBackend.set(.notSetUp)
+        await places.refresh()
         await places.refresh()
         #expect(places.listed.map(\.place) == [.first] && places.first.needsSetup)
         #expect(mac.notices.map(\.text) == [DamagedSettings().description])
-    }
-
-    /// The second place can see it before the first one does.
-    @Test(arguments: [true, false])
-    func damagedSettingsOfTheFirstPlaceAreSaidOnce(isAtTheStart: Bool) async {
-        if !isAtTheStart { await show(complete, complete) }
-        await backend.damageSettings()
-        await secondBackend.damageSettings()
-        await places.refresh()
-        await places.refresh()
-        #expect(places.listed.map(\.place) == [.first])
-        #expect(mac.notices.map(\.place) == [.first])
-    }
-
-    @Test func withDamagedSettingsOfTheFirstPlaceTheSecondCanStillRestore() async {
-        await show(complete, complete)
-        await backend.damageSettings()
-        await secondBackend.damageSettings()
-        await places.refresh()
-        #expect(places.restorable.map(\.place) == [.second])
-        #expect(places.second.restoreTitle == "Restore from “backup.example.com”")
+        #expect(places.restorable.isEmpty)
     }
 
     /// "Nothing was found" must say where.
@@ -145,9 +126,7 @@ struct PlacesTests {
     @Test func onlyPlacesWithBackupsOfThisMacAreSearchedForAnItem() async throws {
         await show(complete, complete)
         #expect(places.searchable.map(\.place) == [.first, .second])
-        await backend.damageSettings()
-        await secondBackend.damageSettings()
-        await places.refresh()
+        await show(.notSetUp, .notSetUp)
         places.showInRestore(HangingBackups())
         let restore = places.first.restore
         await restore.load()
@@ -156,8 +135,8 @@ struct PlacesTests {
             await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b"))
         }
         while !restore.isRunning { await Task.yield() }
-        #expect(places.restorable.map(\.place) == [.first, .second])
-        #expect(places.searchable.map(\.place) == [.second])
+        #expect(places.restorable.map(\.place) == [.first])
+        #expect(places.searchable.isEmpty)
         work.cancel()
         await work.value
     }
@@ -183,23 +162,6 @@ struct PlacesTests {
         }
     }
 
-    /// Nothing would be backed up any more, and that must not look like a Mac without backups.
-    @Test func aMissingFirstPlaceIsNotHidden() async {
-        await secondBackend.damageSettings()
-        await show(.notSetUp, .notSetUp)
-        #expect(places.listed.count == 2 && places.dog == .needsAttention)
-        #expect(mac.notices.count == 1)
-    }
-
-    @Test func damagedSettingsOfTheSecondPlaceSayWhatGoesOn() async {
-        await secondBackend.damageSettings(of: .second)
-        await show(complete, complete)
-        #expect(places.listed.count == 2 && places.second.needsSetup && !places.first.needsSetup)
-        #expect(places.first.title == "Backed up")
-        #expect(places.second.text == DamagedSettings(place: .second).description)
-        #expect(places.second.canRemove)
-    }
-
     @Test func turningOffAndOnIsForBothAndNoAlarm() async {
         let running = Situation.running(nil, Status())
         await show(complete, running)
@@ -220,17 +182,6 @@ struct PlacesTests {
         // What comes of the new backup is news.
         await secondBackend.set(failed)
         await places.second.refresh()
-        #expect(mac.notices.map(\.place) == [.second])
-    }
-
-    /// No backup comes of it, and the state says why.
-    @Test func turningOnWithDamagedSettingsOfTheSecondPlaceSaysSoAtOnce() async {
-        await show(.turnedOff(Status()), .turnedOff(nil))
-        #expect(mac.notices.isEmpty && places.isDimmed)
-        await backend.set(.idle(Status()))
-        await secondBackend.damageSettings(of: .second)
-        await places.first.turnOn()
-        #expect(places.second.title == "Needs your attention" && places.second.needsSetup)
         #expect(mac.notices.map(\.place) == [.second])
     }
 

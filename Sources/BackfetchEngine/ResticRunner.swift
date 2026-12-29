@@ -20,8 +20,11 @@ public struct ResticRunner: Sendable {
     public var options: [String] = []
     /// Where restic runs, or nil for our own folder. For SFTP, ssh finds its settings there.
     public var workingDirectory: URL?
-    /// How long restic may take to stop by itself before it is killed.
-    public var gracePeriod: TimeInterval = 10
+    /// How many seconds restic may take to stop by itself before it is killed. Asked when it is told to stop.
+    var timeToStop: @Sendable () -> TimeInterval = { Self.usualTimeToStop }
+    /// With a slow connection, restic was seen to need 12 to 30 seconds. If it is killed, unfinished files stay in the
+    /// repository that nothing ever removes.
+    static let usualTimeToStop: TimeInterval = 45
     /// Also gets each line, before whoever runs the command, for showing how far it has got.
     var onOutput: @Sendable (String) -> Void = { _ in }
 
@@ -59,6 +62,10 @@ public struct ResticRunner: Sendable {
         onLine: @escaping @Sendable (String) -> Void,
         shouldStop: () -> String? = { nil }
     ) throws -> Exit {
+        // It could not even remove its lock again.
+        if timeToStop() <= 0, let reason = shouldStop() {
+            return Exit(code: 128 + SIGINT, stopReason: reason)
+        }
         let process = try ChildProcess(
             executable: executable.path, arguments: ["--repo", repository] + options + arguments,
             environment: childEnvironment(), workingDirectory: workingDirectory?.path)
@@ -89,7 +96,7 @@ public struct ResticRunner: Sendable {
             } else if let reason = shouldStop() {
                 stopReason = reason
                 process.send(SIGINT)
-                killTime = .now + .seconds(gracePeriod)
+                killTime = .now + .seconds(timeToStop())
             }
         }
         let exitTime = ContinuousClock.now

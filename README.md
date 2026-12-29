@@ -29,17 +29,17 @@ In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder 
 
 You can leave out files and folders. Other disks and folders outside your home folder are not included.
 
-## A second backup place
+## More than one backup
 
-A disk next to the Mac can be stolen or burn together with it. So you can have your backups in two places, for example
-on a disk and on a server. Each gets backups of its own, straight from the Mac, so damage in one cannot reach the other.
-Two is the most.
+A disk next to the Mac can be stolen or burn together with it. So you can have several backup destinations, for example a
+disk and a server. Each gets backups of its own, straight from the Mac, so damage in one cannot reach another. Backfetch
+backs up to one after the other. During a long first backup, the others wait.
 
-**Connect a disk at least every three days,** also the one for the second place. If a place has had no complete backup
-for longer than that, Backfetch warns you every day.
+**Connect a disk at least every three days.** If a destination has had no complete backup for longer than that, Backfetch
+warns you every day.
 
-You can add the second place in the settings, once the first is set up. It gets a recovery sheet of its own, with the
-same key. If you stop using it, the backups there stay.
+You can add and remove destinations in the settings. Each has a recovery sheet of its own, and all have the same key. If you
+remove one, the backups there stay.
 
 ## What it does not cover
 
@@ -77,8 +77,7 @@ same key. If you stop using it, the backups there stay.
   apps change all the time, so nearly every backup would be incomplete.
 - **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,
   it has to be downloaded for a moment. If there is no room for that, it is left out and named, and
-  everything else is backed up. With two backup places, each backup uses only half of the free space for
-  this, so a file can be left out that would fit with one. With less than 3 GB of free space, none is downloaded. The exception is a folder whose list of contents is itself only in iCloud:
+  everything else is backed up. With less than 3 GB of free space, none is downloaded. The exception is a folder whose list of contents is itself only in iCloud:
   its files are not known beforehand, so a very large one there, or less than 2 GB of free space, can stop
   the whole backup. Files downloaded from such a folder also stay on this Mac after the backup.
 - **A file that was changed without a new time and moved to iCloud before the next backup.** A few

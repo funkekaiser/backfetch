@@ -4,7 +4,7 @@ import Foundation
 @testable import Backfetch
 
 /// A backend that notes the calls and does what the test says.
-actor TestBackend: Backend {
+actor TestBackend: PlaceBackend {
     struct Failure: Error, CustomStringConvertible {
         var description = "It did not work."
     }
@@ -34,7 +34,7 @@ actor TestBackend: Backend {
     private var hasDamagedBackup = false
     var state: Result<Situation, Failure> = .success(.notSetUp)
     var access: [FolderAccess] = []
-    var configuration: Configuration?
+    var configuration: PlaceSettings?
     var restoreResult: Result<RestoreResult, Failure> = .success(.complete)
     var isFailing = false
     var jobProblem: (any Error)?
@@ -69,9 +69,9 @@ actor TestBackend: Backend {
     func set(filesSize: Int64?) { self.filesSize = filesSize }
     func set(isMeasuringForEver: Bool) { self.isMeasuringForEver = isMeasuringForEver }
     func set(isWaitingForOwner: Bool) { self.isWaitingForOwner = isWaitingForOwner }
-    func damageSettings(of place: Place = .first) { damagedSettings = .init(place: place) }
+    func damageSettings() { damagedSettings = DamagedSettings() }
     func damageABackup() { hasDamagedBackup = true }
-    func set(_ configuration: Configuration) { self.configuration = configuration }
+    func set(_ configuration: PlaceSettings) { self.configuration = configuration }
     func set(_ result: Result<RestoreResult, Failure>) { restoreResult = result }
 
     private func note(_ call: Call) throws {
@@ -126,12 +126,12 @@ actor TestBackend: Backend {
     func finishSetup(keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?) throws {
         try note(.finishSetup(keyGroups, selection, sizeLimit: sizeLimit))
         try key.confirm(keyGroups)
-        if let jobProblem { throw HourlyBackupsOff(reason: "\(jobProblem)") }
+        if let jobProblem { throw HourlyBackupsOff(reason: "\(jobProblem)", destination: UUID()) }
     }
     func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) throws {
         try note(.enterKeysAgain(s3Keys))
     }
-    func settings() -> Configuration? { configuration }
+    func settings() -> PlaceSettings? { configuration }
     func change(_ selection: Selection) throws {
         try note(.change(selection))
         configuration?.selection = selection

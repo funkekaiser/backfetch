@@ -69,6 +69,26 @@ struct SituationTests {
         #expect(situation.dog(now: now) == dog)
     }
 
+    /// It can take days, for example behind a long first backup to another destination.
+    @Test func whileItWaitsForItsTurnOnlyRealProblemsAreProblems() {
+        func waiting(_ before: Status) -> Situation { .running(.init(phase: .waiting), before) }
+        let complete = Status.Outcome.complete(vanished: [])
+        let fine = waiting(status((5, complete)))
+        #expect(fine.isWaiting && fine.dog(now: now) == .asleep)
+        #expect(fine.title(now: now) == "Waiting for its turn")
+        #expect(
+            fine.words(now: now)
+                == "Another backup is running. This one starts by itself when that has ended.")
+        // Before the first one, nothing has gone wrong yet.
+        #expect(waiting(Status()).dog(now: now) == .asleep)
+        for before in [status((80, complete)), status((5, complete), (1, .failed(reason: "no")))] {
+            #expect(waiting(before).dog(now: now) == .needsAttention)
+            #expect(waiting(before).words(now: now).hasSuffix(before.summary(now: now)))
+        }
+        #expect(waiting(status((80, complete))).words(now: now).contains("overdue"))
+        #expect(!Situation.running(nil, Status()).isWaiting && !Situation.idle(Status()).isWaiting)
+    }
+
     @Test func saysHowFarItIs() {
         let counters = BackupMessage.Progress(
             filesDone: 0, totalFiles: 5000, bytesDone: 0, totalBytes: 3_200_000_000,
@@ -122,7 +142,7 @@ struct SituationTests {
     private static let damage =
         "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
     private static let damageDetails =
-        damage + " You can choose another place for new backups in Settings. "
+        damage + " You can add another destination for new backups in Settings. "
 
     /// Damage alone would sound as if new backups were still being made.
     @Test func damageDoesNotHideThatThereAreNoNewBackups() {

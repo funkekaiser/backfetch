@@ -251,7 +251,7 @@ struct SetupModelTests {
         // Closing the window does not lose the message.
         model.cancel()
         while model.step != .done || reasons.isEmpty { await Task.yield() }
-        #expect(model.problem?.contains("nothing is being backed up yet") == true)
+        #expect(model.problem?.contains("nothing is being backed up there yet") == true)
         #expect(reasons == [model.problem])
     }
 

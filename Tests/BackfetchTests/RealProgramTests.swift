@@ -71,7 +71,7 @@ struct RealProgramTests {
         #expect(try !program.run("cli", "snapshots").output.contains(Status.damageWarning))
         var status = try #require(try program.status())
         status.damage = "pack x"
-        try program.store.write(status, to: FileName.status)
+        try program.store().write(status, to: FileName.status)
         #expect(try program.run("cli", "snapshots").output.contains(Status.damageWarning))
     }
 
@@ -86,15 +86,16 @@ struct RealProgramTests {
         ]
         for file in files { try program.write("content of \(file)", to: "../home/\(file)") }
         try program.createDisk()
-        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
+        #expect(try program.run("cli", "status").output.contains("not set up"))
 
-        let backend = try program.backend()
+        let live = try program.backend()
+        let backend = try program.place()
         let mac = TestMac(home: home.path)
         mac.folder = program.disk
         let app = AppModel(backend: backend, mac: mac)
         await app.repairJob()
         #expect(app.needsSetup && app.jobProblem == nil)
-        #expect(!FileManager.default.fileExists(atPath: backend.launchJob.folder.path))
+        #expect(!FileManager.default.fileExists(atPath: live.launchJobs.folder.path))
 
         let setup = SetupModel(
             backend: backend, mac: mac, onFinish: { await app.setupFinished(jobProblem: $0) })
@@ -105,7 +106,7 @@ struct RealProgramTests {
         let groups = try #require(setup.sheet).key.text.split(separator: "-").map(String.init)
         await setup.next()
         for number in setup.groups { setup.typed[number] = groups[number - 1] }
-        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
+        #expect(try program.run("cli", "status").output.contains("not set up"))
         await setup.next()
         #expect(setup.step == .done && setup.problem == nil)
 
@@ -152,18 +153,18 @@ struct RealProgramTests {
         await app.repairJob()
         #expect(app.jobProblem == nil)
         #expect(
-            try FileManager.default.contentsOfDirectory(atPath: backend.launchJob.folder.path)
-                == ["app.backfetch.job.plist"])
+            try FileManager.default.contentsOfDirectory(atPath: live.launchJobs.folder.path)
+                == ["app.backfetch.job.\(program.id().uuidString).plist"])
     }
 
     @Test func theJobOnlyBacksUpIfItIsTime() throws {
-        #expect(try program.run("run").code == 0)
-        #expect(try program.run("run").code == 0)
+        #expect(try program.runJob().code == 0)
+        #expect(try program.runJob().code == 0)
         #expect(try program.repository.snapshots().count == 1)
         // An unreadable status must not stop all later backups.
         try Data("damaged".utf8).write(
-            to: program.store.folder.appending(path: FileName.status))
-        #expect(try program.run("run").code == 0)
+            to: program.store().folder.appending(path: FileName.status))
+        #expect(try program.runJob().code == 0)
         #expect(try program.repository.snapshots().count == 2)
         #expect(try program.status()?.lastComplete != nil)
     }
@@ -172,7 +173,7 @@ struct RealProgramTests {
     @Test func anUnreadableStatusStopsNeitherBackupNorStop() async throws {
         #expect(try await program.backUp() == .complete(vanished: []))
         try Data("damaged".utf8).write(
-            to: program.store.folder.appending(path: FileName.status))
+            to: program.store().folder.appending(path: FileName.status))
         #expect(try program.run("cli", "status").code != 0)
         #expect(try program.run("cli", "stop").output == "No backup is running.\n")
         #expect(try await program.backUp() == .complete(vanished: []))
@@ -180,13 +181,17 @@ struct RealProgramTests {
     }
 
     @Test func withoutSetupNothingIsBackedUp() throws {
-        try program.store.remove(FileName.config)
-        #expect(try program.run("cli", "status").output.contains("Not set up yet"))
-        for arguments in [["run"], ["cli", "backup"], ["cli", "snapshots"]] {
+        let id = try program.id().uuidString
+        try program.saved.removeFolder(of: program.id())
+        try program.root.remove(FileName.config)
+        #expect(try program.run("cli", "status").output.contains("not set up"))
+        for arguments in [["run", id], ["run"], ["cli", "backup"], ["cli", "snapshots"]] {
             let (process, output) = try program.start(arguments)
             process.waitUntilExit()
             #expect(process.terminationStatus != 0)
-            #expect(try String(contentsOf: output, encoding: .utf8).contains("not set up"))
+            #expect(
+                try String(contentsOf: output, encoding: .utf8).contains(
+                    arguments == ["run"] ? "no longer in the list" : "not set up"))
         }
         #expect(try program.repository.snapshots().isEmpty)
     }
@@ -198,7 +203,9 @@ struct RealProgramTests {
         try await program.wait {
             try program.run("cli", "status").output.contains(" files, ")
         }
-        #expect(try program.run("cli", "backup").output == "A backup is already running.\n")
+        #expect(
+            try program.run("cli", "backup").output
+                == "A backup is already running or waiting for its turn.\n")
         #expect(try program.run("cli", "stop").output.contains("being stopped"))
         try await program.waitForJob()
         #expect(try !program.isBackupRunning())
@@ -221,8 +228,8 @@ struct RealProgramTests {
         #expect(try !program.isBackupRunning())
         #expect(try program.run("cli", "status").output.hasPrefix("Turned off\nNo backups are"))
         // As launchd would start it if it still had the job.
-        try program.store.remove(FileName.status)
-        for arguments in [["run"], ["cli", "backup"]] {
+        try program.store().remove(FileName.status)
+        for arguments in [["run", try program.id().uuidString], ["cli", "backup"]] {
             let (process, output) = try program.start(arguments)
             process.waitUntilExit()
             #expect(process.terminationStatus != 0)
@@ -254,9 +261,9 @@ struct RealProgramTests {
         #expect(try !program.isBackupRunning())
         // It had no time to say how it went. The next one is made as usual.
         #expect(try program.status() == nil)
-        program.killJob()
+        try program.killJob()
         try program.writeScript("exit 1", to: "restic")
-        #expect(try program.run("run").code == 0)
+        #expect(try program.runJob().code == 0)
         #expect(try program.status()?.lastAttempt != nil)
     }
 
@@ -266,11 +273,11 @@ struct RealProgramTests {
         #expect(try program.run("cli", "backup").code == 0)
         try await program.wait { try program.run("cli", "status").output.contains(" files, ") }
         #expect(try program.isBackupRunning())
-        program.killJob()
+        try program.killJob()
         try await program.waitForJob()
         #expect(try !program.isBackupRunning())
         // Left behind, and means nothing now.
-        #expect(try program.store.read(BackupProgress.self, from: FileName.progress) != nil)
+        #expect(try program.store().read(BackupProgress.self, from: FileName.progress) != nil)
         #expect(try program.run("cli", "status").output.contains("No backup yet."))
     }
 
@@ -280,7 +287,7 @@ struct RealProgramTests {
             #expect(try program.run("cli", "backup").code == 0)
             let milliseconds = UInt32.random(in: 0..<2500)
             usleep(milliseconds * 1000)
-            program.killJob()
+            try program.killJob()
             try await program.waitForJob()
             #expect(try !program.isBackupRunning(), "killed after \(milliseconds) ms")
             #expect(try program.run("cli", "status").code == 0, "killed after \(milliseconds) ms")
@@ -300,7 +307,8 @@ struct RealProgramTests {
 
     @Test func ofTwoStartsAtOnceOneBacksUp() throws {
         try program.writeRandomFile(megabytes: 50)
-        let jobs = try [program.start(["run"]), program.start(["run"])]
+        let id = try program.id().uuidString
+        let jobs = try [program.start(["run", id]), program.start(["run", id])]
         for job in jobs { job.process.waitUntilExit() }
         #expect(try program.repository.snapshots().count == 1)
         #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
@@ -313,7 +321,7 @@ struct RealProgramTests {
     }
 
     @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {
-        for arguments in [["run"], ["cli", "status"], []] {
+        for arguments in [["run", UUID().uuidString], ["cli", "status"], []] {
             let (process, output) = try program.start(arguments, hasTestFolder: false)
             process.waitUntilExit()
             #expect(process.terminationStatus != 0)
@@ -335,6 +343,6 @@ struct RealProgramTests {
             if text.contains("/bin/launchctl") { calls.insert(path) }
         }
         #expect(starts == ["Backfetch/Job/JobStart.swift"])
-        #expect(calls == ["BackfetchEngine/LaunchJob.swift"])
+        #expect(calls == ["BackfetchEngine/LaunchJobs.swift"])
     }
 }

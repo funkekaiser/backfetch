@@ -29,28 +29,28 @@ space, restic's output) is passed in as a value.
 
 ## One program
 
-`Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` as the
-background job, and with `cli` from Terminal, through a small script named `backfetch`. Only `Program.swift` tells
+`Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` and the ID
+of a destination as the background job, and with `cli` from Terminal, through a small script named `backfetch`. Only `Program.swift` tells
 them apart.
 
 **Only the job makes backups, and only launchd starts it,** also for "Back up now". "Stop" is a signal that
-launchd passes on. A test fails if a second place starts a backup.
+launchd passes on. A test fails if anything else in the code starts one.
 
 The job starts every hour, at login and when a disk is connected. It backs up if there is a request or if
 `Schedule` says that it is time, and otherwise ends at once. It is also time if the last try was waiting for its disk,
-so connecting it is enough. After failures it is time after 1, 2, then every 4 hours, counted from the start of the
-last try. On mains power it keeps the Mac awake meanwhile. After a stop it ends within 60 seconds, whatever hangs.
+so connecting it is enough. Without a known ID, `run` ends with an error and never opens a window. After failures it is time after 1, 2, then every 4 hours, counted from the start of the
+last try. If that ended less than 5 minutes ago, it is not time yet, so that others get their turn. On mains power it keeps the Mac awake meanwhile. After a stop it ends within 60 seconds, whatever hangs.
 
 **The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the
 app and Terminal read them: the lasting status, and the progress about once a second. Only a
 request for a backup goes to the job, as a file that it deletes when it starts. Whether a
-backup is running is decided by the lock alone, which readers ask about but never take.
+backup is running or waiting for its turn is decided by the lock of its destination alone, which readers ask about but never take.
 
 | Part | Task |
 |---|---|
-| `Backend` | the one new protocol, in Core: state, back up now, stop, setup, list, restore, recovery sheet. `LiveBackend` does it. `DemoBackend` has made-up data and exists only in development builds |
+| `Backend`, `DestinationBackend` | the two protocols in Core. The first has what exists once: settings, turning off, adding and removing destinations. The second has what each destination has: state, back up now, stop, its backups, recovery sheet. `LiveBackend` and `LiveDestination` do it. `DemoBackend` has made-up data and exists only in development builds |
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
-| `LaunchJob` | installs, starts, stops and repairs the job. The only place that calls `launchctl`. While a backup runs, it repairs nothing, and the next try follows an hour later. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
+| `LaunchJobs` | installs, starts, stops and repairs the jobs. The only place that calls `launchctl`. While a backup runs, it repairs nothing, and the next try follows an hour later. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
 
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
 seconds while a backup runs or the menu is open, otherwise every 10. When it opens and then once an hour, the app
@@ -61,21 +61,33 @@ time in which the Mac was awake: if this Mac has no free space, the job cannot e
 **Turned off,** `isTurnedOff` in the settings comes first and the job is removed after it. So whatever fails in between,
 no new backup starts, and the same hourly repair removes what is left.
 
-**With a second place,** there is a second job, `app.backfetch.job.second`, which starts the program with `run second` at
-half past each hour. A `LiveBackend` is for one `Place`, so the second place is one more of them, with files of its own in
-the folder `second` inside ours and names of its own in the Keychain. The first place keeps its folder, names and job as
-if there were no second. `SavedSettings` is the only code that knows both: the file of the second place lacks what both
-share, and it is filled in from the first each time. If somebody forgot that, there would be nothing to back up, and the
-backup would be refused. For restoring, the file of the second place is enough. In Terminal, `backup`, `stop` and `status` are about both places, and `snapshots` and `restore`
-about the second one only with `--second`.
+**The list of destinations** is in the one file with the settings, `config.json`, and that file alone decides which there are.
+Each has an ID that is made up once. Named after it are its job (`app.backfetch.job.<ID>`), its login in the Keychain, and
+its folder `destinations/<ID>` with the status, the progress, a request, the lock and the host key of its server. The
+recovery key and the SSH key exist once. In Terminal, `status`, `backup` and `stop` are about all destinations. `snapshots`
+and `restore` need `--from <name>` if there are several, and otherwise name them and stop.
 
-In the app, there is one `AppModel` for each place, also while there is no second one. `Places` holds both and decides
+**Adding and removing** has one step that decides, which is saving the settings:
+
+- Added: first its login is saved, then the settings with the new entry, and after that its job is installed. Cut short after
+  the settings, the hourly repair installs the job.
+- Removed: first its job goes, then its entry under the lock of the destination, and after that its login and its folder. Cut
+  short before the settings, it is still in the list and the repair turns the job on again. Cut short after them, the
+  repair removes what is left.
+
+So a folder without settings means that the settings were lost (`DamagedSettings`). The repair removes jobs that belong to
+nothing in the list. If the list cannot be read, it only removes those of versions from before the list. It works for each
+destination separately, so that a problem with one does not keep the others from it.
+
+**Two locks,** both of the system, so a crash frees them. `backup.lock` in the folder of a destination says that its job is
+there. `turn.lock` in our folder lets one backup at a time work. The job takes the first, gives up at once if its disk is not
+connected, and then waits for the second one. It tries twice a second, because waiting inside the system could not be stopped.
+
+The windows still know two places, a first and a second one. `PlacesBridge.swift` shows them the first two destinations of the
+list, and goes away together with that. There is one `AppModel` for each place, also while there is no second one. `Places` holds both and decides
 what the menu bar shows for them together. What exists once belongs to the first: turning off, quitting, the yearly
 question, and the window for restoring from existing backups. If the menu would be higher than the screen, the part about
 the places scrolls, and the rows below it stay.
-
-To remove the second place, its job goes first and its settings after it. If it is cut short in between, the place is still
-set up, and the hourly repair turns its job on again. If the job is there without the place, the repair removes it.
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`
@@ -102,9 +114,11 @@ window with made-up data, light and dark, without opening one.
 
 This is built.
 
-1. Take the lock, so that two backups never run at the same time. Refuse settings from another Mac or
+1. Take the lock, so that a destination has one job at a time. Refuse settings from another Mac or
    account. A status that cannot be read is renamed and kept, and the backup goes on with an empty one,
    which takes over known damage if that part can be read. Settings that cannot be read are an error.
+   Then wait for the turn, unless the disk is not connected, and read settings and status again after it. Everything
+   below happens in that turn.
 2. Turn the choice of the user into sources and exclusions, with the names that are in `~/Library` now. If it
    cannot be listed, the backup has failed. Find the destination and open the repository. A disconnected disk
    ends here as "waiting". Remove stale locks and choose the newest readable snapshot as the parent.
@@ -129,11 +143,13 @@ This is built.
    Until then, after a backup that did not fit on the disk, `prune` alone frees what it has left there.
 10. Save the status again.
 
-Meanwhile `progress.json` says what the backup is doing: preparing, backing up, checking or making room, with
+Meanwhile `progress.json` says what the backup is doing: waiting for its turn, preparing, backing up, checking or making room, with
 restic's counters. It is only for showing, and removed at the end. Whether a backup runs is known from the lock.
 
-A stop works during every step. The scan and restic end at once. The short steps that finish a backup get up to
-20 more seconds, so that a good backup does not count as failed.
+A stop works during every step. A wait for the turn and the scan end at once. The short steps that finish a backup get up to
+20 more seconds, so that a good backup does not count as failed. restic is asked to end, and killed if it has not done so 45
+seconds after the stop, all its commands together. That leaves time to save the status before launchd kills the job
+after 60 seconds.
 
 ## Setup
 
@@ -149,10 +165,10 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
    the files for a suggestion, which can take minutes. If it fails or is cancelled, a limit can be typed all the same.
 4. **Show the recovery sheet.** A key that was not made in this setup is only shown
    after Touch ID or the Mac's password, because there can be backups with it, even if there are no settings.
-5. **Finish.** Compare the three groups with the key in the Keychain, open the new repository with it, then take the lock, save the S3 keys, remove
-   an old status and save the settings. Nothing else saves the first settings, and without them no backup runs.
-6. **Turn on opening at login and the hourly backups,** which also starts the first one. If that fails, the user is told. Setup stays
-   finished, and `Backend.repairBackgroundJob` tries again.
+5. **Finish.** Compare the three groups with the key in the Keychain, open the new repository with it. Then, while nothing else
+   changes the settings, compare its repository and its disk with all in the list, save the S3 keys and add it to the settings.
+6. **Turn on opening at login and the hourly backups to it,** which also starts the first one. If that fails, the user is told. Setup stays
+   finished, and `DestinationBackend.repairBackgroundJob` tries again.
 
 If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
 its own and is used again. Any other stays untouched and is refused.
@@ -161,14 +177,9 @@ its own and is used again. Any other stays untouched and is refused.
 The user names the place and types the recovery key, and the restore window shows those backups until it is
 closed. The key stays in memory, nothing is written to the backup, and setup can begin again afterwards.
 
-**Another place for the backups,** because the disk is lost, damaged or too small: "Change…" in the settings opens
-setup without the steps about files and folders. Until its last step, backups go to the old place. After it, only the
-place and its size limit have changed, and the old backups stay as they are.
-
-**The second place** goes through the same steps, without those about files and folders, and only once the first is set up
-and not turned off. It gets the recovery key of the first as an entry of its own, and its sheet needs Touch ID, because that
-key is in use already. The IDs of the repositories and the disks are compared once more in the last step, under a lock,
-because two setups can be open at the same time.
+**Another destination** goes through the same steps, without those about files and folders. It gets the recovery key that is
+there, so its sheet needs Touch ID. The IDs of the repositories and the disks are compared once more in the last step, because
+two setups can be open at the same time.
 
 **Setup can also be done again** in two other cases. Settings from another Mac or account count as none. Damaged settings are
 shown as a problem until the new setup is finished, and are then kept under another name. In both cases the
@@ -229,9 +240,10 @@ decided by the folders that the backups name themselves, not by the settings.
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
 | "My files" excludes the other folders in `~/Library` one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
 | The home folder is the source, not each folder in it | restic reports a source that disappears as missing, and files directly in the home folder come and go |
-| Each place has its own job, instead of one that goes to both | a first upload can take days, and the other place would get no backups meanwhile |
-| Two files with settings, instead of a list of places in one | nothing had to change for one place, and a damaged file of the second place does not stop the first |
-| `restore` never looks in the other place by itself | the user would not know from which backup the files are |
+| Each destination has its own job, instead of one that goes to all | whatever goes wrong with one, the others are started all the same, and each can be stopped alone |
+| Only one backup runs at a time | two would remove iCloud copies that the other is about to read, share the free space, and need twice the memory. Rules for that would be many, and one lock is one. The price: a long first upload makes the others wait |
+| One file with the settings and the list | what counts for all is there once, and one step decides whether a destination exists |
+| `restore` never chooses a destination by itself | the user would not know from which backup the files are |
 | State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
 | Readers ask for the lock with `F_GETLK` | trying to take it, even for a moment, could make a backup that starts just then give up |
 | The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |

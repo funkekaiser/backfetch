@@ -112,7 +112,7 @@ extension BackupJobTests {
     }
 
     /// Slowly, because the space is measured once a second. After the stop, restic first finishes the files that it is
-    /// just writing. Over one connection that is a single file, which takes 5 of the 10 seconds until restic is killed.
+    /// just writing. Over one connection that is a single file, which takes 5 of the 45 seconds until restic is killed.
     @Test func theBackupStopsBeforeTheDiskIsFull() throws {
         let disk = try setUpOnDisk()
         // The margin is 4 MB.
@@ -455,8 +455,9 @@ extension BackupJobTests {
         // The same repository, seen as a bucket.
         let (server, port) = try Rclone.serve(
             "s3", ["--auth-key", "test-id,test-secret", "."], in: scratch.url)
-        try secrets.add("test-id", for: SecretName.s3KeyID)
-        try secrets.add("test-secret", for: SecretName.s3Secret)
+        let login = secrets.entries(of: id)
+        try login.add("test-id", for: SecretName.s3KeyID)
+        try login.add("test-secret", for: SecretName.s3Secret)
         try expectTheLimitIsKept(
             destination: .s3(
                 try .init(

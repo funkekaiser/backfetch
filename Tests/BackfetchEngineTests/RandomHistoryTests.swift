@@ -159,6 +159,8 @@ private final class RandomHistory {
     private(set) var counts: [String: Int] = [:]
 
     private let scratch: Scratch
+    private let settings: SavedSettings
+    private let id = UUID()
     private let store: JSONStore
     private let restic: ResticRunner
     private var job: BackupJob
@@ -196,13 +198,15 @@ private final class RandomHistory {
         random = SeededGenerator(state: seed)
         scratch = try Scratch()
         disk = MadeUpDisk(repository: scratch.path(of: "repo"))
-        store = try JSONStore(folder: scratch.url.appending(path: "Application Support"))
+        settings = SavedSettings(
+            root: try JSONStore(folder: scratch.url.appending(path: "Application Support")))
+        store = try settings.createStore(of: id)
         try scratch.createQuickRepository()
         restic = scratch.restic()
         let secrets = InMemorySecretStore()
         try secrets.add("test-password", for: SecretName.recoveryKey)
         job = BackupJob(
-            store: store, secrets: secrets,
+            root: settings.root, id: id, secrets: secrets,
             // Every call leaves a line. "control" is what goes wrong this time.
             restic: try scratch.fakeRestic(
                 """
@@ -233,12 +237,12 @@ private final class RandomHistory {
         }
         let destination = Destination.folder(
             try Volumes.destination(for: scratch.url.appending(path: "repo")))
-        try store.write(
-            Configuration(
+        try settings.save(
+            only: Configuration(
                 destination: destination,
                 repositoryID: try Repository(restic: restic).open(), host: try ThisMac.id(),
                 sources: ["source", "disk"].map { scratch.path(of: $0) }, exclusions: []),
-            to: FileName.config)
+            id: id)
     }
 
     // MARK: - One step
@@ -439,11 +443,10 @@ private final class RandomHistory {
         } else if damage == nil, chance(0.1) {
             limit = max(1, try size() + Int64.random(in: -3000..<1000, using: &random))
         }
-        guard limit != old,
-            var configuration = try store.read(Configuration.self, from: FileName.config)
-        else { return }
+        guard limit != old else { return }
+        var configuration = try settings.configuration(of: id)
         configuration.sizeLimit = limit
-        try store.write(configuration, to: FileName.config)
+        try settings.save(only: configuration, id: id)
     }
 
     /// What the data of all backups takes.

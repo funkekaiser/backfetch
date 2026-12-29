@@ -25,11 +25,11 @@ final class SheetQuestion {
     /// Whether the user has to answer.
     private(set) var isDue = false
 
-    @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private let backend: any PlaceBackend
     @ObservationIgnored private let mac: any Mac
     @ObservationIgnored private let clock: () -> Date
 
-    init(backend: any Backend, mac: any Mac, clock: @escaping () -> Date) {
+    init(backend: any PlaceBackend, mac: any Mac, clock: @escaping () -> Date) {
         self.backend = backend
         self.mac = mac
         self.clock = clock

@@ -331,6 +331,32 @@ struct RestoreModelTests {
         }
     }
 
+    /// Without the window, only the notification can say it.
+    @Test func theNotificationSaysWhatTheWindowSaysAboutAnIncompleteBackup() async throws {
+        let model = await model()
+        let incomplete = try #require(model.snapshots?.first { !$0.isComplete })
+        func notice() async -> String? {
+            mac.notices = []
+            model.isWindowClosed = true
+            await model.restore([mac.home], from: incomplete, into: place)
+            return mac.notices.first?.text
+        }
+        await model.open(incomplete)
+        #expect(try #require(await notice()).contains("this backup is incomplete"))
+
+        let image = BackedUpItem(
+            path: "\(mac.home)/a.dmg", kind: .file, size: 50_000_000, modified: Date())
+        let versions = VersionsModel(
+            path: image.path, backups: backend, snapshots: [], explain: { Explanation($0) },
+            search: .done(
+                FileVersions(versions: [.init(file: image, snapshot: incomplete)], unsearched: 0)))
+        versions.selected = incomplete.id
+        model.versions = versions
+        #expect(try #require(await notice()).contains("may be unusable"))
+        versions.selected = nil
+        #expect(try #require(await notice()).hasSuffix("”."))
+    }
+
     @Test func aDamagedBackupDoesNotHideTheOthers() async {
         await backend.damageABackup()
         let model = await model()

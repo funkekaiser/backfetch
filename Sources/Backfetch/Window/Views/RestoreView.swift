@@ -437,14 +437,7 @@ struct RestoreView: View {
                     "Everything you chose is in the folder “\(folder.lastPathComponent)”, inside the same folders as before."
                 )
                 .textStyle(.body)
-                if model.isFromIncompleteBackup {
-                    ProblemText(
-                        "But this backup is incomplete. If something is missing, look in another one."
-                    )
-                }
-                if model.versions?.version?.mayBeUnusable == true {
-                    ProblemText(VersionsView.mayBeUnusable)
-                }
+                if let doubt = model.doubt { ProblemText(Explanation(doubt)) }
                 resultButtons(folder)
             }
         case .incomplete(let missed, _):

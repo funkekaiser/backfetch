@@ -7,9 +7,6 @@ struct VersionsView: View {
     var restore: RestoreModel
     var source = RestoreSource()
 
-    static let mayBeUnusable =
-        "This copy may be unusable, because the file may have been in use during the backup."
-
     private static let dateWidth = 200.0
     private static let sizeWidth = 90.0
 
@@ -146,7 +143,8 @@ struct VersionsView: View {
                         .accessibilityHidden(true)
                     Text(
                         version.mayBeUnusable
-                            ? "Incomplete backup. \(Self.mayBeUnusable)" : "Incomplete backup"
+                            ? "Incomplete backup. \(VersionsModel.mayBeUnusable)"
+                            : "Incomplete backup"
                     )
                     .textStyle(.small)
                 }

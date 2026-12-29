@@ -302,9 +302,7 @@ final class RestoreModel {
         case .done(.complete, let folder):
             text =
                 "They are in the folder “\(folder.lastPathComponent)”."
-                + (isFromIncompleteBackup
-                    ? " But this backup is incomplete. If something is missing, look in another one."
-                    : "")
+                + (doubt.map { " \($0)" } ?? "")
         case .done(.incomplete, let folder):
             text =
                 "What worked is in the folder “\(folder.lastPathComponent)”, and your backups were not changed. To see which files are meant, open “Restore” in the Backfetch menu."
@@ -324,6 +322,14 @@ final class RestoreModel {
     /// Whether files can be missing although everything in the backup was restored. No other backup can be
     /// opened before the result is closed. A single version of a file is not missing anything.
     var isFromIncompleteBackup: Bool { versions == nil && snapshot?.isComplete == false }
+
+    /// What to add for the user although everything was restored. Nil if there is nothing.
+    var doubt: String? {
+        if isFromIncompleteBackup {
+            return "But this backup is incomplete. If something is missing, look in another one."
+        }
+        return versions?.version?.mayBeUnusable == true ? VersionsModel.mayBeUnusable : nil
+    }
 
     /// Shows what was restored. It can be many folders deep in the new one.
     func showInFinder(_ folder: URL) {

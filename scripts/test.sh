@@ -7,6 +7,17 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+# The small Macs of GitHub: macOS 26 hangs there as soon as disk images lie on a disk in memory, and time
+# limits in the tests run out if all of them start at once.
+if [ -n "${CI:-}" ]; then
+  if [[ " $* " == *" --filter "* ]]; then exec swift test "$@"; fi
+  for tests in BackfetchCoreTests BackfetchEngineTests BackfetchTests; do
+    swift test --filter "^$tests\." "$@"
+  done
+  exit
+fi
+
 NAME=backfetch-tests-$$
 FOLDER=$(mktemp -d)
 DEVICE=

@@ -14,7 +14,7 @@ import Testing
         MissedItem(path: "/Users/a", reason: "Odd."),
     ]
 
-    private func about(
+    private func explain(
         _ label: String?, _ lastAttempt: Status.Attempt? = nil
     ) -> AboutBackup? {
         let snapshot = Snapshot(
@@ -28,16 +28,16 @@ import Testing
     }
 
     @Test func thereIsNoneIfNothingIsWrong() {
-        #expect(about("complete") == nil)
-        #expect(about("complete", attempt(after: 0, .incomplete(missed: missed))) == nil)
-        #expect(about("complete", attempt(after: 0, .complete(vanished: []))) == nil)
+        #expect(explain("complete") == nil)
+        #expect(explain("complete", attempt(after: 0, .incomplete(missed: missed))) == nil)
+        #expect(explain("complete", attempt(after: 0, .complete(vanished: []))) == nil)
         // That says something about another backup.
-        #expect(about("complete", attempt(after: 3600, .incomplete(missed: []))) == nil)
+        #expect(explain("complete", attempt(after: 3600, .incomplete(missed: []))) == nil)
     }
 
     /// The label says complete, but then the check has found damage.
     @Test func saysThatDataIsDamaged() throws {
-        let about = try #require(about("complete", attempt(after: 0.5, .incomplete(missed: []))))
+        let about = try #require(explain("complete", attempt(after: 0.5, .incomplete(missed: []))))
         #expect(
             about.text(absent: ["iCloud Drive"]) == """
                 Some data in this backup location is damaged, so some files of this backup may not open. Look in another one too.
@@ -49,12 +49,12 @@ import Testing
     @Test func theListIsOnlyGoneIfThereWasOne() throws {
         let reason = "It only keeps that list until the next backup."
         let later = attempt(after: 3600, .complete(vanished: []))
-        #expect(try #require(about("incomplete", later)).text(absent: []).contains(reason))
+        #expect(try #require(explain("incomplete", later)).text(absent: []).contains(reason))
         for (label, attempt) in [
             (nil, nil), (nil, later), ("incomplete", nil),
             ("incomplete", attempt(after: 0, .incomplete(missed: []))),
         ] {
-            let text = try #require(about(label, attempt)).text(absent: [])
+            let text = try #require(explain(label, attempt)).text(absent: [])
             #expect(
                 text.contains("does not know what exactly is missing.") && !text.contains(reason))
         }
@@ -63,7 +63,7 @@ import Testing
     /// The date of the backup has only full seconds.
     @Test func namesWhatWasMissedAsItIsCalledOnTheVolume() throws {
         let about = try #require(
-            about("incomplete", attempt(after: 0.9, .incomplete(missed: missed))))
+            explain("incomplete", attempt(after: 0.9, .incomplete(missed: missed))))
         #expect(
             about.text(absent: []) == """
                 This backup is incomplete. Something you look for may be missing here but be in another one.
@@ -90,7 +90,7 @@ import Testing
             attempt(after: 0, .incomplete(missed: [])),
             attempt(after: 0, .failed(reason: "Broken.")),
         ] {
-            let text = try #require(about("incomplete", attempt)).text(absent: ["iCloud Drive"])
+            let text = try #require(explain("incomplete", attempt)).text(absent: ["iCloud Drive"])
             #expect(text.contains("Backfetch does not know what exactly is missing."))
             #expect(text.contains("It has no “iCloud Drive”."))
             #expect(!text.contains("Film") && !text.contains("Broken"))
@@ -99,7 +99,7 @@ import Testing
 
     /// After a crash. It may have everything.
     @Test func withoutALabelItSaysThatItWasNotFinished() throws {
-        let text = try #require(about(nil)).text(absent: [])
+        let text = try #require(explain(nil)).text(absent: [])
         #expect(
             text.hasPrefix("This backup was not finished properly, so something may be missing."))
     }

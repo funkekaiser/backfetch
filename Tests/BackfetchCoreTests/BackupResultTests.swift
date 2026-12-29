@@ -243,11 +243,12 @@ struct BackupResultTests {
     }
 
     /// Real output for a source that is not there at the start, for a server with a greeting, and for one
-    /// that is slow to answer.
+    /// that is slow to answer, and after our own stop.
     @Test func outputThatIsNotAboutAFileDoesNotSpoilABackup() {
         let harmless = [
             "/s does not exist, skipping", "subprocess ssh: Authorized users only",
             "Save(<data/09121f3828>) returned error, retrying after 1.2s: timeout",
+            "\rsignal interrupt received, cleaning up ",
         ]
         let seen = BackupMessage.finished(path: "/s", change: .new)
         #expect(

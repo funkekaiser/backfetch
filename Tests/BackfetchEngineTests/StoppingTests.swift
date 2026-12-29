@@ -209,7 +209,7 @@ extension BackupJobTests {
             """
             if [ $command = backup ]; then
               \(script)
-              trap 'exit \(code)' INT
+              trap 'printf "\\rsignal interrupt received, cleaning up \\n" >&2; exit \(code)' INT
               touch '\(marker)'
               while :; do sleep 0.1; done
             fi
@@ -245,6 +245,30 @@ extension BackupJobTests {
         #expect(
             try repository.snapshots().map(\.tags)
                 == [["backfetch", code == 3 ? "incomplete" : "complete"]])
+    }
+
+    /// What restic says about a stop is not about a file. After anything else that we do not understand, nobody
+    /// knows whether restic would have ended with 3.
+    @Test(arguments: [false, true])
+    func onlyAnUnknownLineMakesAStoppedBackupIncomplete(isUnknown: Bool) throws {
+        let repository = try setUp()
+        let gone = scratch.path(of: "source/gone.txt")
+        let line =
+            isUnknown
+            ? "error: could not read something"
+            : #"{"message_type":"error","error":{"message":"open \#(gone): no such file or directory"},"#
+                + #""during":"archival","item":"\#(gone)"}"#
+        var job = job
+        let marker: String
+        (job.restic, marker) = try resticThatIsStopped(
+            after: "echo '\(line)' >&2; '\(scratch.restic().executable.path)' \"$@\"", code: 130)
+        let outcome = try job.run(shouldStop: {
+            FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+        }).lastAttempt?.outcome
+        #expect(outcome == (isUnknown ? .incomplete(missed: []) : .complete(vanished: [gone])))
+        #expect(
+            try repository.snapshots().map(\.tags)
+                == [["backfetch", isUnknown ? "incomplete" : "complete"]])
     }
 
     /// Otherwise older backups could be removed for one that did fit.

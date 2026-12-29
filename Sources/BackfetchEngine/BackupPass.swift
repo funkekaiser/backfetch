@@ -96,8 +96,10 @@ struct BackupPass: Sendable {
 
         let (report, inUse) = state.withLock { ($0.report, $0.inUse) }
         // The stop can come when the snapshot is saved already. restic then ends with 130 instead of 0 if it is
-        // still removing its lock. Without a snapshot, the backup has failed with any code.
-        let exitCode = exit.stopReason != nil && exit.code == 130 ? 0 : exit.code
+        // still removing its lock, or instead of 3, if it said something that we do not understand. Without a
+        // snapshot, the backup has failed with any code.
+        let wasStoppedLate = exit.stopReason != nil && exit.code == 130
+        let exitCode = wasStoppedLate ? (report.hasUnclearOutput ? 3 : 0) : exit.code
         let vanished = report.pathsToCheck.filter(Self.isGone)
         var result = report.result(exitCode: exitCode, vanished: vanished)
         if let reason = exit.stopReason, case .failed = result { result = .failed(reason: reason) }

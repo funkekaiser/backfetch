@@ -65,10 +65,11 @@ public struct BackupReport: Sendable {
     private var snapshotID: String?
     private var exitMessage: String?
     private var hasUnnamedError = false
-    /// restic wrote something that could be about a file.
-    private var hasUnclearOutput = false
     private var unseenSources: [String]
     private let sources: Set<String>
+
+    /// Whether restic wrote something that could be about a file.
+    public private(set) var hasUnclearOutput = false
 
     /// Whether restic could not load a part of the parent snapshot. Only a check can tell whether the
     /// repository is damaged.
@@ -108,6 +109,8 @@ public struct BackupReport: Sendable {
         case .unrecognized(let line):
             // Known already, because the source is never reported as finished.
             if sources.contains(where: { line == "\($0) does not exist, skipping" }) { return }
+            // After our own stop.
+            if line == "\rsignal interrupt received, cleaning up " { return }
             if !ResticFailure.isAboutDestination(line) { hasUnclearOutput = true }
         case .scanError(let path?, let reason):
             if !Self.isAbsent(path, in: reason), unreadPaths.insert(path).inserted {

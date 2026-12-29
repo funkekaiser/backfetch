@@ -77,6 +77,7 @@ class Licences(unittest.TestCase):
 
         self.put("scripts/fetch-restic.sh", "VERSION=9.0.0\n")
         self.put("LICENSE", "GPL\n")
+        self.put("Package.swift", '.target(name: "Own", path: "Own")\n')
         self.put("packaging/restic-notices.txt", "For restic 9.0.0. Something else is in it.\n")
         self.put_restic(["example.com/Big"])
         self.put_font("BigFont")
@@ -212,6 +213,13 @@ class Licences(unittest.TestCase):
         self.put_packages(pin)
         self.assertFails("missing: swift-thing 1.1.0\nnot used: swift-thing 1.0.0", licences.check)
 
+    def test_a_package_that_the_list_of_packages_does_not_contain(self):
+        for line in ('.package(path: "../mine")', '.package(name: "mine", path: "../mine")',
+                     '.binaryTarget(name: "mine", url: "https://example.com/mine.zip")'):
+            self.put("Package.swift", line)
+            self.assertFails("Package.swift has a package from a folder or a finished program", licences.check)
+            self.assertFails("Package.swift has a package from a folder or a finished program", licences.write)
+
     def test_a_font_without_a_licence_or_with_that_of_another(self):
         self.put_font("New", "Copyright 2020 New")
         self.assertFails("the font New.ttf has no licence", licences.check)
@@ -266,6 +274,13 @@ class Licences(unittest.TestCase):
             self.put(f"App.app/Contents/{path}", b"\xcf\xfa\xed\xfe")
             self.assertFails(f"without a licence: Contents/{path}", licences.check, "App.app")
             shutil.rmtree("App.app")
+
+    def test_a_licence_that_the_app_would_not_show(self):
+        self.put("packaging/licences/helper.txt", "Terms\n")
+        self.put_app()
+        self.put("App.app/Contents/Helpers/helper", b"\xcf\xfa\xed\xfe")
+        self.assertFails("credits.json, which scripts/licences.py writes, does not fit the app\n"
+                         "without a licence: Contents/Helpers/helper", licences.check, "App.app")
 
     def test_a_framework_counts_as_one(self):
         self.put_packages(self.make_package("sparkle"))

@@ -95,6 +95,9 @@ def source_files(binary):
 
 def packages():
     """[(name, version, address, revision)]"""
+    # Package.resolved does not contain these.
+    if re.search(r"\.package\([^()]*\bpath:|\.binaryTarget\(", read("Package.swift").decode()):
+        sys.exit("error: Package.swift has a package from a folder or a finished program. Nothing would notice their licences")
     pins = json.loads(read("Package.resolved"))["pins"]
     return [(pin["identity"], pin["state"].get("version") or pin["state"]["revision"], pin["location"],
              pin["state"]["revision"]) for pin in pins]
@@ -334,10 +337,11 @@ def check(app=None):
                 problems.append(f"changed: {path}")
     if not problems:
         problems += check_libraries()
-    if app and not problems:
-        problems += check_app(app)
     if problems:
         sys.exit("\n".join([f"error: {FOLDER} does not fit. Run: make licences"] + problems))
+    if app and (problems := check_app(app, credits)):
+        # A program that is not from a Swift package also needs a line wherever restic has one.
+        sys.exit("\n".join([f"error: {CREDITS}, which scripts/licences.py writes, does not fit the app"] + problems))
 
 
 def check_libraries():
@@ -351,14 +355,14 @@ def check_libraries():
     return problems
 
 
-def check_app(app):
-    """Each program, framework and font in the app needs a licence with its name."""
+def check_app(app, credits):
+    """Each program, framework and font in the app needs an entry in the list whose licence has its name."""
     licences = f"{app}/Contents/Resources/Licences"
     if not os.path.exists(f"{licences}/credits.json") or read(f"{licences}/credits.json") != read(CREDITS):
         return ["the app has another credits.json, or none"]
     if not os.path.exists(f"{licences}/Backfetch.txt") or read(f"{licences}/Backfetch.txt") != read("LICENSE"):
         return ["the app does not contain our own licence"]
-    names = {os.path.splitext(file)[0].lower() for file in os.listdir(licences)}
+    names = {"backfetch"} | {os.path.splitext(entry["file"])[0].lower() for entry in credits}
     problems = []
     for folder, _, files in os.walk(app):
         for file in files:

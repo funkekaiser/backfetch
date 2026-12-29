@@ -47,7 +47,8 @@ runs with access to all of the user's files, though, so it has to pass this test
 - its licence is compatible with GPL-3.0. After adding or updating a package, run `make licences`
 - the reason is in the decisions table in `docs/architecture.md`
 
-A font needs its licence in `packaging/licences/<name of the font file>.txt`, then `make licences`.
+A font needs its licence in `packaging/licences/<name of the font file>.txt`, then `make licences`. A new
+program in the app needs a line in `scripts/licences.py` wherever restic has one.
 
 ## Tests
 

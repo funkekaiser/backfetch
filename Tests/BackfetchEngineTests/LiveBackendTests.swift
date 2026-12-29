@@ -97,6 +97,8 @@ struct LiveBackendTests {
             let descriptor = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
             defer { close(descriptor) }
             try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+            // A program that is just being started somewhere else has a copy of the descriptor for a moment.
+            defer { flock(descriptor, LOCK_UN) }
             let situation = try await backend.destination(new.id).situation()
             #expect(situation.isWaiting && situation.needsAttention(now: .now) == isOverdue)
         }

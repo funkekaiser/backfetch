@@ -18,7 +18,7 @@ final class RealProgram: Sendable {
 
     private static let tests = URL(filePath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent()
-    private static let restic = tests.deletingLastPathComponent()
+    static let restic = tests.deletingLastPathComponent()
         .appending(path: "vendor/restic/restic")
 
     /// Next to the bundle with the tests.

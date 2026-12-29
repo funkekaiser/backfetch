@@ -250,8 +250,18 @@ struct RealProgramTests {
     /// Something can always hang in a way that nobody has thought of.
     @Test func aJobThatDoesNotStopEndsAnyway() async throws {
         let marker = program.folder.appending(path: "waiting").path
+        // Only during the backup itself. Before it, the job would soon give up by itself, because nothing answers.
         try program.writeScript(
-            "trap '' INT; touch '\(marker)'; while :; do sleep 0.1; done", to: "restic")
+            """
+            for argument in "$@"; do
+              if [ "$argument" = backup ]; then
+                trap '' INT
+                touch '\(marker)'
+                while :; do sleep 0.1; done
+              fi
+            done
+            exec '\(RealProgram.restic.path)' "$@"
+            """, to: "restic")
         #expect(
             try program.run(
                 "cli", "backup", environment: ["BACKFETCH_TEST_STOP_LIMIT": "1"]

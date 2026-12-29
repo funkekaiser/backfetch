@@ -1,4 +1,4 @@
-# restic and macOS findings (design check for phase 2)
+# How restic and macOS behave
 
 Tested 2026-12-27 with restic 0.20.0 on macOS 27.3.1, using scratch data and localhost servers.
 Each finding was tested, then repeated separately. What was not tested is marked "Untested".
@@ -49,8 +49,15 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   the snapshot has the contents from the parent.
 - A full disk makes the backup fail with "no space left on device", but sometimes with "unable to save
   snapshot: … no such file or directory" for a temporary file instead. On APFS there may then be no room for
-  the lock that `prune` needs. The message is the same if the disk with `TMPDIR` is full, where restic
+  the lock that `prune` needs. If other files take the last byte of an HFS+ disk, even `check` ends after 0.2 seconds
+  with "unable to create lock in backend: open …/locks/…: no space left on device". On APFS, this
+  happens too, but there sometimes still is room for the lock. macOS can report some MB as free on such an APFS disk,
+  so the free space does not show that it is full. The message is the same if the disk with `TMPDIR` is full, where restic
   writes temporary files.
+- Without a connection, ssh says "Connection refused", "Operation timed out" or "Could not resolve hostname" after
+  "ssh: ", and S3 says "dial tcp". With wrong access keys, S3 storage says "The Access Key Id you provided does not
+  exist" or "The request signature we calculated does not match". `KnownCause` relies on these words. (Tested with
+  `rclone serve s3`. Untested: the words of real providers.)
 - On a read-only disk, restic tries for up to 15 minutes to create its lock. `--no-lock` avoids that.
 - `ls`, `snapshots` and `restore` with `--no-lock` work while another restic holds an exclusive lock, and change nothing
   in the repository. Without the option, `restore` tries for many minutes to create its lock on a server that only
@@ -76,7 +83,6 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - `restic ls --json` shows the size and times of a file, noted before restic reads it. With paths, also
   of files, it shows only those that exist. It compares every file with every path: for 200,000 files in
   one folder, 20 paths took 5 s, 500 took 113 s, and the whole list 2 s.
-
 - `restic find --json` with a full path only opens the folders on the way to it. With 300 backups of 20,000 files on
   the internal disk it took 1.1 s, also without a cache, and 0.6 s for 50 of them. With only a name it took 27 s.
   `ls` for one folder takes 0.55 s for each backup. Untested: a server.

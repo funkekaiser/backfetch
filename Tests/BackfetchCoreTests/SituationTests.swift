@@ -182,20 +182,55 @@ struct SituationTests {
     }
 
     private static let damage =
-        "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
-    private static let damageDetails =
-        damage + " You can add another backup location in Settings. "
+        """
+        The last check found damage in your stored backups, so some files may not be restorable from them. The files \
+        on this Mac are not affected. To be safe, add another backup location in Settings. Old backups are being kept.
+        """
+    private static let damageDetails = damage + " "
 
     /// Damage alone would sound as if new backups were still being made.
     @Test func damageDoesNotHideThatThereAreNoNewBackups() {
         for (outcome, words) in [
-            (.failed(reason: "no"), " New backups are failing too."),
+            (.failed(reason: "no"), " New backups are failing too: no."),
             (.waitingForDisk, " Connect the backup disk to go on."),
             (.incomplete(missed: []), ""),
+            // Nothing may contradict the warning, and stopping is no failure.
+            (.failed(reason: Status.stoppedBackup), ""),
+            (
+                .failed(reason: Explanation(restic: "killed", exitCode: 1).words),
+                " New backups are failing too: Something went wrong while Backfetch worked with this backup location, "
+                    + "and it does not know why. Check that the location is connected and has free space, and try "
+                    + "again. If that does not help, ask for help and include the details."
+            ),
+            (
+                .failed(reason: KnownCause.damagedData.words),
+                " New backups are failing too: Backfetch cannot read a part of the stored ones."
+            ),
+            (
+                .failed(reason: FullDisk.backupDisk.explanation),
+                " New backups are failing too: \(FullDisk.explanationWithDamage)"
+            ),
         ] as [(Status.Outcome, String)] {
             var status = status((5, .complete(vanished: [])), (1, outcome))
             status.damage = "pack x"
             #expect(Situation.idle(status).words(now: now) == Self.damage + words)
+        }
+        for cause in KnownCause.allCases {
+            for outcomes in [
+                [(1, .failed(reason: cause.words))],
+                [(2, .failed(reason: cause.words)), (1, .waitingForDisk)],
+            ] as [[(Double, Status.Outcome)]] {
+                var status = Status()
+                for (hours, outcome) in outcomes {
+                    let time = now - hours * 3600
+                    status.record(.init(start: time, end: time, outcome: outcome))
+                }
+                status.damage = "pack x"
+                for text in [
+                    Situation.idle(status).words(now: now),
+                    Situation.idle(status).details(now: now),
+                ] { #expect(!text.contains(Explanation.noHarm)) }
+            }
         }
     }
 

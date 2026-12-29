@@ -34,8 +34,9 @@ func runForDestinationTest(
     process.standardOutput = output
     process.standardError = output
     try process.run()
+    // Only against hanging for ever: on a busy Mac, making a disk image can take more than half a minute.
     let stop = DispatchWorkItem { process.terminate() }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: stop)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 120, execute: stop)
     defer { stop.cancel() }
     process.waitUntilExit()
     return (process.terminationStatus, try String(contentsOf: outputFile, encoding: .utf8))
@@ -227,6 +228,35 @@ final class TestDisk {
             "/usr/bin/hdiutil", arguments, in: FileManager.default.temporaryDirectory)
         guard result.code == 0 else { throw DestinationTestFailure(result.output) }
     }
+}
+
+extension Status.Outcome {
+    /// For tests of what the user reads. The words of restic in the details differ from case to case.
+    var withoutDetails: Self {
+        if case .failed(let reason, _) = self { .failed(reason: reason) } else { self }
+    }
+}
+
+/// Writes a file until there is no room for a single byte more, also not a moment later, when macOS can give some space
+/// back on APFS. Only on a small disk that a test has made.
+func fillDisk(with path: String) throws {
+    let folder = (path as NSString).deletingLastPathComponent
+    // Never the disk of this Mac, if a test has a mistake.
+    try #require(Volumes.space(at: folder).map { $0.size < 1_000_000_000 } == true)
+    let file = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+    try #require(file >= 0)
+    defer { close(file) }
+    for _ in 0..<20 {
+        var isFull = true
+        for size in [1_000_000, 4096, 1] {
+            let bytes = [UInt8](repeating: 7, count: size)
+            while Darwin.write(file, bytes, size) > 0 { isFull = false }
+            #expect(errno == ENOSPC)
+        }
+        if isFull { return }
+        sleep(1)
+    }
+    Issue.record("The disk never stayed full.")
 }
 
 /// On a busy Mac, macOS sometimes gives up connecting or removing a disk image. A disk that is not removed stays until the

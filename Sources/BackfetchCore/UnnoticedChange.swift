@@ -8,8 +8,9 @@ import Foundation
 /// the ctime again. So this is also needed when nothing is only in iCloud now. The ctime is the only
 /// trace, because programs cannot set it.
 public struct UnnoticedChange: Sendable {
-    private let start: FileState.Timestamp
-    private let end: FileState.Timestamp
+    private let start: Timestamp
+    private let end: Timestamp
+
     /// Prepares the comparison with the parent snapshot, whichever backup made it. What backups without
     /// a usable snapshot have missed since then is therefore found as well.
     ///
@@ -28,7 +29,7 @@ public struct UnnoticedChange: Sendable {
     ///   - modified: the time that programs can set.
     ///   - changed: the ctime.
     public func isPossible(
-        modified: FileState.Timestamp, changed: FileState.Timestamp
+        modified: Timestamp, changed: Timestamp
     ) -> Bool {
         guard changed >= start else { return false }
         // An ordinary change sets both times to the same moment. After the end of the parent, that is a

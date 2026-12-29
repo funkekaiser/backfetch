@@ -231,15 +231,19 @@ struct BackupResultTests {
 
     @Test(arguments: [0, 3] as [Int32])
     func withoutASnapshotItFailed(exitCode: Int32) {
+        let why = Explanation(restic: nil, exitCode: exitCode)
+        #expect(why.details == "restic stopped with exit code \(exitCode)")
         #expect(
-            result([], exitCode: exitCode)
-                == .failed(reason: "restic stopped with exit code \(exitCode)"))
+            result([], exitCode: exitCode) == .failed(reason: why.words, details: why.details))
     }
 
     @Test(arguments: [1, 10, 11, 12, 130, 137] as [Int32])
     func otherExitCodesFailEvenWithASnapshot(exitCode: Int32) {
         let exit = BackupMessage.exitError(code: exitCode, message: "why")
-        #expect(result([summary, exit], exitCode: exitCode) == .failed(reason: "why"))
+        #expect(
+            result([summary, exit], exitCode: exitCode)
+                == .failed(
+                    reason: Explanation(restic: "why", exitCode: exitCode).words, details: "why"))
     }
 
     /// Real output for a source that is not there at the start, for a server with a greeting, and for one
@@ -267,6 +271,6 @@ struct BackupResultTests {
             #expect(explanation(reason).contains("System Settings under Privacy & Security"))
         }
         #expect(explanation("open /a: permission denied").contains("Get Info"))
-        #expect(explanation("read /a: input/output error") == "read /a: input/output error")
+        #expect(explanation("read /a: input/output error").contains("does not know why"))
     }
 }

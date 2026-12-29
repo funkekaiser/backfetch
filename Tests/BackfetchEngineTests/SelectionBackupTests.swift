@@ -67,7 +67,7 @@ struct SelectionBackupTests {
         let library = "\(test.source)/Library"
         #expect(chmod(library, 0) == 0)
         defer { chmod(library, 0o700) }
-        guard case .failed(let reason) = try test.job.run().lastAttempt?.outcome else {
+        guard case .failed(let reason, _) = try test.job.run().lastAttempt?.outcome else {
             Issue.record("expected a failure")
             return
         }

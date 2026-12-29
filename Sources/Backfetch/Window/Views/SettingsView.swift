@@ -63,14 +63,15 @@ struct SettingsView: View {
         }
     }
 
-    private var problems: [String] {
-        var problems: [String] = []
+    private var problems: [Explanation] {
+        var problems: [Explanation] = []
         if let problem = model.problem, !model.isEnteringKey { problems.append(problem) }
         if let chosen = choice.settings, let problem = chosen.problem,
             !chosen.isEnteringLogin, chosen.newSizeLimit == nil
         {
-            problems.append(
-                app.hasSeveral ? "\(chosen.destination.name): \(problem)" : problem)
+            var problem = problem
+            if app.hasSeveral { problem.words = "\(chosen.destination.name): \(problem.words)" }
+            problems.append(problem)
         }
         return problems
     }

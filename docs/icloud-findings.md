@@ -1,4 +1,4 @@
-# iCloud findings (phase 1)
+# How restic backs up files that are only in iCloud
 
 **Result: it works.** restic 0.20.0 backs up iCloud-only ("dataless") files correctly from a
 background job, as long as the download policy is switched on. Nothing was silently skipped. A failing

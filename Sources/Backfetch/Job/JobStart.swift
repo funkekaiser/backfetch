@@ -14,7 +14,7 @@ enum JobStart {
             guard let id else { throw UnknownDestination() }
             try backUpIfNeeded(to: id, stop)
         } catch {
-            fputs("\(error)\n", stderr)
+            fputs("\(Explanation(error).full)\n", stderr)
             exit(EXIT_FAILURE)
         }
         exit(EXIT_SUCCESS)

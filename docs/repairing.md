@@ -1,10 +1,11 @@
 # Repairing damaged backups
 
-This guide is for you if Backfetch says: "Your backups are damaged. Some files may not be restorable."
+This guide is for you if Backfetch says: "The last check found damage in your stored backups, so some files may not
+be restorable from them."
 
 It means that a part of the stored data is gone or unreadable, for example because a disk is failing or files
 were deleted in the backup folder. The files on your Mac are not affected. Until this is solved, Backfetch goes
-on making backups, but calls none of them complete and removes no old ones.
+on making backups if it still can, but calls none of them complete and removes no old ones.
 
 ## What can be saved, and what not
 
@@ -62,6 +63,8 @@ damage. Then go by the last result:
 - **A line with `restic repair packs`:** if it says "does not exist" above, there is nothing to save, so skip it. For any
   other reason, enter it. It saves the parts that are still good, and leaves a copy of the damaged file in the
   current folder.
+- **"config or key … is damaged" for every command:** a file without which restic cannot read anything is damaged. The steps
+  below do not help then. Leave the backup folder as it is and start new backups somewhere else, as in step 2.
 - **"repository is already locked":** if Backfetch is off and no restore is running, enter `restic unlock` and try again.
 
 Don't enter the line `restic repair snapshots --forget` *without* an ID yet.

@@ -4,9 +4,9 @@ import Foundation
 
 /// Answers macOS when somebody looks at the volume: a small NFS server (version 3, RFC 1813) that only reads.
 ///
-/// It listens on this Mac only and serves exactly one connection: the first that knows the secret in ``rootHandle``,
-/// which only macOS gets from us. After that nobody can connect any more, so other programs only get what the volume
-/// lets them have.
+/// It listens on this Mac only and serves exactly one connection: the first that knows the secret in ``rootHandle``.
+/// Until then, only macOS knows it. After that, other programs can find it out, so it protects nothing any more, and the
+/// server must never accept another connection. They only get what the volume lets them have.
 final class VolumeServer: @unchecked Sendable {
     /// After 5 seconds without an answer, macOS begins to take the server for gone, and soon removes the volume.
     private static let longestWait: Duration = .seconds(3)
@@ -41,7 +41,7 @@ final class VolumeServer: @unchecked Sendable {
 
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         guard listener >= 0 else { throw POSIXFailure("socket") }
-        // Nothing in restic's processes, or they would keep the connection open.
+        // Not for programs that a library may start. Ours get no open files in any case, see `ChildProcess`.
         _ = fcntl(listener, F_SETFD, FD_CLOEXEC)
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)

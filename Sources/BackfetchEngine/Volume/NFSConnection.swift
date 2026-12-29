@@ -18,7 +18,7 @@ struct NFSConnection {
     init?(acceptedFrom listener: Int32) {
         descriptor = Darwin.accept(listener, nil, nil)
         guard descriptor >= 0 else { return nil }
-        // Nothing in restic's processes, or they would keep the connection open.
+        // Not for programs that a library may start. Ours get no open files in any case, see `ChildProcess`.
         _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
         var on: Int32 = 1
         let size = socklen_t(MemoryLayout<Int32>.size)

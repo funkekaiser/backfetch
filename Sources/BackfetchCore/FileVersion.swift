@@ -162,7 +162,7 @@ public struct FileCopy: Equatable, Sendable {
 
     private struct Look: Hashable {
         var size: Int64
-        var modified: FileState.Timestamp
+        var modified: Timestamp
     }
 
     private struct State: Hashable {
@@ -225,20 +225,15 @@ private struct Node: Decodable {
 
 /// The same with times that can be compared.
 struct FileTraces: Hashable {
-    var modified: FileState.Timestamp
-    var changed: FileState.Timestamp?
+    var modified: Timestamp
+    var changed: Timestamp?
     var size: Int64
     var inode: UInt64?
 
     fileprivate init?(_ node: Node) {
-        func time(_ text: String) -> FileState.Timestamp? {
-            Timestamp.parts(ofRFC3339: text).map {
-                .init(seconds: Int($0.seconds.timeIntervalSince1970), nanoseconds: $0.nanoseconds)
-            }
-        }
-        guard let modified = time(node.mtime) else { return nil }
+        guard let modified = Timestamp(rfc3339: node.mtime) else { return nil }
         self.modified = modified
-        changed = node.ctime.flatMap(time)
+        changed = node.ctime.flatMap(Timestamp.init(rfc3339:))
         size = node.size ?? 0
         inode = node.inode
     }

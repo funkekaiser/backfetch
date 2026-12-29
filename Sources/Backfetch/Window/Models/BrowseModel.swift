@@ -75,7 +75,7 @@ final class BrowseModel {
                 return
             }
             work = .failed(
-                (error as? BrowseProblem) ?? BrowseProblem(mac.words(for: error)))
+                (error as? BrowseProblem) ?? BrowseProblem(error))
         }
     }
 

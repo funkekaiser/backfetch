@@ -398,6 +398,13 @@
         /// "Browse Backups in Finder", and quitting while the backups are there.
         private static func browse(into folder: URL) async throws {
             let mac = DemoMac()
+            let damaged = await model(try DemoBackend(scene: .damaged, delay: .zero))
+            try await window(
+                BrowseWindow(
+                    app: damaged,
+                    model: BrowseModel(
+                        mac: mac, work: .someAreDamaged, destination: damaged.destinations.first)),
+                .browse, "browse-one-damaged", into: folder)
             for (count, scene) in [("one", DemoScene.complete), ("several", .five)] {
                 let app = await model(try DemoBackend(scene: scene, delay: .zero))
                 func save(_ work: BrowseModel.Work, _ name: String, details: Bool = false)
@@ -407,19 +414,23 @@
                         mac: mac, work: work,
                         destination: work == .choosing ? nil : app.destinations.first)
                     try await window(
-                        BrowseWindow(app: app, model: browse, showsDetails: details), .browse,
+                        BrowseWindow(app: app, model: browse)
+                            .environment(\.showsProblemDetails, details), .browse,
                         "browse-\(count)-\(name)", into: folder)
                 }
-                let noAnswer = BrowseProblem(
-                    "This backup location did not answer in time. Make sure that it is switched on and connected, and that this Mac is online if it is a server. Then try again.",
-                    details: "ssh: connect to host backup.example.com port 22: Operation timed out")
+                let why = Explanation(
+                    restic: "ssh: connect to host backup.example.com port 22: Operation timed out",
+                    exitCode: 1)
+                let noAnswer = BrowseProblem(why.words, details: why.details)
                 if count == "several" { try await save(.choosing, "choose") }
                 try await save(.connecting, "opening")
                 try await save(.failed(noAnswer), "failed")
                 try await save(.failed(noAnswer), "failed-details", details: true)
                 try await save(
-                    .failed(.init("\(MissingSecret.recoveryKey)", needsKeys: true)), "no-key")
-                try await save(.someAreDamaged, "damaged")
+                    .failed(.init(MissingSecret.recoveryKey, needsKeys: true)), "no-key")
+                try await save(.someAreDamaged, "unreadable")
+                try await save(
+                    .failed(.init(KnownCause.damagedData.words, needsRepair: true)), "damaged-data")
                 try await save(
                     .failed(
                         .init(
@@ -591,7 +602,7 @@
                 change(&found)
                 let model = VersionsModel(
                     path: path, backups: backend, snapshots: restore.snapshots ?? [],
-                    words: { mac.words(for: $0) },
+                    explain: { mac.explain($0) },
                     search: delay == .zero ? .done(found) : .running(nil))
                 model.selected = found.versions.first?.snapshot.id
                 restore.versions = model
@@ -624,7 +635,7 @@
                 await restore.load()
                 if name == "left-out" {
                     restore.versions = VersionsModel(
-                        path: path, backups: backend, snapshots: [], words: { mac.words(for: $0) },
+                        path: path, backups: backend, snapshots: [], explain: { mac.explain($0) },
                         search: .done(.init(versions: [], unsearched: 0)))
                 }
                 try await window(
@@ -676,7 +687,7 @@
                 ("getting-ready", RestoreModel.Work.running(nil)),
                 ("running", .running(DemoData.restoreProgress(0.6))),
                 ("done", .done(.complete, place)), ("stopped", .stopped(unfinished)),
-                ("failed", .failed("The new folder could not be created.")),
+                ("failed", .failed(Explanation(RepositoryError.noAnswer(reason: nil)))),
                 (
                     "missing-files",
                     .done(

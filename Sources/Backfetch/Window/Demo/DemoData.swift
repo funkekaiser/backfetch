@@ -187,8 +187,11 @@
             MissedItem(
                 path: "\(home)/Library/Mobile Documents/com~apple~CloudDocs/Holiday film.mov",
                 reason:
-                    "It is only in iCloud and has to be downloaded for the backup, which needs 48 GB of space. This Mac has 31 GB free, and the backup may use 25 GB of that. Free up some space."
-            ),
+                    "It is only in iCloud and has to be downloaded for the backup, which needs 48 GB of space. This Mac has 31 GB free, and the backup may use 25 GB of that. Free up some space.",
+                isOurs: true),
+            MissedItem(
+                path: "\(home)/Documents/Letters 2009.doc",
+                reason: "read \(home)/Documents/Letters 2009.doc: input/output error"),
             MissedItem(
                 path: "\(home)/Music/Music",
                 reason:
@@ -226,12 +229,13 @@
             switch part {
             case .incomplete: record(0.4, .incomplete(missed: missed))
             case .failed:
-                record(
-                    0.4,
-                    .failed(
-                        reason:
-                            "macOS asked whether Backfetch may open “Documents”, and nobody answered."
-                    ))
+                // Other files have filled the disk to the last byte, so there cannot be a clean-up either.
+                let why = Explanation(
+                    FullDisk.backupDisk.cleanUpExplanation,
+                    details: "unable to create lock in backend: open /Volumes/T7/Backfetch/locks/"
+                        + "57e3-tmp-1374: no space left on device")
+                status.planTidyUp(now: now, problem: why, inDays: 0)
+                record(0.4, .failed(reason: why.words, details: why.details))
             case .diskMissing: record(0.4, .waitingForDisk)
             case .damaged:
                 status.damage = "pack df8db4c5: does not exist"

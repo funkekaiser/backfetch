@@ -136,9 +136,10 @@ struct StatusTests {
         status.planTidyUp(now: now, problem: "no\nspace", inDays: 1)
         #expect(
             status.summary(now: now) == """
-                Your backups are damaged. Some files may not be restorable. Old backups are being kept. \
-                You can add another backup location in Settings. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
-                “/3” and 2 more. There is no complete backup yet. Old backups are not being removed: no \
+                The last check found damage in your stored backups, so some files may not be restorable from them. \
+                The files on this Mac are not affected. To be safe, add another backup location in Settings. Old \
+                backups are being kept. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
+                “/3” and 2 more. “Show Missed Files…” in the Backfetch menu says why, and what you can do. There is no complete backup yet. Old backups are not being removed: no \
                 space. The next try is in 24 hours at the earliest.
                 """)
     }
@@ -160,7 +161,7 @@ struct StatusTests {
     /// It is still named, but nothing is wrong.
     @Test func aStoppedCleanUpIsNoAlarm() {
         var status = status((1, .complete(vanished: [])))
-        status.planTidyUp(now: now, problem: Status.stoppedTidyUp, inDays: 1)
+        status.planTidyUp(now: now, problem: Explanation(Status.stoppedTidyUp), inDays: 1)
         #expect(!status.isTidyUpDue(now: now, isSpaceShort: true))
         let words =
             "Old backups are not being removed: The last clean-up was stopped before it finished. "
@@ -190,12 +191,15 @@ struct StatusTests {
         #expect(!status.isTidyUpDue(now: now, sizeLimit: 100))
     }
 
+    private let connect =
+        "Connect the backup disk to go on. The next backup then starts by itself."
+
     @Test func withoutTheDiskTheLastGapIsStillNamed() {
         let gap = Status.Outcome.incomplete(missed: [missed])
         let words = "The last backup was incomplete."
         #expect(
             status((5, .complete(vanished: [])), (2, gap), (1, .waitingForDisk)).summary(now: now)
-                == "Connect the backup disk to go on. \(words) Last complete backup: 5 hours ago.")
+                == "\(connect) \(words) Last complete backup: 5 hours ago.")
         #expect(status((2, gap), (1, .waitingForDisk)).summary(now: now).contains(words))
         #expect(
             !status((5, gap), (2, .complete(vanished: [])), (1, .waitingForDisk))
@@ -210,7 +214,7 @@ struct StatusTests {
             let waiting = status(
                 (5, before), (2, failed), (1, .waitingForDisk), (0.5, .waitingForDisk))
             let summary = waiting.summary(now: now)
-            #expect(summary.hasPrefix("Connect the backup disk to go on. \(words)"))
+            #expect(summary.hasPrefix("\(connect) \(words)"))
             // That was the one before.
             #expect(!summary.contains("was incomplete"))
             var later = waiting
@@ -221,14 +225,17 @@ struct StatusTests {
     }
 
     @Test func aStoppedBackupIsNotCalledFailed() {
-        let words = "The last backup was stopped before it was finished (2 hours ago)."
+        let words = """
+            The last backup was stopped before it was finished (2 hours ago). This happens, for example, when the Mac \
+            is switched off. The backups made before are still there, and Backfetch starts the next one by itself.
+            """
         let stopped = Status.Outcome.failed(reason: Status.stoppedBackup)
         let all = "\(words) Last complete backup: 5 hours ago."
         let complete = Status.Outcome.complete(vanished: [])
         #expect(status((5, complete), (2, stopped)).summary(now: now) == all)
         #expect(
             status((5, complete), (2, stopped), (1, .waitingForDisk)).summary(now: now)
-                == "Connect the backup disk to go on. \(all)")
+                == "\(connect) \(all)")
     }
 
     @Test func aRaisedSizeLimitIsTriedWithTheNextBackup() {
@@ -252,7 +259,8 @@ struct StatusTests {
     private func due(daysAgo: Double, problem: String? = nil) -> Status {
         var status = Status()
         status.planTidyUp(
-            now: hoursAgo(daysAgo * 24), problem: problem, inDays: problem == nil ? 7 : 1)
+            now: hoursAgo(daysAgo * 24), problem: problem.map { Explanation($0) },
+            inDays: problem == nil ? 7 : 1)
         return status
     }
 
@@ -322,13 +330,14 @@ struct StatusTests {
                 .summary(now: now)
                     == """
                     The last backup is incomplete (1 hour ago). Not backed up properly: \
-                    “/Users/example/a”, “/Users/example/a”. \
+                    “/Users/example/a”, “/Users/example/a”. “Show Missed Files…” in the Backfetch menu says why, and what you can do. \
                     Last complete backup: 13 days ago. A new one is overdue.
                     """)
         #expect(
             status((0, .incomplete(missed: []))).summary(now: now)
                 == """
-                The last backup is incomplete (just now). Something may be missing. \
+                The last backup is incomplete (just now). There is a backup, but something may be missing \
+                from it, and Backfetch does not know what. The next backup tries again. \
                 There is no complete backup yet.
                 """)
         #expect(
@@ -341,12 +350,12 @@ struct StatusTests {
         #expect(
             status((50, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
                 == """
-                Connect the backup disk to go on. Last complete backup: 2 days ago.
+                \(connect) Last complete backup: 2 days ago.
                 """)
         #expect(
             status((200, .complete(vanished: [])), (1, .waitingForDisk)).summary(now: now)
                 == """
-                Connect the backup disk to go on. Last complete backup: 8 days ago. \
+                \(connect) Last complete backup: 8 days ago. \
                 A new one is overdue.
                 """)
     }

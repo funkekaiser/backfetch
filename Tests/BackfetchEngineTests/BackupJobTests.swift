@@ -241,7 +241,9 @@ struct BackupJobTests {
         #expect(chmod(locks, 0o500) == 0)
         defer { chmod(locks, 0o700) }
         let outcome = try job.run().lastAttempt?.outcome
-        #expect(outcome == .failed(reason: ReadOnlyDestination().description))
+        #expect(
+            outcome?.withoutDetails
+                == .failed(reason: ReadOnlyDestination(isForbidden: true).description))
     }
 
     @Test func stoppingIsAFailureWithTheReason() throws {
@@ -497,7 +499,7 @@ struct BackupJobTests {
         let disk = try setUpOnSmallDisk()
         _ = try job.run()
         try scratch.writeRandomFile("source/big", megabytes: 40)
-        guard case .failed(let reason) = try job.run().lastAttempt?.outcome else {
+        guard case .failed(let reason, _) = try job.run().lastAttempt?.outcome else {
             Issue.record("expected a failure")
             return
         }
@@ -528,8 +530,9 @@ struct BackupJobTests {
         #expect(isUnplugged.withLock { $0 })
         // And not what restic says about one of its files.
         let reason =
-            "The backup disk was disconnected too early. Connect it again for the next backup."
-        #expect(status.lastAttempt?.outcome == .failed(reason: reason))
+            "The backup disk was disconnected before Backfetch was finished. The backups made before are still there. "
+            + "Connect it again, and the next backup starts by itself. If you did not disconnect it, check the cable."
+        #expect(status.lastAttempt?.outcome.withoutDetails == .failed(reason: reason))
         #expect(try job.run().lastAttempt?.outcome == .waitingForDisk)
     }
 

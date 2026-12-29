@@ -226,6 +226,7 @@ struct RecoverySheetView: View {
             .textStyle(.body)
             HStack {
                 Button("Print…", action: model.printSheet).buttonStyle(.secondary)
+                Button("Copy Key", action: model.copyKey).buttonStyle(.secondary)
                 Spacer()
                 Button("Done", action: model.hideSheet).isDefaultButton()
             }

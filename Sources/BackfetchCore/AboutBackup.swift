@@ -68,7 +68,10 @@ public struct AboutBackup: Equatable, Sendable {
                         ? " It only keeps that list until the next backup." : ""))
         } else {
             parts.append("Not backed up properly:")
-            parts += missed.map { "\(name(of: $0.path))\n\(shown($0.explanation, home: home))" }
+            parts += missed.map {
+                let why = Explanation($0.explanation, details: $0.details)
+                return "\(name(of: $0.path))\n\(shown(why.full, home: home))"
+            }
         }
         return parts.joined(separator: "\n\n") + "\n"
     }

@@ -30,6 +30,19 @@ struct ShownPathTests {
         }
     }
 
+    /// Terminal would obey them, so the name of a file or the answer of a server could hide other lines.
+    @Test func showsControlCharactersInsteadOfUsingThem() {
+        for (text, expected) in [
+            ("\(home)/a\u{1B}[2K\u{1B}[1Ab", "~/a\u{FFFD}[2K\u{FFFD}[1Ab"),
+            ("a\rb\u{8}c\u{7F}d\u{9B}2K\0", "a\u{FFFD}b\u{FFFD}c\u{FFFD}d\u{FFFD}2K\u{FFFD}"),
+            // Messages have several lines.
+            ("\(home)/a\n\tb", "~/a\n\tb"),
+            ("\(home)/u\u{308} 👩‍👩‍👧 a\u{200F}", "~/u\u{308} 👩‍👩‍👧 a\u{200F}"),
+        ] {
+            #expect(Array(shown(text, home: home).utf8) == Array(expected.utf8))
+        }
+    }
+
     @Test func shortensAllPathsInAMessage() {
         #expect(
             shown(

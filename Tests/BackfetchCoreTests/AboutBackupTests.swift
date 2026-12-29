@@ -8,10 +8,10 @@ import Testing
     private let missed = [
         MissedItem(
             path: "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/Film.mov",
-            reason: "It does not fit on this Mac."),
+            reason: "It does not fit on this Mac.", isOurs: true),
         MissedItem(
             path: "/Users/a/Music/Süd", reason: "open /Users/a/Music/Süd: permission denied"),
-        MissedItem(path: "/Users/a", reason: "Odd."),
+        MissedItem(path: "/Users/a", reason: "Odd.", isOurs: true),
     ]
 
     private func explain(

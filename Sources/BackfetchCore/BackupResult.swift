@@ -7,8 +7,8 @@ public enum BackupResult: Equatable, Sendable {
     /// There is a snapshot, but something is missing from it or may be. `missed` can be empty
     /// when restic reported a problem without naming a file.
     case incomplete(snapshotID: String, missed: [MissedItem])
-    /// There is no usable snapshot.
-    case failed(reason: String)
+    /// There is no usable snapshot. For the reason and the details see ``Explanation``.
+    case failed(reason: String, details: String? = nil)
 
     /// The result if restic did all it was told to, but these files are not backed up properly.
     public func withGaps(_ items: [MissedItem]) -> BackupResult {
@@ -28,28 +28,53 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
     /// What was wrong, in restic's words or ours.
     public var reason: String
 
+    /// Whether the ``reason`` is ours and for the user. Nil if it is one of restic or macOS, and in a status from an
+    /// older version.
+    private var isOurs: Bool?
+
     /// Creates a missed item.
-    public init(path: String, reason: String) {
+    ///
+    /// - Parameter isOurs: whether the reason is a text for the user, and not one of restic or macOS.
+    public init(path: String, reason: String, isOurs: Bool = false) {
         self.path = path
         self.reason = reason
+        self.isOurs = isOurs ? true : nil
     }
 
-    /// The ``reason`` for the user, with what to do about the most common ones.
-    public var explanation: String {
-        let reason = reason.lowercased()
+    /// The ``reason`` for the user, with what to do about it.
+    public var explanation: String { known ?? Self.unknown }
+
+    /// The words of restic or macOS, if the ``explanation`` cannot say what they mean.
+    public var details: String? { known == nil ? reason : nil }
+
+    /// The ``reason`` if it is one of restic or macOS.
+    var rawReason: String? { isOurs == true ? nil : reason }
+
+    /// The ``reason`` for the user if it is about a restore. The words of restic are in ``RestoreResult/explanation``.
+    public var restoreExplanation: String {
+        isOurs == true ? reason : "It was not restored properly."
+    }
+
+    private static let unknown =
+        "Backfetch could not read this and does not know why. Try to open it in Finder. If that works, the next backup "
+        + "usually gets it. If it is only in iCloud, check that this Mac is online."
+
+    private var known: String? {
+        if isOurs == true { return reason }
+        let words = reason.lowercased()
         // macOS answers with the first if the user has not allowed it, and with the second if the file belongs
         // to somebody else.
-        if reason.hasSuffix("operation not permitted") {
+        if words.hasSuffix("operation not permitted") {
             return
                 "macOS does not let Backfetch open this. Allow it in System Settings under Privacy & "
                 + "Security."
         }
-        if reason.hasSuffix("permission denied") {
+        if words.hasSuffix("permission denied") {
             return
                 "Your user account may not open this. You can change that in Finder, with Get Info under "
                 + "Sharing & Permissions."
         }
-        return self.reason
+        return nil
     }
 }
 
@@ -135,7 +160,8 @@ public struct BackupReport: Sendable {
     ///   among them, for example an unplugged disk, nothing is excused.
     public func result(exitCode: Int32, vanished: Set<String> = []) -> BackupResult {
         guard let snapshotID, exitCode == 0 || exitCode == 3 else {
-            return .failed(reason: exitMessage ?? "restic stopped with exit code \(exitCode)")
+            let why = Explanation(restic: exitMessage, exitCode: exitCode)
+            return .failed(reason: why.words, details: why.details)
         }
         let reported =
             missed
@@ -145,7 +171,7 @@ public struct BackupReport: Sendable {
         let gone =
             unseenSources
             .filter { source in !reported.contains { $0.path == source } }
-            .map { MissedItem(path: $0, reason: Self.absentSource) }
+            .map { MissedItem(path: $0, reason: Self.absentSource, isOurs: true) }
         let canExcuse = vanished.isDisjoint(with: sources) && !hasUnclearOutput
         let excused = canExcuse ? missedPaths.intersection(vanished).subtracting(unreadPaths) : []
         let missing = reported.filter { !excused.contains($0.path) } + gone

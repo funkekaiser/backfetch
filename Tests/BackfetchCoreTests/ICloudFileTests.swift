@@ -23,7 +23,7 @@ struct ICloudFileTests {
     /// nothing would ever be evicted.
     @Test(arguments: [(100, 0), (100, 124), (100, 1005), (99, 999_999_500)])
     func aTimeRoundedByTheDownloadIsNotAChange(seconds: Int, nanoseconds: Int) {
-        let time = FileState.Timestamp(seconds: seconds, nanoseconds: nanoseconds)
+        let time = Timestamp(seconds: seconds, nanoseconds: nanoseconds)
         #expect(reason { $0.modified = time } == nil)
     }
 

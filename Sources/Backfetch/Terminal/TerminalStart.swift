@@ -18,7 +18,12 @@ enum TerminalStart {
             } catch {
                 // As the library does it, but with the paths as people know them. Help counts as an error too.
                 let code = BackfetchCommand.exitCode(for: error)
-                let message = shown(BackfetchCommand.fullMessage(for: error), home: Live.home)
+                var message = BackfetchCommand.fullMessage(for: error)
+                // The library knows only the words of its own errors, such as a wrong option.
+                if code == .failure, !(error is ExitCode) {
+                    message = "Error: \(Explanation(error).full)"
+                }
+                message = shown(message, home: Live.home)
                 if !message.isEmpty { fputs("\(message)\n", code.isSuccess ? stdout : stderr) }
                 exit(code.rawValue)
             }

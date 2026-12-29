@@ -25,13 +25,15 @@ enum Library {
 }
 
 /// Without the names in `~/Library`, we do not know what to leave out.
-struct UnreadableLibrary: Error, CustomStringConvertible {
+struct UnreadableLibrary: DetailedError {
     var path: String
     var reason: String
 
     /// For the user.
     var description: String {
-        "Nothing can be backed up, because Backfetch cannot look into “\(path)”: \(reason) Allow it in "
-            + "System Settings under Privacy & Security, or restart the Mac."
+        "Nothing can be backed up, because Backfetch cannot look into “\(path)”. \(Explanation.noHarm)"
+            + " Allow it in System Settings under Privacy & Security, or restart the Mac."
     }
+
+    var details: String? { reason }
 }

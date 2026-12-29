@@ -36,13 +36,3 @@ protocol Mac: AnyObject {
     /// Shows a notification.
     func notify(_ notice: Notice) async
 }
-
-/// Turns an error into words for the user.
-func words(for error: any Error) -> String {
-    let type = type(of: error)
-    // Errors of macOS also describe themselves, but in a form for programmers.
-    guard type is any CustomStringConvertible.Type, !(type is NSError.Type) else {
-        return error.localizedDescription
-    }
-    return "\(error)"
-}

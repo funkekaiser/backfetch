@@ -233,7 +233,7 @@ public final class BackupVolume: MountedBackups {
                     isHidden: isHidden)
             } catch {
                 server.disconnect()
-                throw VolumeError.notMounted("\(error)")
+                throw VolumeError.notMounted(Explanation(error).details ?? "\(error)")
             }
             current.withLock {
                 // Unless it was ejected already.
@@ -269,7 +269,7 @@ public final class BackupVolume: MountedBackups {
 }
 
 /// Why the volume with the backups is not there, or still there.
-public enum VolumeError: Error, Equatable, CustomStringConvertible {
+public enum VolumeError: DetailedError, Equatable {
     /// It is there or just being started.
     case alreadyThere
     /// macOS did not mount it.
@@ -282,10 +282,15 @@ public enum VolumeError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .alreadyThere:
             "Your backups are already shown in Finder."
-        case .notMounted(let reason):
-            "macOS could not show your backups in Finder: \(reason)"
+        case .notMounted:
+            "macOS could not show your backups in Finder. Try again. If that does not help, use “Restore…” in the menu."
         case .stillThere:
             "macOS could not remove the volume with your backups. Restart the Mac to get rid of it."
         }
+    }
+
+    /// The words of macOS.
+    public var details: String? {
+        if case .notMounted(let reason) = self { reason } else { nil }
     }
 }

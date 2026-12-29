@@ -54,13 +54,8 @@ public struct Exclusion: RawRepresentable, Codable, Equatable, Sendable {
 
     /// The same rule as arguments for `restic backup`.
     public var resticArguments: [String] {
-        let special = Set("\\*?[".utf8)
         let pattern = components.map { component in
-            guard let component else { return "*" }
-            let escaped = component.flatMap {
-                special.contains($0) ? [UInt8(ascii: "\\"), $0] : [$0]
-            }
-            return String(decoding: escaped, as: UTF8.self)
+            component.map { ResticPattern.escape(String(decoding: $0, as: UTF8.self)) } ?? "*"
         }
         return ["--exclude", "/" + pattern.joined(separator: "/")]
     }

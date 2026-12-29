@@ -100,7 +100,7 @@ struct FileSystem: Sendable {
     }
 }
 
-extension FileState.Timestamp {
+extension Timestamp {
     init(_ time: timespec) { self.init(seconds: time.tv_sec, nanoseconds: time.tv_nsec) }
 }
 

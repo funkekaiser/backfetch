@@ -446,11 +446,11 @@ struct RestoreView: View {
                 }
                 resultButtons(folder)
             }
-        case .incomplete(let missed, let reason):
+        case .incomplete(let missed, _):
             page("Some files are missing", dogHasFile: false) {
-                ProblemText("Not everything could be restored. Try the same with another backup.")
-                if let reason {
-                    Text(model.short(reason)).textStyle(.body).textSelection(.enabled)
+                if let why = result.explanation {
+                    ProblemText(
+                        Explanation(model.short(why.words), details: why.details.map(model.short)))
                 }
                 if !missed.isEmpty { list(of: missed) }
                 resultButtons(folder)
@@ -466,7 +466,7 @@ struct RestoreView: View {
                     if item.path != missed.first?.path { Line().padding(.horizontal, 16) }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(model.short(item.path)).textStyle(.strong)
-                        Text(model.short(item.reason)).textStyle(.small)
+                        Text(model.short(item.restoreExplanation)).textStyle(.small)
                             .foregroundStyle(Palette.secondaryText)
                     }
                     .textSelection(.enabled)
@@ -488,8 +488,8 @@ struct RestoreView: View {
         }
     }
 
-    private func failed(_ reason: String) -> some View {
-        page("The restore did not work", dogHasFile: false) {
+    private func failed(_ reason: Explanation) -> some View {
+        page("The restore ran into a problem", dogHasFile: false) {
             ProblemText(reason)
             Button(backTitle, action: model.closeResult).buttonStyle(.secondary)
         }

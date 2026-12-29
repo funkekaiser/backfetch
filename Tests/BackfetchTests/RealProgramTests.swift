@@ -64,7 +64,7 @@ struct RealProgramTests {
 
         let restore = try program.run("cli", "restore", program.source.path, "--into", "restored")
         #expect(restore.code == 0)
-        #expect(restore.output.contains("Some backups in this location are damaged"))
+        #expect(restore.output.contains("Some backups in this location cannot be read"))
         #expect(restore.output.contains("this backup may have gaps"))
 
         // Which backups rely on data that is gone is not known, so their labels say nothing about it.

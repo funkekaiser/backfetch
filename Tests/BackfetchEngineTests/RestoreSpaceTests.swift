@@ -113,6 +113,51 @@ struct RestoreSpaceTests {
         #expect(result.explanation?.details != nil)
     }
 
+    /// On a server, nobody knows who else could begin a clean-up.
+    @Test func neverRestoresFromAServerWithoutALock() async throws {
+        let repository = try test.setUp()
+        #expect(try test.job.run().lastAttempt?.outcome == .complete(vanished: []))
+        let id = try #require(try repository.snapshots().first).id
+        try test.secrets.add("test-id", for: SecretName.s3KeyID)
+        try test.secrets.add("test-secret", for: SecretName.s3Secret)
+        // Reads the local repository in place of the server, which has no space for a lock.
+        let restic = try scratch.wrappedRestic(
+            #"""
+            shift 2
+            case " $* " in
+              *" --no-lock "*) if [ "$command" = restore ]; then echo "$*" >> '\#(scratch.path(of: "unlocked"))'; fi ;;
+              *" restore "*)
+                echo 'unable to create lock in backend: write: no space left on device' >&2
+                exit 1 ;;
+            esac
+            set -- --repo '\#(repository.restic.repository)' "$@"
+            """#)
+        let bucket = Destination.s3(
+            try .init(
+                endpoint: "https://s3.example.com", bucket: "backups", prefix: nil,
+                region: "eu-central-1"))
+        let configuration = Configuration(
+            destination: bucket, repositoryID: try repository.open(), host: try ThisMac.id(),
+            sources: [test.source], exclusions: [])
+        let backups = OpenedBackups(
+            connection: Connection(
+                store: test.store, secrets: test.secrets, restic: restic,
+                cacheDirectory: test.job.cacheDirectory), mayLock: true
+        ) { configuration }
+        await #expect {
+            _ = try await backups.restore([test.source], from: id, into: target) { _ in }
+        } throws: {
+            guard case .restic(.other, let reason?) = $0 as? RepositoryError else { return false }
+            return reason.contains("unable to create lock")
+        }
+        let unlocked =
+            (try? String(contentsOfFile: scratch.path(of: "unlocked"), encoding: .utf8)) ?? ""
+        // To find out how large everything is, nothing is read that a clean-up could remove for good.
+        #expect(
+            unlocked.split(separator: "\n").allSatisfy { $0.contains(" --dry-run ") })
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
     // MARK: - To a place without enough space
 
     /// Backs up 60 MB, and returns the repository, slow enough to be stopped in between, and the backup.

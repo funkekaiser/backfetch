@@ -79,7 +79,7 @@ final class Scratch: Sendable {
         try fakeRestic(
             """
             for argument in "$@"; do case "$argument" in
-              backup|cat|check|forget|list|ls|prune|rewrite|snapshots|stats|tag|unlock) command=$argument; break ;;
+              backup|cat|check|forget|list|ls|prune|restore|rewrite|snapshots|stats|tag|unlock) command=$argument; break ;;
             esac; done
             echo "$command" >> '\(url.path)/calls'
             \(script)

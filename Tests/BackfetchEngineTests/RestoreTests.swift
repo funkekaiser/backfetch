@@ -207,6 +207,34 @@ struct RestoreTests {
         }
     }
 
+    /// Somebody else can make a folder with the final name meanwhile. The message then has to say how the restore went,
+    /// because the name of the folder does not.
+    @Test func saysHowItWentIfTheFolderCannotGetItsName() throws {
+        let id = try backUp()
+        for (paths, name, words) in [
+            ([source], "restored", "Everything is restored"),
+            (
+                [source, source + "/missing"], "restored (incomplete)",
+                "Not everything could be restored"
+            ),
+        ] {
+            var repository = repository
+            repository.restic.onOutput = { [scratch] line in
+                guard line.contains(#""message_type":"summary""#) else { return }
+                #expect(throws: Never.self) { try scratch.write("mine", to: "\(name)/mine.txt") }
+            }
+            let error = try #require(throws: RestoreFolderProblem.self) {
+                try repository.restore(paths, from: id, into: target)
+            }
+            #expect(error.description.hasPrefix(words))
+            #expect(error.description.contains("restored (not finished)”"))
+            #expect(try names(in: scratch.path(of: name)) == [Array("mine.txt".utf8)])
+            for folder in [name, "restored (not finished)"] {
+                try FileManager.default.removeItem(at: scratch.url.appending(path: folder))
+            }
+        }
+    }
+
     // MARK: - Reporting gaps
 
     @Test func saysThatNothingWasRestoredIfTheNewFolderCannotBeMade() throws {

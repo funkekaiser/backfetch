@@ -73,7 +73,9 @@ final class RealProgram: Sendable {
             // The folder cannot be removed while the disk is mounted in it. Both in one step often fails, because
             // macOS says that the disk is busy.
             try? detach(disk)
-            _ = try? Self.runTool("/usr/bin/hdiutil", "detach", "-force", device)
+            _ = try? Self.patiently {
+                try Self.runTool("/usr/bin/hdiutil", "detach", "-force", device)
+            }
         }
         try? FileManager.default.removeItem(at: folder)
     }
@@ -98,7 +100,9 @@ final class RealProgram: Sendable {
     private func create(_ disk: URL, name: String) throws {
         try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
         // 40 MB, in blocks of 512 bytes.
-        let output = try Self.runTool("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
+        let output = try Self.patiently {
+            try Self.runTool("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
+        }
         let new = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
         devices.withLock { $0[disk] = new }
         try Self.runTool("/sbin/newfs_hfs", "-v", name, new)
@@ -119,6 +123,16 @@ final class RealProgram: Sendable {
     func detachDisk(_ number: Int) throws { try detach(disk(number)) }
 
     private func detach(_ disk: URL) throws { try Self.runTool("/sbin/umount", "-f", disk.path) }
+
+    /// On a busy Mac, macOS sometimes gives up connecting or removing a disk image. A disk that is not removed stays
+    /// until the next restart. So this tries three times.
+    private static func patiently<T>(_ body: () throws -> T) throws -> T {
+        for _ in 0..<2 {
+            if let result = try? body() { return result }
+            sleep(2)
+        }
+        return try body()
+    }
 
     @discardableResult
     private static func runTool(_ program: String, _ arguments: String...) throws -> String {

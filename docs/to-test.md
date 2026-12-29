@@ -50,6 +50,7 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.
 - [ ] Three backup locations at once with real iCloud files: one runs, the others wait, and all become complete.
+- [ ] A waiting backup that is stopped after its next full hour has passed: whether launchd starts it again at once.
 - [ ] Adding, selecting and removing locations with real clicks, and the menu with five of them on a small screen.
 - [ ] A new Mac or a new user account: restore with only the recovery sheet.
 - [ ] A backup of at least 100 GB: how long the check, the estimate and the clean-up take.

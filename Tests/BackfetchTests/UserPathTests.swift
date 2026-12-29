@@ -313,6 +313,123 @@ struct UserPathTests {
         #expect(app.title == "Backed up" && app.one.name == "Test")
     }
 
+    /// Takes no space on the disk but minutes to read.
+    private func createSlowFile() throws {
+        let slow = home.appending(path: "slow").path
+        try #require(FileManager.default.createFile(atPath: slow, contents: nil))
+        try #require(truncate(slow, 400_000_000_000) == 0)
+    }
+
+    private func removeSlowFile() throws {
+        try FileManager.default.removeItem(at: home.appending(path: "slow"))
+    }
+
+    private func waitUntilFilesAreRead(_ index: Int) async throws {
+        try await program.wait {
+            try program.isBackupRunning(index)
+                && (try? program.store(index).read(
+                    BackupProgress.self, from: FileName.progress))?.counters != nil
+        }
+    }
+
+    /// Restores the newest backup and compares it with the files on the Mac.
+    private func expectRestoreIsWhole(_ name: String) async throws {
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        let snapshot = try #require(restore.snapshot, "\(restore.problem ?? "")")
+        let target = program.folder.appending(path: "restored \(name)")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+        await restore.restore(restore.toRestore, from: snapshot, into: target)
+        guard case .done(.complete, let restored) = restore.work else {
+            Issue.record("\(name): \(restore.work)")
+            return
+        }
+        #expect(
+            FileManager.default.contentsEqual(
+                atPath: home.path, andPath: restored.path + home.path), "\(name)")
+        app.restore.close()
+    }
+
+    /// From the first backups to three disks, over all that comes in between, to a restore from each.
+    @Test func threeDisksWithAStopAndOnePulledOut() async throws {
+        for number in 0..<200 {
+            try program.write("note \(number)", to: "../home/Documents/Notes/\(number).txt")
+        }
+        let key = try await setUp()
+        try await Task.detached { [program] in
+            for number in 2...3 { try program.createDisk(number) }
+        }.value
+
+        // The first backups to the two others wait while the first disk has its turn.
+        try createSlowFile()
+        await app.backUpNow()
+        try await waitUntilFilesAreRead(0)
+        for number in 2...3 { _ = try await add(program.disk(number), folderName: "B", key: key) }
+        try await program.wait {
+            (1...2).allSatisfy { index in
+                let progress = try? program.store(index).read(
+                    BackupProgress.self, from: FileName.progress)
+                return progress?.phase == .waiting
+            }
+        }
+        await app.refresh()
+        #expect(app.title == "Backing up to “Test”" && !app.needsAttention)
+        #expect(app.destinations[1...].allSatisfy { $0.title == "Waiting for its turn" })
+
+        // One is stopped while it waits. Nothing was tried, so nothing is wrong.
+        await app.destinations[2].stop()
+        try await program.waitForJob(2)
+        await app.refresh()
+        #expect(app.destinations[2].title == "Stopped" && !app.needsAttention)
+        #expect(try program.status(2) == nil && mac.notices.isEmpty)
+
+        // The one that still waits goes on by itself.
+        try removeSlowFile()
+        await app.destinations[0].stop()
+        try await program.waitForJob(0)
+        try await program.waitForJob(1)
+        await app.refresh()
+        #expect(app.destinations[1].isBackedUp && mac.notices.isEmpty)
+
+        // Its disk is pulled out in the middle of the next one. Only that one fails.
+        try createSlowFile()
+        await app.destinations[1].backUpNow()
+        try await waitUntilFilesAreRead(1)
+        try program.detachDisk(2)
+        // Now restic gets to its end and wants to write.
+        try #require(truncate(home.appending(path: "slow").path, 1) == 0)
+        try await program.waitForJob(1)
+        await app.refresh()
+        #expect(app.destinations.map(\.needsAttention) == [false, true, false])
+        #expect(app.destinations[1].text.contains("disconnected too early"))
+        #expect(mac.notices.map(\.destination) == [app.destinations[1].id])
+        try removeSlowFile()
+        try FileManager.default.removeItem(at: home.appending(path: "Documents/Notes/7.txt"))
+        try program.attachDisk(2)
+
+        for index in 0..<3 {
+            let last = try program.status(index)?.lastAttempt?.start
+            await app.destinations[index].backUpNow()
+            try await program.wait { try program.status(index)?.lastAttempt?.start != last }
+            try await program.waitForJob(index)
+        }
+        await app.refresh()
+        #expect(app.title == "Backed up" && app.destinations.allSatisfy(\.isBackedUp))
+
+        // The oldest is removed. Its backups can still be opened with the sheet.
+        await app.remove(app.destinations[0])
+        #expect(app.destinations.map(\.name) == ["Disk 2", "Disk 3"] && !app.needsAttention)
+        for destination in app.destinations {
+            app.restore.open(app.destinations)
+            #expect(app.restore.model == nil)
+            app.restore.choose(destination)
+            try await expectRestoreIsWhole(destination.name)
+        }
+        let old = program.disk.appending(path: "Backfetch")
+        app.restore.open(try await backend.openExisting(.folder(old), key: key))
+        try await expectRestoreIsWhole("Test")
+    }
+
     @Test func damagedSettingsAreReplacedAndTheOldBackupsAreRestored() async throws {
         let key = try await setUp()
         try Data("damaged".utf8).write(

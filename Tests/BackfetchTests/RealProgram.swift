@@ -112,7 +112,11 @@ final class RealProgram: Sendable {
         try Self.runTool("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, disk.path)
     }
 
+    func attachDisk(_ number: Int) throws { try attach(disk(number)) }
+
     func detachDisk() throws { try detach(disk) }
+
+    func detachDisk(_ number: Int) throws { try detach(disk(number)) }
 
     private func detach(_ disk: URL) throws { try Self.runTool("/sbin/umount", "-f", disk.path) }
 

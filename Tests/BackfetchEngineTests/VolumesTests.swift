@@ -36,9 +36,9 @@ struct VolumesTests {
         try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
         #expect(try Volumes.locate(folder) == .notConnected)
 
-        let second = scratch.url.appending(path: "second place")
+        let second = scratch.url.appending(path: "other place")
         try disk.attach(at: second)
-        #expect(try self.path(of: Volumes.locate(folder)).hasSuffix("second place/it's my backup"))
+        #expect(try self.path(of: Volumes.locate(folder)).hasSuffix("other place/it's my backup"))
         withExtendedLifetime(disk) {}
     }
 
@@ -166,17 +166,17 @@ struct VolumesTests {
             try Volumes.refuseDisk(ofHome: partitions[0], for: partitions[1])
         }
         try Volumes.refuseDisk(ofHome: scratch.url, for: partitions[0])
-        // The same between the two places for the backups.
+        // The same between two destinations.
         let other = try Volumes.destination(for: partitions[0])
         for folder in partitions {
             #expect(throws: VolumeProblem.self) {
-                try Volumes.refuseDisk(ofOtherPlace: other, for: folder)
+                try Volumes.refuseDisk(ofOther: other, for: folder)
             }
         }
-        try Volumes.refuseDisk(ofOtherPlace: other, for: scratch.url)
+        try Volumes.refuseDisk(ofOther: other, for: scratch.url)
         // A disk that is not connected cannot be the one that was picked.
         try Volumes.refuseDisk(
-            ofOtherPlace: .init(volume: UUID(), path: ""), for: partitions[0])
+            ofOther: .init(volume: UUID(), path: ""), for: partitions[0])
         #expect(Volumes.name(of: partitions[0]) == "Test")
     }
 

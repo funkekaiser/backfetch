@@ -5,11 +5,14 @@ import Foundation
 /// The background job, and the only place that starts a ``BackupJob``.
 enum JobStart {
     /// Makes one backup if somebody has asked for it or if it is time, and ends the program.
-    static func run(_ place: Place) -> Never {
+    ///
+    /// - Parameter id: of the destination.
+    static func run(_ id: UUID?) -> Never {
         // The next run notices that this one was cut short. What it has started is ended by launchd.
         let stop = StopSignal(limit: Live.stopLimit) { _exit(EXIT_FAILURE) }
         do {
-            try backUpIfNeeded(to: place, stop)
+            guard let id else { throw UnknownDestination() }
+            try backUpIfNeeded(to: id, stop)
         } catch {
             fputs("\(error)\n", stderr)
             exit(EXIT_FAILURE)
@@ -17,13 +20,14 @@ enum JobStart {
         exit(EXIT_SUCCESS)
     }
 
-    private static func backUpIfNeeded(to place: Place, _ stop: StopSignal) throws {
-        let backend = try Live.backend(for: place)
-        let wasRequested = try BackupRequest.take(from: backend.store)
-        guard try wasRequested || isDue(backend.store) else { return }
+    private static func backUpIfNeeded(to id: UUID, _ stop: StopSignal) throws {
+        let backend = try Live.backend()
+        let store = backend.live(id).store
+        let wasRequested = try BackupRequest.take(from: store)
+        guard try wasRequested || isDue(store) else { return }
         let job = BackupJob(
-            store: backend.store, secrets: backend.secrets, restic: backend.restic,
-            cacheDirectory: backend.cacheDirectory, home: backend.home, place: place)
+            root: backend.root, id: id, secrets: backend.secrets, restic: backend.restic,
+            cacheDirectory: backend.cacheDirectory, home: backend.home)
         try Power.keepingAwake { _ = try job.run(shouldStop: stop.reason) }
     }
 

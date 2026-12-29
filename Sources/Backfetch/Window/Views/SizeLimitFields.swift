@@ -41,15 +41,14 @@ struct SizeLimitFields: View {
 
 /// Changing the limit in the settings.
 struct SizeLimitView: View {
-    @Bindable var model: SettingsModel
-    var name: String?
+    @Bindable var model: DestinationSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("How much space may the backups use?").textStyle(.title)
                     .accessibilityAddTraits(.isHeader)
-                PlaceNote("For", name)
+                NameNote("For", model.destination.name)
             }
             SizeLimitFields(
                 form: Binding(

@@ -1,48 +1,56 @@
 import Foundation
 
-/// Everything that the windows and the Terminal commands can ask for. They use nothing else of Backfetch.
+/// What the windows and the Terminal commands can ask for about Backfetch as a whole: the settings, the list of
+/// destinations, and what exists only once. ``DestinationBackend`` has the rest. They use nothing else of Backfetch.
 ///
 /// Errors have a description for the user. Cancelling the task of a call ends it, and what it had begun does no
 /// harm.
-public protocol Backend: StoredBackups {
-    // MARK: Backups
+public protocol Backend: Sendable {
+    // MARK: Settings
 
-    /// How things are right now. Only reads small files of ours, so it can be asked every few seconds.
+    /// The settings with the list of destinations, or nil if Backfetch is not set up on this Mac and in this account.
+    /// The list can be empty. Only reads a small file of ours, so it can be asked every few seconds.
     ///
-    /// Throws ``DamagedSettings`` or ``UnreadableStatus``. Show that like a problem, never as "not set up".
-    func situation() async throws -> Situation
+    /// Throws ``DamagedSettings``. Show that like a problem, never as "not set up".
+    func settings() async throws -> BackupSettings?
 
-    /// Asks launchd for a backup and returns without waiting for it. If one is running already, nothing happens.
-    func backUpNow() async throws
+    /// Everything about one destination. Also for an ID that is not in the list (any more): then its situation is
+    /// ``Situation/notSetUp``, and everything else throws ``UnknownDestination``.
+    func destination(_ id: UUID) async -> any DestinationBackend
 
-    /// Asks the running backup to stop, and returns without waiting for its end. If none is running, nothing
-    /// happens. Backups that are stored already stay.
-    func stop() async throws
+    /// Changes what is backed up, from the next backup on. What is left out now stays in older backups.
+    func change(_ selection: Selection) async throws
 
-    /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved,
-    /// and applies the setting for opening at login. The app calls this when it opens and once an hour. Does
-    /// nothing before setup is finished.
+    /// Turns on or off that the app opens at login. The backups run in either case.
+    func setOpensAtLogin(_ isOn: Bool) async throws
+
+    /// Stops all backups, waits for their end, and turns off the hourly backups and opening at login, until
+    /// ``turnOn()``. Backups, settings and keys stay. Can take a minute.
     ///
-    /// While Backfetch is turned off, it makes sure of the opposite.
-    func repairBackgroundJob() async throws
-
-    /// Stops a running backup, waits for its end, and turns off the hourly backups and opening at login, until
-    /// ``turnOn()``. For both places. Backups, settings and keys stay. Can take a minute for each.
-    ///
-    /// If this throws, ``Configuration/isTurnedOff`` says whether it counts. If so, no new backup starts, and
-    /// ``repairBackgroundJob()`` does the rest.
+    /// If this throws, ``BackupSettings/isTurnedOff`` says whether it counts. If so, no new backup starts, and the
+    /// hourly repair does the rest.
     func turnOff() async throws
 
-    /// Undoes ``turnOff()`` and starts a backup.
+    /// Undoes ``turnOff()`` and starts a backup to every destination.
     ///
-    /// If this throws, ``Configuration/isTurnedOff`` says whether it counts. If not, ``repairBackgroundJob()``
-    /// does the rest.
+    /// If this throws, ``BackupSettings/isTurnedOff`` says whether it counts. If not, the hourly repair does the rest.
     func turnOn() async throws
 
-    // MARK: Setup
-    // In this order. It can be broken off after every step and begun again. No backup starts before
-    // `finishSetup`. It can also be done again, for another place or after `DamagedSettings`. Until the end, the
-    // old settings stay in force, and the backups in the old place are never changed.
+    /// Removes background jobs that belong to no destination, also those of older versions, and applies the setting
+    /// for opening at login. The app calls this when it opens and once an hour, also before setup and with damaged
+    /// settings, and then ``DestinationBackend/repairBackgroundJob()`` for each destination.
+    func repairSharedParts() async throws
+
+    /// Stops the backups to a destination and takes it off the list. A running backup is stopped first, which can take
+    /// a minute. The backups that are stored there stay as they are, and so does the recovery key on this Mac. It is
+    /// fine if the destination is gone already.
+    ///
+    /// If this throws, it is still in the list, and the hourly repair turns its backups on again.
+    func remove(_ id: UUID) async throws
+
+    // MARK: A new destination
+    // In this order. It can be broken off after every step and begun again. No backup goes there before
+    // `finishSetup`, and the other destinations never notice anything.
 
     /// Makes the SSH key of Backfetch if there is none, and asks the server for its own key.
     ///
@@ -50,12 +58,15 @@ public protocol Backend: StoredBackups {
     /// into the ``Destination/SFTP``: whoever is in between could have answered.
     func sshKeys(host: String, port: Int) async throws -> SSHKeys
 
-    /// Checks that the destination can be used, makes the recovery key and creates an empty repository. If the
-    /// folder does not exist, but the one around it does, this creates it.
+    /// Checks that the destination can be used, and creates an empty repository. If the folder does not exist, but the
+    /// one around it does, this creates it.
     ///
-    /// Never changes a backup that is there already, but refuses that place. The one exception is the empty
-    /// repository of a setup that was broken off, which is used again with its key. If there is a
-    /// recovery key already, the new place gets the same one.
+    /// Never changes a backup that is there already, but refuses that destination, and also the disk and the repository
+    /// of every other destination. The one exception is the empty repository of a setup that was broken off, which is
+    /// used again with its key.
+    ///
+    /// All destinations have the same recovery key. It is only made here if there is none, and never while any
+    /// destination is in the list.
     func prepare(_ destination: NewDestination) async throws
 
     /// Opens the folders that macOS protects, so that it asks its questions now and not during a backup.
@@ -72,71 +83,42 @@ public protocol Backend: StoredBackups {
     /// Folders that cannot be opened, and those whose list of contents is only in iCloud, are not in it.
     func filesSize(_ selection: Selection) async throws -> Int64
 
-    /// The sheet with the recovery key, to print. Unless the key was made in this setup, macOS first asks for
-    /// Touch ID or the password, and this throws if the user cancels. It also throws if the saved key does not open
-    /// the backups in the place in use.
+    /// The sheet for the destination from ``prepare(_:)``, to print. Unless the key was made in this setup, macOS first
+    /// asks for Touch ID or the password, and this throws if the user cancels.
     ///
     /// Do not keep it, or save it anywhere.
+    func newRecoverySheet() async throws -> RecoverySheet
+
+    /// Checks three groups of the recovery key, adds the destination to the list, turns on its hourly backups and starts
+    /// the first one.
     ///
-    /// - Parameter forSetup: whether it is for the place from ``prepare(_:)``, and not for the one in use.
-    func recoverySheet(forSetup: Bool) async throws -> RecoverySheet
-
-    /// When to ask again whether the recovery sheet is still there. Nil if nothing is saved yet. Showing the sheet
-    /// after setup and finishing setup begin a new year, but not with two places: the question is about both sheets.
-    func sheetReminder() async throws -> SheetReminder?
-
-    /// Saves that the user was asked, or has answered.
-    func save(_ reminder: SheetReminder) async throws
-
-    /// Checks three groups of the recovery key, saves the settings, turns on the hourly backups and starts the
-    /// first one.
-    ///
-    /// Throws ``HourlyBackupsOff`` if only the last part failed. Setup is finished then and must not be done again.
+    /// Throws ``HourlyBackupsOff`` if only the last part failed. The destination is in the list then, and this must not
+    /// be done again.
     ///
     /// - Parameters:
     ///   - keyGroups: what the user has typed from the printed sheet, by the numbers that
     ///     ``RecoveryKey/randomGroups()`` gave. If one is wrong, this throws ``RecoveryKey/WrongGroups``, and
     ///     nothing is saved.
-    ///   - selection: what to back up. If only the place changes, all other settings stay as they are.
-    ///   - sizeLimit: how many bytes the backups may take in this place. Ignored for a disk.
+    ///   - selection: what to back up. Only counts for the first destination in the list, because all have the same.
+    ///   - sizeLimit: how many bytes the backups may take there. Ignored for a disk.
+    /// - Returns: the ID of the new destination.
+    @discardableResult
     func finishSetup(
         keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
-    ) async throws
+    ) async throws -> UUID
 
-    /// Saves the keys again if macOS no longer lets Backfetch read them, for example after an update.
-    ///
-    /// First opens the backup with them. If that fails, this throws and the saved keys stay as they are.
-    ///
-    /// - Parameter s3Keys: needed for S3 storage, otherwise nil.
-    func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) async throws
+    // MARK: The yearly question
 
-    // MARK: Settings
+    /// When to ask again whether the recovery sheets are still there. Nil if nothing is saved yet. Showing the sheet and
+    /// finishing setup begin a new year, but only with one destination: the question is about all sheets.
+    func sheetReminder() async throws -> SheetReminder?
 
-    /// The settings, or nil if Backfetch is not set up on this Mac and in this account. Throws
-    /// ``DamagedSettings``.
-    func settings() async throws -> Configuration?
+    /// Saves that the user was asked, or has answered.
+    func save(_ reminder: SheetReminder) async throws
 
-    /// Changes what is backed up, from the next backup on. What is left out now stays in older backups.
-    func change(_ selection: Selection) async throws
+    // MARK: Other backups
 
-    /// Changes how many bytes the backups may take, from the next backup on. Throws if they go to a disk.
-    func setSizeLimit(_ bytes: Int64) async throws
-
-    /// Turns on or off that the app opens at login. The backups run in either case.
-    func setOpensAtLogin(_ isOn: Bool) async throws
-
-    /// Stops the backups to the second place and forgets it, whichever place this is for. A running backup is stopped
-    /// first, which can take a minute. The backups that are stored there stay as they are, and so does their recovery
-    /// key on this Mac.
-    ///
-    /// If this throws, the place is either still set up, and ``repairBackgroundJob()`` turns its backups on again, or
-    /// it is gone, and only small leftovers remain, which the next setup replaces.
-    func removeSecondPlace() async throws
-
-    // MARK: Restoring
-    // The backups of this Mac are in `StoredBackups`.
-
-    /// Opens the backups of another Mac, or of this one before it was set up anew, to restore from them.
+    /// Opens the backups of another Mac, or of a destination that is no longer in the list, to restore from them.
     ///
     /// Works before and without setup. Writes nothing there, not even a lock, and removes nothing. Saves no
     /// settings and no keys: they are gone once the result is.
@@ -147,6 +129,49 @@ public protocol Backend: StoredBackups {
     func openExisting(
         _ place: NewDestination, key: RecoveryKey
     ) async throws -> any StoredBackups
+}
+
+/// What can be asked for about one destination and its backups. Nothing that happens here reaches another one.
+public protocol DestinationBackend: StoredBackups {
+    /// The one in the list of ``BackupSettings/destinations``.
+    var id: UUID { get }
+
+    /// How things are right now. Only reads small files of ours, so it can be asked every few seconds.
+    ///
+    /// Throws ``DamagedSettings`` or ``UnreadableStatus``. Show that like a problem, never as "not set up".
+    func situation() async throws -> Situation
+
+    /// Asks launchd for a backup and returns without waiting for it. If one is running or waiting already, nothing
+    /// happens.
+    func backUpNow() async throws
+
+    /// Asks the running or waiting backup to stop, and returns without waiting for its end. If there is none, nothing
+    /// happens. Backups that are stored already stay.
+    func stop() async throws
+
+    /// Turns the hourly backups on again if something is wrong with them, for example because the app was moved. While
+    /// Backfetch is turned off, it makes sure of the opposite. Does nothing for a destination that is not in the list.
+    /// The app calls this when it opens and once an hour.
+    func repairBackgroundJob() async throws
+
+    /// Changes how many bytes the backups may take, from the next backup on. Throws if they go to a disk.
+    func setSizeLimit(_ bytes: Int64) async throws
+
+    /// The sheet with the recovery key and what a restore from this destination needs, to print. macOS first asks for
+    /// Touch ID or the password, and this throws if the user cancels. It also throws if the saved key does not open the
+    /// backups.
+    ///
+    /// Do not keep it, or save it anywhere.
+    func recoverySheet() async throws -> RecoverySheet
+
+    /// Saves keys again if macOS no longer lets Backfetch read them, for example after an update.
+    ///
+    /// First opens the backups with them. If that fails, this throws and the saved keys stay as they are.
+    ///
+    /// - Parameters:
+    ///   - key: the recovery key, which is the same for all destinations. Nil if the saved one still works.
+    ///   - s3Keys: the login of this destination, only for S3 storage. Nil if the saved one still works.
+    func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws
 }
 
 /// Backups that can be looked at and restored: the ones of this Mac, or others that were opened with their key.
@@ -265,25 +290,31 @@ public struct FolderAccess: Equatable, Sendable {
 
 /// The settings cannot be read, so there are no backups until setup is done again.
 public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
-    /// Whose settings. Those of the first place are needed for both.
-    public var place: Place
+    /// Whether they are intact, but from a version of Backfetch that had another format.
+    public var isOld: Bool
 
     /// Creates the error.
-    public init(place: Place = .first) { self.place = place }
+    public init(isOld: Bool = false) { self.isOld = isOld }
 
     /// For the user.
     public var description: String {
-        if place == .second {
-            return
-                "The settings of your second backup place are damaged, so nothing is being backed up there. "
-                + "Backups to the first place go on. Set up the second place again and choose a new folder "
-                + "for the backups. Those you have already are not changed, and their recovery sheet still "
-                + "opens them."
-        }
-        return
-            "The settings of Backfetch are damaged, so nothing is being backed up. Set up Backfetch again and choose "
-            + "a new folder for the backups. Those you have already are not changed, and your recovery "
-            + "sheet still opens them."
+        (isOld
+            ? "The settings are from an older version of Backfetch, and this one cannot read them, "
+            : "The settings of Backfetch are damaged, ")
+            + "so nothing is being backed up. Set up Backfetch again and choose a new folder for the backups. Those "
+            + "you have already are not changed, and your recovery sheet still opens them. If you had several backup "
+            + "locations, add each of them again."
+    }
+}
+
+/// The destination is not in the list, for example because it was removed a moment ago.
+public struct UnknownDestination: Error, Equatable, CustomStringConvertible {
+    /// Creates the error.
+    public init() {}
+
+    /// For the user.
+    public var description: String {
+        "This backup location is no longer in the list, so nothing is being backed up there."
     }
 }
 
@@ -301,26 +332,22 @@ public struct UnreadableStatus: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// Setup is finished, but macOS does not start the backups.
+/// The new destination is in the list, but macOS does not start the backups.
 public struct HourlyBackupsOff: Error, Equatable, CustomStringConvertible {
     /// Why, for the user.
     public var reason: String
-    /// To which place.
-    public var place: Place
+    /// Which destination.
+    public var destination: UUID
 
     /// Creates the error.
-    public init(reason: String, place: Place = .first) {
+    public init(reason: String, destination: UUID) {
         self.reason = reason
-        self.place = place
+        self.destination = destination
     }
 
     /// For the user.
     public var description: String {
-        let start =
-            place == .first
-            ? "Backfetch is set up, but nothing is being backed up yet."
-            : "The second place is set up, but nothing is being backed up there yet."
-        return "\(start) \(reason) Backfetch tries again every hour."
+        "Everything is set up, but nothing is being backed up there yet. \(reason) Backfetch tries again every hour."
     }
 }
 
@@ -344,8 +371,8 @@ public struct UnreadableBackups: Error, Equatable, CustomStringConvertible {
     /// For the user.
     public var description: String {
         others.isEmpty
-            ? "None of the backups in this place can be read. They are damaged."
-            : "Some backups in this place are damaged and missing from this list. The others can be restored."
+            ? "None of the backups in this location can be read. They are damaged."
+            : "Some backups in this location are damaged and missing from this list. The others can be restored."
     }
 }
 

@@ -5,11 +5,7 @@ import SwiftUI
 struct VersionsView: View {
     @Bindable var model: VersionsModel
     var restore: RestoreModel
-    /// The name of the place, if there are two.
-    var name: String?
-    /// See ``RestoreView/place``.
-    var place: String?
-    var others: [OtherPlace] = []
+    var source = RestoreSource()
 
     static let mayBeUnusable =
         "This copy may be unusable, because the file may have been in use during the backup."
@@ -26,9 +22,9 @@ struct VersionsView: View {
                     Text(restore.short(model.path)).textStyle(.small)
                         .foregroundStyle(Palette.secondaryText)
                         .textSelection(.enabled)
-                    PlaceNote("From", name)
+                    NameNote("From", source.shownName)
                 }
-                OtherPlaces(places: others)
+                ChooseAnotherButton(source: source)
                 if let problem = restore.listProblem { ProblemText(problem) }
                 if let unsearchedText { ProblemText(unsearchedText) }
             }
@@ -76,7 +72,7 @@ struct VersionsView: View {
             .padding(.horizontal, 28)
         case .done(let found):
             if found.versions.isEmpty {
-                Text(restore.noVersionsText(of: model.path, place: place)).textStyle(.body)
+                Text(restore.noVersionsText(of: model.path, source: source.name)).textStyle(.body)
                     .foregroundStyle(Palette.secondaryText).padding(.horizontal, 28)
             } else {
                 VStack(spacing: 0) {

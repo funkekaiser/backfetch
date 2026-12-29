@@ -144,7 +144,7 @@ struct FileSymbol: View {
     private static let lines = "M5.5 8.5L10.5 8.5M5.5 11L9 11"
 }
 
-/// In front of the place on a disk.
+/// In front of a backup disk.
 struct DiskSymbol: View {
     private static let size = 22.0
 
@@ -228,8 +228,8 @@ struct ProgressBar: View {
     }
 }
 
-/// Says which of two places something is about. Nothing if there is only one.
-struct PlaceNote: View {
+/// Says which of several backup destinations something is about. Nothing without a name.
+struct NameNote: View {
     var word: String
     var name: String?
 

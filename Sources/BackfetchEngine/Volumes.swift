@@ -24,14 +24,14 @@ public enum Volumes {
         guard volume.isLocal else {
             throw VolumeProblem(
                 "This folder is on a network drive. Choose a folder on a disk that is connected to "
-                    + "this Mac, or set up the server as an SFTP destination.")
+                    + "this Mac, or set up the server with SFTP.")
         }
         guard !isForNewBackups || !volume.isReadOnly else {
             throw VolumeProblem(
                 "Nothing can be saved here, because macOS can only read this disk. Choose another "
                     + "folder or disk.")
         }
-        guard let uuid = uuid(ofVolumeAt: volume.mountPoint) else {
+        guard let uuid = uuid(of: volume) else {
             throw VolumeProblem(
                 "This disk has no ID by which Backfetch could recognise it later. Choose another "
                     + "disk, or format this one with Disk Utility.")
@@ -55,15 +55,15 @@ public enum Volumes {
         }
     }
 
-    /// Refuses a folder on the disk of the other place, also on another partition. If the other place is not
-    /// mounted, this cannot tell: nearly always its disk is not connected, and then the folder is not on it.
+    /// Refuses a folder on the disk of another destination, also on another partition. If that is not mounted,
+    /// this cannot tell: nearly always its disk is not connected, and then the folder is not on it.
     static func refuseDisk(
-        ofOtherPlace other: Destination.Folder, for folder: URL
+        ofOther other: Destination.Folder, for folder: URL
     ) throws {
         guard let volume = try mounted(other) else { return }
         guard try disk(of: folder.path) != disk(ofDevice: volume.device) else {
             throw VolumeProblem(
-                "This folder is on the same disk as your other backups, so both would be lost together. Choose "
+                "This folder is on the same disk as other backups of yours, so both would be lost together. Choose "
                     + "a folder on another disk.")
         }
     }
@@ -140,9 +140,7 @@ public enum Volumes {
         // Snapshots, which Time Machine mounts now and then, have the UUID of their disk. Network
         // drives are left out because one that does not answer could block us.
         let found = try mounted().filter {
-            $0.isLocal && !$0.isSnapshot && uuid(ofVolumeAt: $0.mountPoint) == folder.volume
-                // If a disk was ejected just now, the folder below it has answered, on the startup disk.
-                && (try? isOnVolume($0.mountPoint, $0)) == true
+            $0.isLocal && !$0.isSnapshot && uuid(of: $0) == folder.volume
         }
         guard found.count <= 1 else {
             throw VolumeProblem(
@@ -242,18 +240,22 @@ public enum Volumes {
         return try isOnVolume(URL(filePath: path).deletingLastPathComponent().path, volume)
     }
 
-    private static func uuid(ofVolumeAt mountPoint: String) -> UUID? {
+    /// Nil if it has none, or if it was ejected just now: the folder below it then answers, on the startup disk. That is
+    /// why the same call also asks which volume answers.
+    private static func uuid(of volume: FileSystem) -> UUID? {
         struct Answer {
             var length: UInt32 = 0
+            var id = fsid_t()
             var uuid: uuid_t = UUID_NULL
         }
         var request = attrlist()
         request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.commonattr = attrgroup_t(ATTR_CMN_FSID)
         request.volattr = ATTR_VOL_INFO | attrgroup_t(ATTR_VOL_UUID)
         var answer = Answer()
         // Failure is an expected answer here: not every file system has a UUID.
-        guard getattrlist(mountPoint, &request, &answer, MemoryLayout<Answer>.size, 0) == 0,
-            answer.length == MemoryLayout<Answer>.size
+        guard getattrlist(volume.mountPoint, &request, &answer, MemoryLayout<Answer>.size, 0) == 0,
+            answer.length == MemoryLayout<Answer>.size, answer.id.val == volume.id.val
         else { return nil }
         let uuid = UUID(uuid: answer.uuid)
         return uuid == UUID(uuid: UUID_NULL) ? nil : uuid

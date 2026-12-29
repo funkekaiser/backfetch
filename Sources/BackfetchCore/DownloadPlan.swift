@@ -15,8 +15,6 @@ public struct DownloadPlan: Sendable {
     /// With less free space, nothing is downloaded. This is more than ``BackupWatch/floor``, so that a little
     /// that something else writes meanwhile does not stop the backup of all other files.
     public static let floor = BackupWatch.floor + 1_000_000_000
-    /// Whether another backup may download at the same time.
-    private let isShared: Bool
     /// What downloads may use. The rest of the space above ``floor`` is for small files and for
     /// restic's temporary files.
     private let limit: Int64
@@ -28,14 +26,11 @@ public struct DownloadPlan: Sendable {
     /// - Parameters:
     ///   - files: from the scan before the backup.
     ///   - freeSpace: bytes free on this Mac now.
-    ///   - isShared: whether there is a second place, whose backup may download at the same time. Each then uses
-    ///     only half of the space.
-    public init(files: [ICloudFile], freeSpace: Int64, isShared: Bool = false) {
+    public init(files: [ICloudFile], freeSpace: Int64) {
         // An empty file needs no space, so it must neither be left out nor count as a download.
         self.files = files.filter { $0.state.size > 0 }.sorted { $0.state.size > $1.state.size }
         self.freeSpace = freeSpace
-        self.isShared = isShared
-        let room = max(0, freeSpace - Self.floor) / (isShared ? 2 : 1)
+        let room = max(0, freeSpace - Self.floor)
         limit = room / 100 * 85
         smallSize = room / 100 * 5
     }
@@ -76,13 +71,9 @@ public struct DownloadPlan: Sendable {
         let start =
             "It is only in iCloud and has to be downloaded for the backup, which needs "
             + "\(Self.text(file.state.size)) of space. This Mac has \(Self.text(freeSpace)) free, "
-        // Only if that would be enough. Otherwise the user would give up a place for nothing.
-        let half =
-            isShared && file.state.size <= limit * 2
-            ? " With two backup places, each backup uses only half of the space." : ""
         return file.state.size > limit
             ? start
-                + "and the backup may use \(Self.text(limit)) of that.\(half) Free up some space."
+                + "and the backup may use \(Self.text(limit)) of that. Free up some space."
             : start + "but not enough for this file together with the other large ones. The next "
                 + "backup tries again."
     }

@@ -9,14 +9,14 @@ background cannot read those by default and leave them out: about 16,000 files (
 
 How the code does it is in [architecture.md](architecture.md), test results are in
 [icloud-findings.md](icloud-findings.md) and [restic-findings.md](restic-findings.md), and gaps that users
-should know about are in the [README](../README.md#what-it-does-not-cover).
+should know about are in [limits.md](limits.md).
 
 ## What is built, and what comes next
 
 It is proven that restic can back up iCloud-only files. The libraries, the background job, the Terminal
 commands, setup, the windows with a demo mode, and restoring from an existing backup on a new Mac work
 together, tested with stand-ins for launchd and the Keychain, and also with the real ones and
-[made-up files](try-out.md), except for clicks in the real windows and a second place. This document describes the goal. What is still to
+[made-up files](try-out.md), except for clicks in the real windows, and several destinations, which have only been tested with stand-ins. This document describes the goal. What is still to
 be built, in this order:
 
 1. **The menu item for the volume with all backups,** and trying it in Finder. With it, the app has to call
@@ -25,8 +25,10 @@ be built, in this order:
 2. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 3. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
+4. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
+   when a share disappears during a backup, and how the Mac connects to it again.
 
-**Not planned:** usage data, several backup plans, pausing, other engines, Windows, Linux, or the Mac App
+**Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
 Store, whose sandbox conflicts with backing up the whole home folder.
 
 ## Promises that protect data
@@ -56,6 +58,22 @@ start. Leaving out a folder does not remove it from older backups, and the app s
 depends on the app being open. After each failure in a row, whatever the reason, the next automatic try waits twice
 as long: 1, 2, then at most 4 hours. A backup that ends, complete or incomplete, sets that back, and "Back up now" never
 waits.
+
+**One after the other:** only one backup runs at a time on this Mac, whatever its destination. The others wait for their
+turn, with their scan too, and start by themselves. The lock is held until the last iCloud copy of a backup is removed again
+and its check and clean-up are done, and the system frees it if the program crashes. So two backups never download the
+same files or take each other's space, and restic needs its memory only once.
+
+- The lock has no order, and needs none: after a backup, its destination is not due for an hour, and longer after
+  failures. So all others get their turn. If a backup was over within an hour, with its wait, the hour counts from when it
+  asked, or one of ten minutes would run only every other hour. Otherwise it counts from its end. Whose turn it is among
+  those that wait is left to chance. In a simulated year, a short backup next to two of 70 minutes waited 4 hours at
+  most, and next to four of them about a day.
+- While a backup waits, that is shown, and it can be stopped. If a first backup has not had its turn for three days, that
+  is a problem that the app names, like a complete one that is too old.
+- The wait is not a part of the backup: its time counts from the turn, and a stop while it waits is no failed try. A disk
+  that is not connected does not wait for a turn. If the last complete backup is too old, that is said also during a wait.
+- A long first upload makes all others wait until it is done or stopped.
 
 **Where:** a disk, a server (SFTP) or S3-compatible storage. Setup refuses a folder on the disk that holds
 the home folder, also on another partition or in a disk image that is stored there, and one inside the home
@@ -117,8 +135,8 @@ would fit again.
   sizes say nothing, because backups share data ([tested](restic-findings.md#space)).
 - **Servers and cloud storage** seldom get full, so they have a size limit: what must be freed is the size
   of the backups minus the limit, and 2% more, so that this is not needed every hour. Setup suggests twice
-  the size of the files, and the settings can change it. The limit belongs to the place: another server gets a new
-  one, and a disk has none. A limit below the size of the files is allowed, with a warning. If none is set, the
+  the size of the files, and the settings can change it. The limit belongs to the destination, and a disk
+  has none. A limit below the size of the files is allowed, with a warning. If none is set, the
   settings say so.
 
 **The check** is a plain `restic check`, the same for disks, servers and cloud storage. It finds missing files,
@@ -136,8 +154,8 @@ commands.
 
 **Turning off:** the settings can turn Backfetch off, and on again with one click. That stops a running backup and
 removes the hourly job and the opening at login. Backups, settings and keys stay. It is by choice, so it is no alarm,
-but the menu and the dog show it. The choice is in the settings, so no repair or restart undoes it. A new place for
-the backups does.
+but the menu and the dog show it. The choice is in the settings, so no repair or restart undoes it. While it is
+off, no destination can be added.
 
 ## The app
 
@@ -156,8 +174,8 @@ settings controls.
   data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the
   sheet.
 - **Once a year** after setup, or after the sheet was last confirmed or shown, the menu and one silent
-  notification ask whether it is still there. "I Have It" or showing it ends that. With two places, only
-  "I Have Them" does, because the question is about both sheets. It waits while there is a problem. A date from a wrong clock can make it come late or once too early, but not again and again.
+  notification ask whether it is still there. "I Have It" or showing it ends that. With several destinations,
+  only "I Have Them" does, because the question is about all sheets. It waits while there is a problem. A date from a wrong clock can make it come late or once too early, but not again and again.
 - **One status text** names every problem, the most important one first. A notification comes when a problem
   starts or changes its kind, then once a day. Also a problem: the last complete backup is too old.
 - **The menu bar icon is a dog:** asleep, running, or asking for attention.
@@ -171,8 +189,9 @@ settings controls.
 - **In Finder:** "Show Earlier Versions in Backfetch" in the menu of a file or folder opens the restore window. A file
   shows all its versions. A folder opens in the newest backup, and choosing an older one shows the same folder as it was
   then, with what was deleted since. Of several selected items, only the first counts. If something is not there, the
-  window says which place was searched, and why if that is known. With several places, it begins with the first and has
-  a button for each other one. It never switches by itself. If the restore window has something that cannot simply be
+  window says which destination was searched, and why if that is known. With several, the user first
+  chooses where to look, and can go back and choose another one. It never chooses or switches by itself. If the restore
+  window has something that cannot simply be
   opened again (a restore that is running or did not get everything, or backups opened with a typed recovery key), that
   window comes to the front instead and stays as it is. For a folder, it only says that the chosen backup does not
   have it: to search all of them for a folder is not built.
@@ -183,31 +202,46 @@ settings controls.
   backup has "(incomplete)" in the name of its time. New backups appear by themselves. The volume goes when it is
   ejected or the app ends.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
-  backups to the old repository and never removes locks of another Mac.
+  backups to the old repository and never removes locks of another Mac. Any one recovery sheet is enough. Afterwards
+  the window says that nothing is backed up yet, and that each destination has to be added again.
 
-**A second backup place** protects against losing the Mac and the disk next to it together. There are at most two.
-Each is a repository of its own, backed up from the Mac and not copied, so that damage in one cannot reach the
-other. The app never hides an outdated one behind a complete one.
+**The list of destinations,** called "Backup locations" in the app, is in the settings and has any number of them, with + and −. All are equal: each can be removed, also
+the oldest and the last one. A second one protects against losing the Mac and the disk next to it together. Each is a
+repository of its own, backed up from the Mac and not copied, so that damage in one cannot reach another. The app never
+hides an outdated one behind a complete one.
 
-- **Each has its own** hourly job, status, clean-up, size limit and recovery sheet. So a first upload of several days,
-  a server that hangs or a full disk in one place never costs the other a backup.
-- **Both share** what is backed up, turning off, and the recovery key. If the settings of the first place cannot be
-  read, neither gets backups, and the app says so. The backups in the second place can still be restored.
-- Setup refuses the repository of the other place and any folder on its disk. The same server or provider is allowed,
-  because nobody can tell what is behind it. The disk of the other place is only recognised while that is mounted.
-- Files that are only in iCloud are downloaded once for each place. While there are two, each backup uses at most half
-  of the space for downloads. So a large file can be left out that would fit with one place. The message says so.
-- With two, the menu has a part for each, with its name, state and button. The dog shows the worse of the two, and each has
-  its own notifications. Without a second place, the only sign of it is one line in the settings.
-- It can be removed again. Its backups and its key stay.
-- The limit of three days without a complete backup is the same for both, so a disk kept elsewhere has to come home
+- **Each has its own** name, place, size limit, login, recovery sheet, hourly job, status and clean-up. So a server that
+  hangs, a full disk or a damaged status never makes a backup to another one fail.
+- **All share** what is backed up, opening at login, turning off, and one recovery key with one entry in the Keychain. While
+  any destination is in the list, no new key is made: if the saved one is lost, it has to be typed in again first.
+- **There is no "change".** Add the new one, wait for its first backup, and remove the old one. So there is never a time
+  without backups. After removing one, its backups and the recovery key stay. The app asks first and says so. Without any
+  destination, the menu says that nothing is backed up. One cannot be removed while files are being restored from it.
+- **Restoring** begins with the question from which destination, with the date of the last complete backup of each. The same
+  window opens other backups with a recovery sheet, for example those of a destination that was removed. That also works
+  while Backfetch is turned off.
+- Setup refuses the repository and the disk of any destination in the list. The same server or provider is allowed,
+  because nobody can tell what is behind it. The disk of another one is only recognised while that is mounted.
+- **Settings that cannot be read, or are gone while there is still a status,** are a problem that the app names. They never
+  look like "not set up", and no job is removed for them. Setup again is the way out, or bringing the file back. The old
+  backups can be opened with the recovery key. The message and the last page of the new setup say that all other
+  locations have to be added again. Settings of a version from before the list count as such, and its jobs
+  are removed.
+- With one, the menu is about that one. With several, it has one summary and one "Back Up Now" for all. Below that is a
+  short row for each, with its state, its problem and "Stop". It says "Backed up" only if that is true for all, and
+  otherwise names the one that is meant. The dog shows the worst of them.
+- A new problem is said at once, with the name of its destination. The daily reminder is one for all.
+- The limit of three days without a complete backup is the same for all, so a disk kept elsewhere has to come home
   that often.
-- After moving to a new Mac, both places have to be set up again. Backfetch only asks for the first.
 
 ## Known gaps
 
-Besides those in the README:
+Besides those in [limits.md](limits.md):
 
+- If macOS itself hangs while it reads from a disk, even killing the backup may not end it. It then keeps its turn, and no
+  other backup runs until it is stopped, the disk is pulled out or the Mac restarts. The menu shows which one is running, and the
+  others warn once their last complete backup is three days old.
+- Only the backups of one user account take turns. Those of another account on the same Mac can run at the same time.
 - If one incomplete backup misses other files than the next, the later one can still replace it.
 - While the files do not fit on the backup disk, each try, up to 6 a day, writes until the disk is full, and also
   downloads iCloud-only files again.
@@ -216,8 +250,8 @@ Besides those in the README:
 - A backup that ends while a restore from the same place is running gets no label, so it is kept for good.
 - The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next
   clean-up.
-- If restic has to be killed, because it has not ended 10 seconds after a stop, the few data files that it was just
-  writing stay in the repository, unfinished. With a slow connection, that can happen with each stop. They harm no
+- If restic has to be killed, because it has not ended 45 seconds after a stop, the few data files that it was just
+  writing stay in the repository, unfinished. On a slow connection it can need 12 to 30 seconds. They harm no
   backup, but [restic never removes them](restic-findings.md#running-restic).
 - What disappears without a message counts as deleted, such as a disk mounted inside the home folder. The
   backup is called complete and can replace fuller ones of the same hour, day or week.
@@ -234,14 +268,12 @@ Besides those in the README:
 - The size of the files, for the suggested limit, does not include folders whose list of contents is only in iCloud,
   nor those that cannot be opened.
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
-- If the key was lost and setup of a new place was then begun but not finished, the settings can show the new key for the
+- If settings and key were lost and a new setup was then begun but not finished, the settings can show the new key for the
   old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.
 - If somebody quits the app and turns off opening at login, backups go on, but nobody is told about
   problems.
-- Two backups at the same time can get in each other's way with files that are only in iCloud: one can remove the
-  local copy that the other is about to read. It is then downloaded again, or the file is named as missed and the next
-  backup tries it again.
-
+- If the app is killed in the moment between saving the login of a new server and adding it to the list, that login stays in
+  the Keychain, and nothing uses it.
 - The volume in Finder leaves out sockets, devices and what restic itself does not save. A real file "._X" next to an "X"
   is not shown, because macOS takes it for the attributes of "X". If "X" has attributes, a file with these is there
   instead. Names of more than 255 bytes are shortened, and
@@ -251,7 +283,7 @@ Besides those in the README:
 - To read a file on the volume, this Mac needs as much free space as the file has, and 4 GB more.
 - While a program reads from the volume, Finder cannot eject it, like any other disk.
 
-**Not tested yet:** the volume with the backups in real Finder windows, two backups at the same time with real iCloud files, and their memory on a Mac with 8 GB (one first backup of
+**Not tested yet:** the volume with the backups in real Finder windows, several destinations with real iCloud files, the memory on a Mac with 8 GB (one first backup of
 3 GB took up to 1 GB), a download that fails or hangs, reading the files of "My files" without Full Disk Access
 (opening the folders works), a power cut, real SFTP servers and S3 providers, and how long the estimate, the
 check and `prune` take with a large backup.

@@ -4,15 +4,17 @@ import SwiftUI
 /// The settings window.
 struct SettingsView: View {
     @Bindable var model: SettingsModel
-    /// For the first place.
     var app: AppModel
-    /// The settings of the second place, for which there may be none yet.
-    var second: SettingsModel?
-    var changePlace: (Place) -> Void
+    /// The settings of the chosen destination.
+    @Bindable var choice: DestinationChoice
+    /// Begins the setup of another destination.
+    var add: () -> Void
     /// Pictures show all of it. On the screen it scrolls.
     var height = 823.0
     @State private var selected: Set<String> = []
     @State private var isShowingNeverBackedUp = false
+    /// The destination that the user is asked about.
+    @State private var removed: DestinationModel?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,7 +36,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 28) { sections }
                     .padding(EdgeInsets(top: 12, leading: 28, bottom: 28, trailing: 28))
                     // Not the scroll view, so that everything can be read meanwhile.
-                    .disabled(model.isBusy || second?.isBusy == true)
+                    .disabled(model.isBusy)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -43,21 +45,32 @@ struct SettingsView: View {
         .frame(minHeight: 400, idealHeight: height, maxHeight: .infinity)
         // SwiftUI can run this again while the window is open, and that would remove a problem from it.
         .task { if model.settings == nil { await model.load() } }
+        // One that was just added or removed.
+        .onChange(of: app.destinations.map(\.id), initial: true) { choice.update(app) }
         .sheet(isPresented: $isShowingNeverBackedUp) {
             NeverBackedUpView(model: model) { isShowingNeverBackedUp = false }
         }
-    }
-
-    /// The model and the settings of the second place, if there is one.
-    private var secondPlace: (app: AppModel, settings: SettingsModel)? {
-        guard let other = app.other, let second, other.isListed else { return nil }
-        return (other, second)
+        .sheet(item: $removed) { destination in
+            RemoveDestinationView(app: app, destination: destination) { removed = nil }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { model.isEnteringKey }, set: { if !$0 { model.forgetKey() } })
+        ) {
+            KeyView(model: model, app: app)
+        }
     }
 
     private var problems: [String] {
-        [(app, model), secondPlace.map { ($0.app, $0.settings) }].compactMap { $0 }
-            .filter { !$0.1.isEnteringKeys && $0.1.newSizeLimit == nil }
-            .compactMap { app, settings in settings.problem.map(app.withName) }
+        var problems: [String] = []
+        if let problem = model.problem, !model.isEnteringKey { problems.append(problem) }
+        if let chosen = choice.settings, let problem = chosen.problem,
+            !chosen.isEnteringLogin, chosen.newSizeLimit == nil
+        {
+            problems.append(
+                app.hasSeveral ? "\(chosen.destination.name): \(problem)" : problem)
+        }
+        return problems
     }
 
     private var scope: Binding<Selection.Scope> {
@@ -100,33 +113,17 @@ struct SettingsView: View {
             Button("What is never backed up?") { isShowingNeverBackedUp = true }
                 .buttonStyle(.textLink)
         }
-        section(app.name.map { "Backups: \($0)" } ?? "Backups") {
+        section("Backup locations") {
             LinedGroup {
-                PlaceLines(model: model, app: app) { changePlace(.first) }
-                if secondPlace == nil {
-                    GroupLine(
-                        "Second place",
-                        detail: "Protects your files if this place is lost."
-                    ) {
-                        Button("Add…") { changePlace(.second) }.buttonStyle(.small)
-                            .disabled(app.needsSetup || app.isTurnedOff)
-                            .accessibilityLabel("Add a second place for the backups")
-                    }
-                }
+                destinations
+                destinationButtons
             }
-        }
-        if let secondPlace {
-            section("Backups: \(secondPlace.app.name ?? "")") {
-                LinedGroup {
-                    PlaceLines(model: secondPlace.settings, app: secondPlace.app) {
-                        changePlace(.second)
-                    }
-                    RemovePlaceLine(app: secondPlace.app)
-                }
-            }
-            // Not before there is one, and not again when the window is only redrawn.
-            .task {
-                if secondPlace.settings.settings == nil { await secondPlace.settings.load() }
+            Text(
+                "Backfetch backs up to one after the other. With a second location, your files are safe even if the first one is lost."
+            )
+            .textStyle(.small).foregroundStyle(Palette.secondaryText)
+            if let chosen = choice.settings {
+                DestinationDetails(model: chosen).id(chosen.id).padding(.top, 8)
             }
         }
         LinedGroup {
@@ -142,6 +139,15 @@ struct SettingsView: View {
             .toggleStyle(.backfetch)
             .padding(.horizontal, 16).padding(.vertical, 10)
             .disabled(app.isTurnedOff)
+            GroupLine(
+                "Recovery key",
+                detail:
+                    "The same for all backup locations. Only needed if Backfetch says that it cannot read the key."
+            ) {
+                Button("Enter Again…") { model.isEnteringKey = true }.buttonStyle(.small)
+                    .disabled(app.destinations.isEmpty)
+                    .accessibilityLabel("Enter the recovery key again")
+            }
         }
         TurnOffSection(app: app)
     }
@@ -153,6 +159,59 @@ struct SettingsView: View {
             Text(title).textStyle(.sectionTitle).accessibilityAddTraits(.isHeader)
             content()
         }
+    }
+
+    // MARK: Destinations
+
+    private static let destinationHeight = 54.0
+
+    @ViewBuilder private var destinations: some View {
+        if app.destinations.isEmpty {
+            ProblemText("Nothing is being backed up. Click + to add a backup location.")
+                .padding(.horizontal, 16).padding(.vertical, 12)
+        } else {
+            List(app.destinations, selection: $choice.id) { destination in
+                DestinationLine(destination: destination)
+                    .padding(.horizontal, 8)
+                    .frame(height: Self.destinationHeight)
+                    .listRow(isSelected: choice.id == destination.id, on: Palette.card)
+            }
+            .plainList()
+            .padding(.horizontal, 8)
+            // Of more than six, half a row shows that the list goes on.
+            .frame(
+                height: Self.destinationHeight
+                    * (app.destinations.count > 6 ? 5.5 : Double(app.destinations.count))
+            )
+            .padding(.vertical, 6)
+            .accessibilityLabel("Backup locations")
+            .onChange(of: choice.id) { choice.update(app) }
+        }
+    }
+
+    private var destinationButtons: some View {
+        HStack(spacing: 8) {
+            Button(action: add) { Image(systemName: "plus") }
+                .disabled(!app.canAdd)
+                .accessibilityLabel("Add a backup location")
+                .help(
+                    app.isTurnedOff
+                        ? "Turn Backfetch on to add a backup location" : "Add a backup location")
+            Button {
+                removed = choice.settings?.destination
+            } label: {
+                Image(systemName: "minus")
+            }
+            .disabled(choice.settings.map { !app.canRemove($0.destination) } ?? true)
+            .accessibilityLabel("Remove the selected backup location")
+            .help(app.removeHelp(choice.settings?.destination))
+            if app.hasSeveral, choice.id == nil {
+                Text("Click a location to see its details.").textStyle(.small)
+                    .foregroundStyle(Palette.secondaryText)
+            }
+        }
+        .buttonStyle(.round)
+        .padding(.horizontal, 16).padding(.vertical, 9)
     }
 
     // MARK: Leaving out

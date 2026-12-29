@@ -60,17 +60,23 @@ extension Scratch {
         try secrets.add("test-password", for: SecretName.recoveryKey)
         let repository = Repository(
             restic: try restic(for: destination, folder: folder, secrets: secrets))
-        let store = try JSONStore(folder: folder)
+        let id = UUID()
+        for name in [SecretName.s3KeyID, SecretName.s3Secret] {
+            if let secret = try secrets.secret(for: name) {
+                try secrets.entries(of: id).add(secret, for: name)
+            }
+        }
+        let root = try JSONStore(folder: folder)
         let source = path(of: "source")
         try write("first", to: "source/ü.txt")
         try write("stays", to: "source/sub/same.txt")
-        try store.write(
-            Configuration(
+        try SavedSettings(root: root).save(
+            only: Configuration(
                 destination: destination, repositoryID: try repository.create(),
                 host: try ThisMac.id(),
-                sources: [source], exclusions: []), to: FileName.config)
+                sources: [source], exclusions: []), id: id)
         let job = BackupJob(
-            store: store, secrets: secrets, restic: restic().executable,
+            root: root, id: id, secrets: secrets, restic: restic().executable,
             cacheDirectory: url.appending(path: "cache"), home: path(of: "home"))
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
         try write("second, and longer", to: "source/ü.txt")
@@ -89,6 +95,29 @@ extension Scratch {
             #expect(restored == content)
         }
         #expect(try repository.output(["check", "--read-data"]).exit.code == 0)
+    }
+}
+
+extension SavedSettings {
+    /// Settings with this destination and no other one.
+    func save(only configuration: Configuration, id: UUID) throws {
+        var destination = SavedDestination(
+            id: id, destination: configuration.destination,
+            repositoryID: configuration.repositoryID)
+        // Also for a disk, so that tests need no server.
+        destination.sizeLimit = configuration.sizeLimit
+        var settings = BackupSettings(
+            host: configuration.host, sources: [], exclusions: configuration.exclusions)
+        // Not cleaned, because the file is not either.
+        settings.sources = configuration.sources
+        settings.selection = configuration.selection
+        settings.add(destination)
+        try save(settings)
+    }
+
+    func configuration(of id: UUID) throws -> Configuration {
+        let settings = try #require(try saved())
+        return settings.configuration(for: try #require(settings[id: id]))
     }
 }
 

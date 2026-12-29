@@ -9,7 +9,7 @@ passwords.
 and folders are encrypted on your Mac first. Whoever has the disk, or runs the server or storage, can still see:
 
 - how much is stored, and when it was added or removed
-- the name of your user account and of your Mac when the backup place was set up, which are stored there unencrypted
+- the name of your user account and of your Mac when the backup location was set up, which are stored there unencrypted
 - for a server or cloud storage: your internet address (IP address), the user name or access key ID you use there, and
   technical details such as the type of program
 
@@ -39,8 +39,8 @@ Privacy & Security. Backfetch itself sends no reports.
 - Small files in `~/Library/LaunchAgents`, so that macOS starts the backups.
 - When Backfetch last asked for a new version, and the answer, in its preferences.
 
-If you delete the app, all this and your backups stay until you delete them. The
-[README](../README.md#removing-backfetch) says how.
+If you delete the app, all this and your backups stay until you delete them.
+[Removing Backfetch](removing.md) says how.
 
 **The recovery sheet** shows your recovery key and where the backup is. Whoever has it and can reach the backup can read
 your files. Backfetch only passes it on to macOS for printing. Keep it somewhere safe.

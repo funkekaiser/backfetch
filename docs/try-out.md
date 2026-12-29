@@ -26,10 +26,11 @@ run `clean` and begin again. If macOS asks for a permission, note what it asked.
    and eject the disk with "Force Eject" meanwhile: the backup has failed because the disk was disconnected, and the next one
    works.
 6. **Wait for the full hour.** If the last backup is at least 55 minutes old, there is a new one.
-7. **A second place.** Add one in the settings. "Backfetch Test Disk" is refused, "Backfetch Second Disk" works. The
-   recovery key is the same. Both places are in the menu, each with its own button. Eject one disk and back up to both:
-   one waits, and the other goes on. Restore the shopping list from the second place. Then "Stop Using…": the second
-   place is gone from the menu, and its folder on the disk is still there.
+7. **A second location.** In the settings, click + below "Backup locations". "Backfetch Test Disk" is refused, "Backfetch
+   Second Disk" works. The recovery key is the same. The menu has a row for each. Click "Back Up Now": one runs, and the
+   other says that it waits for its turn. Eject one disk and back up again: that one waits for its disk, and the other goes
+   on. Click "Restore…", choose the second one, and restore the shopping list. Then select the first in the settings and click
+   −: it is gone from the menu, its folder on the disk is still there, and the second one still gets backups.
 8. **As on a new Mac.** Write down the recovery key and copy the folder `Backfetch` from the backup disk to another
    place. Run `clean`, then `start`, and choose in setup to restore from an existing backup: the copy. Delete the copy
    afterwards, and run `clean`.

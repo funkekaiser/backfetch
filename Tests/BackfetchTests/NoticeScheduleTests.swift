@@ -8,12 +8,15 @@ import Testing
 struct NoticeScheduleTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
     private let hour: TimeInterval = 3600
+    private let id = UUID()
 
     /// The hours after the start at which there is a notification.
-    private func hours(_ states: (Int) -> AppModel.State, count: Int = 60) -> [Int] {
+    private func hours(_ states: (Int) -> DestinationModel.State, count: Int = 60) -> [Int] {
         var schedule = NoticeSchedule()
         return (0..<count).filter {
-            schedule.notice(for: states($0), now: start + Double($0) * hour) != nil
+            let now = start + Double($0) * hour
+            let subject = NoticeSchedule.Subject(id: id, state: states($0), now: now)
+            return schedule.notice(for: [subject], now: now) != nil
         }
     }
 
@@ -104,11 +107,115 @@ struct NoticeScheduleTests {
         #expect(hours { _ in .known(.idle(Status())) } == [24, 48])
     }
 
+    @Test func aFirstBackupThatNeverGetsItsTurnIsNoticed() {
+        let found = hours(
+            { hour in
+                let status = Status().shown(addedOn: start, now: start + Double(hour) * self.hour)
+                return .known(.running(.init(phase: .waiting), status))
+            }, count: 100)
+        #expect(found == [73, 97])
+    }
+
+    /// With one destination there is no name to say.
+    @Test(arguments: [true, false])
+    func twoProblemsWithoutANameAreBothSaid(isAtOnce: Bool) {
+        var schedule = NoticeSchedule()
+        func notice(_ hour: Int, isBroken: Bool) -> Notice? {
+            let now = start + Double(hour) * self.hour
+            let state =
+                isBroken ? failed(hour) : .known(.idle(status(.complete(vanished: []), at: hour)))
+            return schedule.notice(
+                for: [.init(.jobProblem, "No access."), .init(id: id, state: state, now: now)],
+                now: now)
+        }
+        if !isAtOnce {
+            #expect(notice(0, isBroken: false)?.text == "No access.")
+            #expect(notice(1, isBroken: true)?.text.contains("Broken.") == true)
+        }
+        let text = notice(isAtOnce ? 0 : 24, isBroken: true)?.text ?? ""
+        #expect(text.hasPrefix("No access. The last backup failed"), "\(text)")
+        #expect(text.contains("Broken.") && !text.contains(" : "))
+    }
+
     @Test func theTitleNamesTheProblem() {
         var schedule = NoticeSchedule()
         let notice = schedule.notice(
-            for: .known(.idle(status(.incomplete(missed: []), at: 0))), now: start)
+            for: [
+                .init(
+                    id: id, state: .known(.idle(status(.incomplete(missed: []), at: 0))),
+                    now: start)
+            ], now: start)
         #expect(notice?.title == "Your backup is incomplete")
         #expect(notice?.text.contains("Something may be missing") == true)
+    }
+
+    // MARK: Several destinations
+
+    private let names = ["A", "B", "C"]
+    private let ids = [UUID(), UUID(), UUID()]
+
+    /// The notifications of each hour. The states are those of three destinations.
+    private func notices(
+        _ states: (Int) -> [DestinationModel.State?], count: Int
+    ) -> [Int: Notice] {
+        var schedule = NoticeSchedule()
+        var found: [Int: Notice] = [:]
+        for index in 0..<count {
+            let now = start + Double(index) * hour
+            let subjects = zip(states(index), 0...).map { state, number in
+                NoticeSchedule.Subject(
+                    id: ids[number], name: names[number], state: state, now: now)
+            }
+            found[index] = schedule.notice(for: subjects, now: now)
+        }
+        return found
+    }
+
+    private func fine(_ hour: Int) -> DestinationModel.State {
+        .known(.idle(status(.complete(vanished: []), at: hour)))
+    }
+    private func failed(_ hour: Int) -> DestinationModel.State {
+        .known(.idle(status(.failed(reason: "Broken."), at: hour)))
+    }
+
+    /// Each new problem at once and with the name, and one reminder a day for all.
+    @Test func thereIsOneDailyReminderForAll() {
+        let found = notices(
+            { [failed($0), $0 < 5 ? fine($0) : failed($0), $0 < 9 ? fine($0) : failed($0)] },
+            count: 60)
+        #expect(found.keys.sorted() == [0, 5, 9, 24, 48])
+        #expect([0, 5, 9].map { found[$0]?.destination } == ids)
+        #expect(
+            [0, 5, 9].map { found[$0]?.text.prefix(3) } == ["A: ", "B: ", "C: "])
+        for hour in [24, 48] {
+            #expect(found[hour]?.destination == nil)
+            #expect(found[hour]?.text.hasPrefix("“A”, “B” and “C”") == true)
+        }
+    }
+
+    @Test func severalNewProblemsAtOnceAreOneNotification() {
+        let found = notices({ [failed($0), fine($0), failed($0)] }, count: 3)
+        #expect(found.keys.sorted() == [0])
+        #expect(found[0]?.title == "2 backup locations need your attention")
+        #expect(found[0]?.text.hasPrefix("“A” and “C”") == true)
+    }
+
+    /// That one is solved, or was stopped by the user, says nothing about the others.
+    @Test func eachIsSolvedForItself() {
+        let found = notices(
+            { [$0 == 2 ? fine($0) : failed($0), $0 == 4 ? nil : failed($0), fine($0)] }, count: 26)
+        #expect(found.keys.sorted() == [0, 3, 24])
+        #expect(found[3]?.destination == ids[0])
+        #expect(found[24]?.destination == nil)
+    }
+
+    @Test func oneThatWasRemovedIsForgotten() {
+        let found = notices({ $0 < 5 ? [failed($0), failed($0)] : [fine($0)] }, count: 60)
+        #expect(found.keys.sorted() == [0])
+    }
+
+    @Test func notificationsAboutDifferentDestinationsStayNextToEachOther() {
+        let all = ids.map { Notice(title: "a", text: "b", destination: $0).identifier }
+        #expect(Set(all + [Notice(title: "a", text: "b").identifier]).count == 4)
     }
 }

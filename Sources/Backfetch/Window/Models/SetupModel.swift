@@ -26,12 +26,14 @@ final class SetupModel {
     }
 
     private(set) var step = Step.destination
-    /// Whether this is for the second place.
-    let isSecond: Bool
-    /// Whether this one was set up before, and now moves.
-    let isChange: Bool
-    /// What is backed up is only asked in the very first setup.
-    private var asksForFiles: Bool { !isSecond && !isChange }
+    /// The name of the window.
+    let title: String
+    /// Whether there were settings that are damaged, so that other destinations are lost from the list.
+    let isAfterDamage: Bool
+    /// Whether there is another destination already.
+    let isFurther: Bool
+    /// What is backed up is the same for all destinations, so it is only asked if it is not saved yet.
+    private let asksForFiles: Bool
     /// Those of this setup.
     var steps: [Step] {
         Step.allCases.filter { step in
@@ -84,32 +86,54 @@ final class SetupModel {
     /// The recovery key of those backups.
     var typedKey = "" { didSet { if typedKey != oldValue { problem = nil } } }
 
+    /// What became of a setup that is finished.
+    struct Finished: Equatable {
+        /// The new destination, which is in the list now.
+        var id: UUID
+        /// Why macOS has not started the first backup.
+        var jobProblem: String?
+    }
+
     @ObservationIgnored private let backend: any Backend
-    @ObservationIgnored private let first: any Backend
     @ObservationIgnored private let mac: any Mac
-    @ObservationIgnored private let onFinish: (String?) async -> Void
+    @ObservationIgnored private let onFinish: (Finished) async -> Void
     @ObservationIgnored private let onOpen: (any StoredBackups) -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
 
     /// - Parameters:
-    ///   - backend: for the place that is set up.
-    ///   - first: the backend of the first place, for setup of the second one.
-    ///   - isChange: whether setup was finished before, and only the place for the backups changes.
+    ///   - current: the settings, or nil if there are none that can be used.
+    ///   - isAfterDamage: whether there are some that are damaged.
     ///   - onOpen: called with existing backups that the user has opened.
-    ///   - onFinish: called when setup is finished, with the reason if macOS has not started the first backup.
+    ///   - onFinish: called when setup is finished.
     init(
-        place: Place = .first, backend: any Backend, first: (any Backend)? = nil, mac: any Mac,
-        isChange: Bool = false,
+        backend: any Backend, mac: any Mac, current: BackupSettings? = nil,
+        isAfterDamage: Bool = false,
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
-        onFinish: @escaping (String?) async -> Void = { _ in }
+        onFinish: @escaping (Finished) async -> Void = { _ in }
     ) {
-        isSecond = place == .second
-        self.isChange = isChange
-        self.first = first ?? backend
+        isFurther = current?.destinations.isEmpty == false
+        asksForFiles = current == nil
+        title = Self.title(hasSettings: current != nil)
+        self.isAfterDamage = isAfterDamage
         self.onOpen = onOpen
         self.backend = backend
         self.mac = mac
         self.onFinish = onFinish
+        if let saved = current?.selection { selection = saved }
+    }
+
+    /// As the button in the menu that opens it.
+    static func title(hasSettings: Bool) -> String {
+        hasSettings ? "Add Backup Location" : AppWindow.setup.title
+    }
+
+    /// What is still to do once setup is finished. Nobody else says it, because then all is well with the new one.
+    var reminder: String? {
+        guard isAfterDamage else { return nil }
+        return """
+            The old settings could not be used. If you had several backup locations, add each of the others again in \
+            Settings, with a new folder. Until then, nothing is backed up there.
+            """
     }
 
     // MARK: Going through the steps
@@ -166,23 +190,26 @@ final class SetupModel {
             await enterNextStep()
         case .check:
             let typed = typed.filter { groups.contains($0.key) }
-            var jobProblem: String?
+            var finished: Finished?
             await perform {
+                try await self.readSelection()
                 do {
-                    try await self.backend.finishSetup(
+                    let id = try await self.backend.finishSetup(
                         keyGroups: typed, selection: self.selection,
                         sizeLimit: self.kind == .disk ? nil : self.sizeLimit.bytes)
+                    finished = Finished(id: id)
                 } catch let error as HourlyBackupsOff {
                     // Setup is finished all the same, and cannot be done again.
-                    jobProblem = self.mac.words(for: error)
+                    finished = Finished(
+                        id: error.destination, jobProblem: self.mac.words(for: error))
                 }
                 self.typed = [:]
                 self.shownGroups = [:]
                 self.step = .done
             }
-            guard step == .done else { return }
-            problem = jobProblem
-            await onFinish(jobProblem)
+            guard let finished else { return }
+            problem = finished.jobProblem
+            await onFinish(finished)
             await mac.askToNotify()
         case .done: break
         }
@@ -261,8 +288,8 @@ final class SetupModel {
             let url = mac.pickFolder(
                 message: opensExisting
                     ? "Choose the backup folder on your backup disk. It contains a file named “config”."
-                    : isSecond
-                        ? "Choose another disk than for your first place, or a folder on it."
+                    : isFurther
+                        ? "Choose another disk than for your other backup locations, or a folder on it."
                         : "Choose your backup disk, or a folder on it.",
                 button: "Choose")
         else { return }
@@ -358,19 +385,22 @@ final class SetupModel {
         isMeasuring = true
         defer { isMeasuring = false }
         await perform {
-            var selection = self.selection
-            if !self.asksForFiles, let current = try await self.first.settings()?.selection {
-                selection = current
-            }
-            self.sizeLimit.measured(try await self.backend.filesSize(selection))
+            try await self.readSelection()
+            self.sizeLimit.measured(try await self.backend.filesSize(self.selection))
         }
+    }
+
+    /// The settings window can have changed it since this setup began.
+    private func readSelection() async throws {
+        guard !asksForFiles, let current = try await backend.settings()?.selection else { return }
+        selection = current
     }
 
     // MARK: Recovery sheet
 
     private func showSheet() async {
         await perform {
-            let sheet = try await self.backend.recoverySheet(forSetup: true)
+            let sheet = try await self.backend.newRecoverySheet()
             try Task.checkCancellation()
             self.sheet = sheet
             self.shownGroups = [:]

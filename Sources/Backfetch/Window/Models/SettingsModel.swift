@@ -2,30 +2,21 @@ import BackfetchCore
 import Foundation
 import Observation
 
-/// The settings window, and leaving out files that were missed.
+/// What all destinations share in the settings window, and leaving out files that were missed.
 @MainActor @Observable
 final class SettingsModel {
-    private(set) var settings: Configuration?
+    private(set) var settings: BackupSettings?
     private(set) var problem: String?
     private(set) var isBusy = false
     /// Whether macOS is asking about folders. That ends with ``stopAsking()``.
     private(set) var isAskingForFolders = false
-    /// The sheet with the key. Only here while it is on the screen.
-    private(set) var sheet: RecoverySheet?
-    /// Whether the keys are being typed in again.
-    var isEnteringKeys = false
+    /// Whether the recovery key is being typed in again.
+    var isEnteringKey = false
     var typedKey = ""
-    var s3KeyID = ""
-    var s3Secret = ""
-    /// What is typed as the new size limit, while its page is open.
-    var newSizeLimit: SizeLimitForm?
-    /// Whether the size of the files is being added up for it.
-    private(set) var isMeasuring = false
 
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let backend: any Backend
     @ObservationIgnored private var asking: Task<Void, Never>?
-    @ObservationIgnored private var measuring: Task<Void, Never>?
 
     init(backend: any Backend, mac: any Mac) {
         self.backend = backend
@@ -144,63 +135,6 @@ final class SettingsModel {
         return groups
     }
 
-    // MARK: Size limit
-
-    /// A disk is its own limit.
-    var needsSizeLimit: Bool { settings.map { !$0.destination.isDisk } ?? false }
-
-    var sizeLimit: Int64? { settings?.sizeLimit }
-
-    /// Opens the page for the limit, and measures the files for a suggestion or a warning.
-    func editSizeLimit() {
-        newSizeLimit = SizeLimitForm(current: sizeLimit)
-        measureFiles()
-    }
-
-    /// Nothing has to wait for this, and it can fail: the user can type a limit all the same.
-    func measureFiles() {
-        measuring?.cancel()
-        problem = nil
-        isMeasuring = true
-        measuring = Task {
-            let size: Result<Int64, any Error>
-            do {
-                // As it is saved now, because another window or the other place may have changed it.
-                let selection = try await backend.settings()?.selection
-                size = .success(try await backend.filesSize(selection ?? Selection()))
-            } catch {
-                size = .failure(error)
-            }
-            // The page was closed, and maybe opened again.
-            if Task.isCancelled { return }
-            isMeasuring = false
-            switch size {
-            case .success(let size): newSizeLimit?.measured(size)
-            case .failure(let error): problem = mac.words(for: error)
-            }
-        }
-    }
-
-    var canSaveSizeLimit: Bool { !isBusy && newSizeLimit?.bytes != nil }
-
-    func saveSizeLimit() async {
-        guard canSaveSizeLimit, let bytes = newSizeLimit?.bytes else { return }
-        await perform {
-            try await self.backend.setSizeLimit(bytes)
-            self.settings?.sizeLimit = bytes
-            self.closeSizeLimit()
-        }
-    }
-
-    /// Closes the page without saving.
-    func closeSizeLimit() {
-        guard newSizeLimit != nil else { return }
-        measuring?.cancel()
-        isMeasuring = false
-        newSizeLimit = nil
-        problem = nil
-    }
-
     // MARK: Other settings
 
     var opensAtLogin: Bool { settings?.opensAtLogin ?? true }
@@ -212,48 +146,38 @@ final class SettingsModel {
         }
     }
 
-    /// macOS asks for Touch ID or the password first.
-    func showSheet() async {
-        await perform { self.sheet = try await self.backend.recoverySheet(forSetup: false) }
-    }
+    // MARK: The recovery key
 
-    func hideSheet() { sheet = nil }
+    var canSaveKey: Bool { !isBusy && !trimmed(typedKey).isEmpty }
 
-    func printSheet() {
-        guard let sheet, mac.print(sheet) else { return }
-        hideSheet()
-    }
-
-    var needsS3Keys: Bool {
-        guard case .s3 = settings?.destination else { return false }
-        return true
-    }
-
-    var canSaveKeys: Bool {
-        !isBusy && !typedKey.isEmpty
-            && (!needsS3Keys || !(trimmed(s3KeyID).isEmpty || trimmed(s3Secret).isEmpty))
-    }
-
-    /// Then backs up to this place, because the last backup has probably failed without the key.
-    func saveKeys(for app: AppModel) async {
-        guard canSaveKeys else { return }
+    /// Saves the key for all if it opens the backups in one of the destinations: all have the same. Then backs up,
+    /// because the last backups have probably failed without it.
+    func saveKey(for app: AppModel) async {
+        guard canSaveKey else { return }
         await perform {
-            let keys =
-                self.needsS3Keys
-                ? S3Keys(id: trimmed(self.s3KeyID), secret: trimmed(self.s3Secret)) : nil
-            try await self.backend.enterKeysAgain(RecoveryKey(typed: self.typedKey), s3Keys: keys)
-            self.forgetKeys()
+            let key = try RecoveryKey(typed: self.typedKey)
+            var problems: [any Error] = []
+            for destination in app.destinations {
+                do {
+                    try await destination.backend.enterKeysAgain(key, s3Keys: nil)
+                    return self.forgetKey()
+                } catch {
+                    try Task.checkCancellation()
+                    problems.append(error)
+                }
+            }
+            // That a disk is not connected says nothing about the key.
+            throw problems.first { !($0 is DestinationNotConnected) } ?? problems.first
+                ?? UnknownDestination()
         }
         if problem == nil { await app.backUpNow() }
     }
 
-    /// Closes the page for typing in the keys, and keeps none.
-    func forgetKeys() {
-        guard isEnteringKeys else { return }
-        isEnteringKeys = false
+    /// Closes the page for typing in the key, and does not keep it.
+    func forgetKey() {
+        guard isEnteringKey else { return }
+        isEnteringKey = false
         typedKey = ""
-        s3KeyID = ""
-        s3Secret = ""
         problem = nil
     }
 }

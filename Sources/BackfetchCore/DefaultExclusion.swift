@@ -1,4 +1,4 @@
-/// One entry of the list of things that Backfetch leaves out unless told otherwise. The README
+/// One entry of the list of things that Backfetch leaves out unless told otherwise. `docs/limits.md`
 /// lists them, and the app will.
 public struct DefaultExclusion: Sendable {
     /// What is left out.

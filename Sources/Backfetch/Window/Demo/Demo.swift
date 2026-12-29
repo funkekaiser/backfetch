@@ -18,13 +18,8 @@
                     exit(EXIT_FAILURE)
                 }
                 do {
-                    let first = DemoBackend(scene: scene)
-                    let second = DemoBackend(
-                        scene: scene.inSecondPlace,
-                        configuration: try DemoData.onServer(sizeLimit: 200_000_000_000),
-                        first: first)
                     WindowStart.run(
-                        backend: first, second: second, mac: DemoMac(),
+                        backend: try DemoBackend(scene: scene), mac: DemoMac(),
                         newVersion: NewVersion(madeUp: "1.2.3"))
                 } catch {
                     fputs("\(words(for: error))\n", stderr)

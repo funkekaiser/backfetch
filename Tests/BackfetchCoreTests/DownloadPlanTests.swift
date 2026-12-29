@@ -138,48 +138,6 @@ struct DownloadPlanTests {
         #expect(time(isWanted: false) * 2 < time(isWanted: true))
     }
 
-    /// Both may download at the same moment.
-    @Test func twoPlacesTogetherUseNoMoreThanOneAlone() {
-        func largest(freeSpace: Int64, isShared: Bool) -> Int64 {
-            // In steps of 50 MB, the largest file that is not left out.
-            50
-                * ((0...400).last {
-                    DownloadPlan(
-                        files: [file("/a", 50 * $0)], freeSpace: freeSpace, isShared: isShared
-                    ).leftOut.isEmpty
-                } ?? 0)
-        }
-        for freeSpace in [0, 3_000_000_000, 3_100_000_000, 13_000_000_000] as [Int64] {
-            let (alone, shared) = (
-                largest(freeSpace: freeSpace, isShared: false),
-                largest(freeSpace: freeSpace, isShared: true)
-            )
-            #expect(2 * shared <= alone && shared >= alone / 2 - 50, "\(freeSpace)")
-        }
-        // Small files are not counted, so what counts as small is less too.
-        let files = [file("/a", 499), file("/b", 251)]
-        #expect(
-            DownloadPlan(files: files, freeSpace: 13_000_000_000, isShared: true).leftOut.isEmpty)
-        #expect(
-            DownloadPlan(
-                files: [file("/a", 4000), file("/b", 251)], freeSpace: 13_000_000_000,
-                isShared: true
-            ).leftOut.map(\.path) == ["/a"])
-    }
-
-    /// Not if the file would be too large for one place as well.
-    @Test func theSecondPlaceIsNamedAsTheReasonOnlyIfItIs() throws {
-        func reason(_ size: Int64, isShared: Bool) throws -> String {
-            let plan = DownloadPlan(
-                files: [file("/a", size)], freeSpace: 13_000_000_000, isShared: isShared)
-            return try #require(plan.leftOut.first).reason
-        }
-        // 10 GB above the floor, of which 8.5 may be used, or half of that.
-        #expect(try reason(8000, isShared: true).contains("two backup places"))
-        #expect(try !reason(9000, isShared: true).contains("two backup places"))
-        #expect(try !reason(9000, isShared: false).contains("two backup places"))
-    }
-
     @Test func leavingOutIsNeverComplete() {
         let items = [MissedItem(path: "/a", reason: "large")]
         let other = MissedItem(path: "/b", reason: "locked")

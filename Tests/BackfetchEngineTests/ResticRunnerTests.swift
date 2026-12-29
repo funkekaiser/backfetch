@@ -75,9 +75,21 @@ struct ResticRunnerTests {
 
     @Test func killsAResticThatIgnoresSIGINT() throws {
         var restic = try scratch.fakeRestic("trap '' INT; exec sleep 30")
-        restic.gracePeriod = 0
+        restic.timeToStop = { 1 }
         let exit = try restic.run([], onLine: { _ in }, shouldStop: { "enough" })
         #expect(exit == .init(code: 128 + SIGKILL, stopReason: "enough"))
+    }
+
+    /// It could only be killed at once, and would leave its lock behind.
+    @Test func startsNothingIfThereIsNoTimeLeftToEndIt() throws {
+        var restic = try scratch.fakeRestic("touch '\(scratch.path(of: "started"))'")
+        restic.timeToStop = { 0 }
+        #expect(
+            try restic.run([], onLine: { _ in }, shouldStop: { "enough" }).stopReason == "enough")
+        #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "started")))
+        // Nobody wants it to stop.
+        #expect(try restic.run([], onLine: { _ in }).code == 0)
+        #expect(FileManager.default.fileExists(atPath: scratch.path(of: "started")))
     }
 
     @Test func doesNotWaitForAChildThatKeepsTheStreamsOpen() throws {

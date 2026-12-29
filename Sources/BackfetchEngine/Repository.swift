@@ -31,7 +31,7 @@ public struct Repository: Sendable {
     @discardableResult
     public func open(timeLimit: TimeInterval = 30) throws -> String {
         var impatient = self
-        impatient.restic.gracePeriod = min(restic.gracePeriod, 2)
+        impatient.restic.timeToStop = { [restic] in min(restic.timeToStop(), 2) }
         // Without a lock, nothing is left behind if restic has to be killed.
         let lines = try impatient.run(["cat", "config", "--json", "--no-lock"], timeLimit)
         // Not parsed as a whole, because a warning can end up between any two of its lines.
@@ -454,9 +454,9 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
         case .restic(.stopped, _):
             "The operation was stopped before it finished."
         case .restic(.other(let code), let reason):
-            "The backup destination reported a problem: \(reason ?? "restic exit code \(code)")"
+            "The backup location reported a problem: \(reason ?? "restic exit code \(code)")"
         case .noAnswer(let reason):
-            "The backup destination did not answer in time."
+            "The backup location did not answer in time."
                 + (reason.map { " Last problem: \($0)" } ?? "")
         case .alreadyExists:
             "There is already a backup in this folder. It was not changed. Enter another folder for the new "

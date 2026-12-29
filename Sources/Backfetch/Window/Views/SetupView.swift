@@ -4,28 +4,27 @@ import SwiftUI
 /// The setup window: one step at a time.
 struct SetupView: View {
     @Bindable var model: SetupModel
-    var title = AppWindow.setup.title
     var close: () -> Void
 
     /// Where the window scrolls to.
-    private enum Place { case top, problem }
+    private enum Target { case top, problem }
 
     var body: some View {
         ScrollViewReader { scroll in
             PanelWindow(
-                title: title, heading: heading,
+                title: model.title, heading: heading,
                 note: model.opensExisting ? "Restore from an existing backup" : nil,
                 step: stepNumber, dogHasFile: dogHasFile
             ) {
-                VStack(alignment: .leading, spacing: 18) { step }.id(Place.top)
-                if let problem = model.problem { ProblemText(problem).id(Place.problem) }
+                VStack(alignment: .leading, spacing: 18) { step }.id(Target.top)
+                if let problem = model.problem { ProblemText(problem).id(Target.problem) }
             } footer: {
                 footer
             }
-            .onChange(of: model.step) { scroll.scrollTo(Place.top, anchor: .top) }
+            .onChange(of: model.step) { scroll.scrollTo(Target.top, anchor: .top) }
             // It may be further down than the window reaches.
             .onChange(of: model.problem) {
-                if model.problem != nil { scroll.scrollTo(Place.problem, anchor: .bottom) }
+                if model.problem != nil { scroll.scrollTo(Target.problem, anchor: .bottom) }
             }
         }
         .frame(width: 820, height: 640)
@@ -55,7 +54,8 @@ struct SetupView: View {
             if model.opensExisting {
                 "Where is your backup?"
             } else {
-                model.isSecond ? "Where is the second place?" : "Where should your backups go?"
+                model.isFurther
+                    ? "Where else should your backups go?" : "Where should your backups go?"
             }
         case .files: "What should be backed up?"
         case .folders: "Let Backfetch open your folders"
@@ -64,10 +64,10 @@ struct SetupView: View {
         case .check: "Do you have the sheet?"
         case .done:
             if model.problem == nil {
-                model.isSecond
+                model.isFurther
                     ? "The first backup there is starting" : "Your first backup is starting"
             } else {
-                model.isSecond ? "The second place is set up" : "Backfetch is set up"
+                model.isFurther ? "The new location is set up" : "Backfetch is set up"
             }
         }
     }
@@ -86,7 +86,9 @@ struct SetupView: View {
             }
         case .sheet: SheetStep(model: model)
         case .check: CheckStep(model: model)
-        case .done: if model.problem == nil { DoneStep(isSecond: model.isSecond) }
+        case .done:
+            if model.problem == nil { DoneStep(isFurther: model.isFurther) }
+            if let reminder = model.reminder { ProblemText(reminder) }
         }
     }
 
@@ -163,6 +165,7 @@ private struct DestinationStep: View {
     private var notes: [LocalizedStringKey] {
         if model.opensExisting {
             return [
+                "If you have several recovery sheets, any one of them is enough.",
                 "Backfetch does not save the key, and changes nothing in this backup.",
                 "Your files come back into a new folder. Nothing is overwritten.",
             ]
@@ -175,17 +178,12 @@ private struct DestinationStep: View {
                 "If macOS asks whether Backfetch may open the disk, click “Allow”.",
             ]
         }
-        if model.isSecond {
+        if model.kind == .disk {
             notes.append(
-                model.kind == .disk
-                    ? "Connect this disk at least every three days, or Backfetch warns you."
-                    : "Best is a server or provider that you do not use for the first place."
-            )
-        }
-        if model.isChange {
+                "Connect this disk at least every three days, or Backfetch warns you.")
+        } else if model.isFurther {
             notes.append(
-                "Backfetch begins with new backups there. Those you have stay where they are. To get files back from them, click “Restore from an Existing Backup”."
-            )
+                "Best is a server or provider that you do not use for another backup location.")
         }
         return notes
     }
@@ -422,9 +420,9 @@ private struct SheetStep: View {
         )
         .textStyle(.body)
         if let sheet = model.sheet { SheetCard(sheet: sheet) }
-        if model.isSecond {
+        if model.isFurther {
             Text(
-                "The key is the same as for your first place, but the place is another. Keep both sheets."
+                "The key is the same for all your backup locations, but each sheet says where its backup is. Keep all of them."
             )
             .textStyle(.body)
         }
@@ -538,7 +536,7 @@ private struct CheckStep: View {
 }
 
 private struct DoneStep: View {
-    var isSecond: Bool
+    var isFurther: Bool
 
     var body: some View {
         Text(
@@ -546,8 +544,8 @@ private struct DoneStep: View {
         )
         .textStyle(.body)
         Notes(
-            isSecond
-                ? "After that, Backfetch backs up to both places every hour by itself."
+            isFurther
+                ? "Backfetch backs up to one location after the other. If another backup is running, this one waits for its turn."
                 : "After that, Backfetch backs up every hour by itself.",
             "The dog in the menu bar shows how things are. It asks for you if something is wrong.")
     }

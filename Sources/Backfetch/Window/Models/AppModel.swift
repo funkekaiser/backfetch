@@ -2,40 +2,37 @@ import BackfetchCore
 import Foundation
 import Observation
 
-/// What the app shows about one place for the backups. Reads the situation again and again, and everything on the screen follows it.
+/// What the app shows about Backfetch as a whole. Reads the settings and how things are at each destination again and
+/// again, and everything on the screen follows it.
 @MainActor @Observable
 final class AppModel {
-    /// What is known about the backups.
+    /// What is known about the settings.
     enum State: Equatable {
         /// Not read yet.
         case loading
-        case known(Situation)
-        /// The status cannot be read, and the technical reason.
+        case notSetUp
+        /// The list of destinations is known. It can be empty.
+        case known
+        /// They cannot be read, and why. The list stays as it was.
         case unreadable(String)
-        /// The way out is to set up Backfetch again, or only the second place.
-        case damagedSettings(Place)
+        /// The way out is to set up Backfetch again.
+        case damaged(DamagedSettings)
     }
 
     private(set) var state = State.loading
-    /// When the state was read. "2 hours ago" refers to it.
+    /// The oldest first.
+    private(set) var destinations: [DestinationModel] = []
+    /// As last read.
+    private(set) var settings: BackupSettings?
+    /// When the state was read.
     private(set) var now: Date
-    /// Why the last thing that the user asked for did not work.
+    /// Why the last thing that the user asked for did not work, if it was about all destinations.
     private(set) var problem: String?
-    /// Why the hourly backups may not run. Stays until it is solved.
-    var jobProblem: String? { repairProblem ?? (isJobSilent ? Self.silence : nil) }
+    /// Why macOS may not do what concerns all destinations. Stays until it is solved.
     private var repairProblem: String?
-    /// The job cannot always say itself that it fails, for example if there is no space for its small files.
-    private var isJobSilent = false
-    private static let silence = """
-        No backup has started for hours. Make sure that this Mac has free space, and restart it if that does \
-        not help.
-        """
     private var isRepairing = false
     /// Whether Backfetch is just being turned on or off.
-    private(set) var switching: Switch?
-    enum Switch { case on, off, removal }
-    /// The last attempt when Backfetch was turned on. Until there is a new one, an old backup is no news.
-    private var attemptWhenTurnedOn: Status.Attempt??
+    private(set) var switching: DestinationModel.Switch?
     /// Whether the message was copied since the menu was opened.
     private(set) var hasCopied = false
     /// False if macOS does not show our notifications.
@@ -43,52 +40,30 @@ final class AppModel {
     /// Whether the menu asks if it should really quit.
     var isAskingToQuit = false
     /// What the restore window shows. Here, because a restore goes on when that window is closed.
-    private(set) var restore: RestoreModel
-    /// Whether these are not the backups of this Mac.
-    private var restoresOthers = false
+    let restore: RestoreChoice
     private let sheetQuestion: SheetQuestion
-    /// Where the backups go, as last read. Kept if the settings can no longer be read.
-    private var savedName: String?
 
-    let place: Place
-    /// The model of the other place, also while there is none.
-    @ObservationIgnored weak var other: AppModel?
     @ObservationIgnored let backend: any Backend
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let clock: () -> Date
-    /// In seconds. Stands still while the Mac sleeps, like the job.
+    /// In seconds. Stands still while the Mac sleeps, like the jobs.
     @ObservationIgnored private let uptime: () -> TimeInterval
     @ObservationIgnored private var nextRepair: TimeInterval = 0
-    /// The last sign that the job runs: when it was seen, and the attempt that was the last one then.
-    @ObservationIgnored private var sign: (time: TimeInterval, attempt: Date?)
     @ObservationIgnored private var notices = NoticeSchedule()
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var isMenuOpen = false
-    private var request: Request?
-    /// The start of the backup that the user has stopped. That it failed is no news.
-    private var stopped: Date?
 
-    /// Something that the background job has to do. It only shows in the state after a moment.
-    private enum Request {
-        case start(Date, lastAttempt: Date?)
-        case stop(Date, lastAttempt: Date?)
-    }
-
-    /// - Parameter restore: only for pictures of the menu.
     init(
-        place: Place = .first, backend: any Backend, mac: any Mac, restore: RestoreModel? = nil,
-        clock: @escaping () -> Date = Date.init,
+        backend: any Backend, mac: any Mac, clock: @escaping () -> Date = Date.init,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
-        self.place = place
         self.backend = backend
-        self.restore = restore ?? RestoreModel(backups: backend, mac: mac)
         self.mac = mac
         self.clock = clock
         self.uptime = uptime
+        restore = RestoreChoice(mac: mac)
         sheetQuestion = SheetQuestion(backend: backend, mac: mac, clock: clock)
         now = clock()
-        sign = (uptime(), nil)
     }
 
     // MARK: Reading the state
@@ -99,7 +74,7 @@ final class AppModel {
         watching = Task {
             while !Task.isCancelled {
                 // Not in this task, which ends when the menu opens.
-                if uptime() >= nextRepair { Task { await repairJob() } }
+                if uptime() >= nextRepair { Task { await repairJobs() } }
                 await refresh()
                 await lookAtSheetQuestion()
                 try? await Task.sleep(for: interval)
@@ -112,9 +87,7 @@ final class AppModel {
 
     /// How long to wait until the state is read again.
     var interval: Duration {
-        if isMenuOpen { return .seconds(2) }
-        if case .known(.running) = state { return .seconds(2) }
-        return request == nil ? .seconds(10) : .seconds(2)
+        isMenuOpen || destinations.contains(where: \.isWatchedClosely) ? .seconds(2) : .seconds(10)
     }
 
     /// Call it when the menu opens or closes.
@@ -125,64 +98,105 @@ final class AppModel {
         } else {
             // Not when it opens: what went wrong while it was closed has not been seen yet.
             problem = nil
+            for destination in destinations { destination.problem = nil }
             isAskingToQuit = false
             hasCopied = false
         }
     }
 
-    /// Reads the state once, and notifies if there is reason to.
+    /// Reads everything once, and notifies if there is reason to.
     func refresh() async {
-        var new: State
-        do {
-            new = .known(try await backend.situation())
-        } catch let error as DamagedSettings {
-            new = .damagedSettings(error.place)
-        } catch let error as UnreadableStatus {
-            new = .unreadable(mac.short(error.reason))
-        } catch {
-            new = .unreadable(mac.words(for: error))
-        }
-        let settings = try? await backend.settings()
+        await readSettings()
+        // Without the settings, nothing new can be known about any of them, and only that is said.
+        if !isUnreadable { for destination in destinations { await destination.refresh() } }
         let mayNotify = await mac.mayNotify()
-        // The first place may not have noticed yet, and only one of the two should say it.
-        if place == .second, new == .damagedSettings(.first), let other, other.state != new {
-            await other.refresh()
-        }
         // An interrupted read says nothing about the backups.
         guard !Task.isCancelled else { return }
         now = clock()
-        state = new
-        if let settings { savedName = settings.shownPlace }
         self.mayNotify = mayNotify
-        checkRequest()
-        checkJob()
-        if let old = attemptWhenTurnedOn, let status = state.status, status.lastAttempt != old {
-            attemptWhenTurnedOn = nil
-        }
         guard mayNotify else {
             // Nothing is shown now, so everything is new once notifications are on.
             notices = NoticeSchedule()
             return
         }
-        // A state that cannot be read, or damaged settings, are news all the same.
-        let isOldNews = attemptWhenTurnedOn != nil && jobProblem == nil && state.status != nil
-        // The first place says it already, or the place is just being removed.
-        let isQuiet = wasStopped || isOldNews || isCoveredByFirst || switching == .removal
-        if !isQuiet, var notice = notices.notice(for: shown, jobProblem: jobProblem, now: now) {
-            notice.text = mac.short(withName(notice.text))
-            notice.place = place
+        if var notice = notices.notice(for: subjects, now: now) {
+            notice.text = mac.short(notice.text)
             await mac.notify(notice)
         }
     }
 
-    /// Makes sure that macOS starts the backups.
-    func repairJob() async {
+    private func readSettings() async {
+        let new: State
+        var settings: BackupSettings?
+        do {
+            settings = try await backend.settings()
+            new = settings == nil ? .notSetUp : .known
+        } catch let error as DamagedSettings {
+            new = .damaged(error)
+        } catch {
+            new = .unreadable(mac.words(for: error))
+        }
+        var backends: [any DestinationBackend] = []
+        for saved in settings?.destinations ?? [] {
+            backends.append(await backend.destination(saved.id))
+        }
+        guard !Task.isCancelled else { return }
+        if state != new { state = new }
+        // They are only gone if the settings say so.
+        if case .unreadable = new { return }
+        show(settings, backends)
+    }
+
+    /// Without any wait, or two reads at the same time could make two models of one destination. Only changes what is
+    /// different, because everything on the screen that depends on it is drawn again.
+    private func show(_ new: BackupSettings?, _ backends: [any DestinationBackend]) {
+        if settings != new { settings = new }
+        let saved = new?.destinations ?? []
+        for destination in destinations {
+            guard let entry = new?[id: destination.id] else {
+                restore.forget(destination.id)
+                continue
+            }
+            if destination.saved != entry { destination.saved = entry }
+        }
+        guard saved.map(\.id) != destinations.map(\.id) else { return }
+        destinations = zip(saved, backends).map { entry, backend in
+            destinations.first { $0.id == entry.id }
+                ?? DestinationModel(entry, backend: backend, mac: mac, clock: clock, uptime: uptime)
+        }
+    }
+
+    private var isUnreadable: Bool { if case .unreadable = state { true } else { false } }
+
+    /// What there can be notifications about.
+    private var subjects: [NoticeSchedule.Subject] {
+        var subjects: [NoticeSchedule.Subject] = []
+        switch state {
+        case .damaged(let damage): subjects = [.init(.damagedSettings, damage.description)]
+        case .unreadable: subjects = [.init(.unreadable, sharedProblem ?? "")]
+        case .loading, .notSetUp, .known:
+            if let sharedProblem { subjects = [.init(.jobProblem, sharedProblem)] }
+        }
+        return subjects
+            + destinations.map { destination in
+                .init(
+                    id: destination.id, name: hasSeveral ? destination.name : nil,
+                    state: destination.isQuiet ? nil : destination.shown,
+                    jobProblem: destination.jobProblem == sharedProblem
+                        ? nil : destination.jobProblem, now: now)
+            }
+    }
+
+    /// Makes sure that macOS starts the backups to every destination. Whatever is wrong with one of them does not keep
+    /// the others from it.
+    func repairJobs() async {
         guard !isRepairing else { return }
         isRepairing = true
         nextRepair = uptime() + 60 * 60
         defer { isRepairing = false }
+        if state == .loading { await readSettings() }
         do {
-            try await backend.repairBackgroundJob()
+            try await backend.repairSharedParts()
             repairProblem = nil
         } catch is DamagedSettings {
             // The state says so already.
@@ -190,390 +204,325 @@ final class AppModel {
         } catch {
             repairProblem = mac.words(for: error)
         }
+        for destination in destinations { await destination.repairJob() }
         await refresh()
     }
 
-    /// Follows the first backup.
+    // MARK: The list
+
+    /// Whether the names of the destinations are needed to tell them apart.
+    var hasSeveral: Bool { destinations.count > 1 }
+
+    /// The only one there is.
+    var only: DestinationModel? { hasSeveral ? nil : destinations.first }
+
+    /// The user has removed all of them.
+    var isEmpty: Bool { state == .known && destinations.isEmpty }
+
+    /// Whether the way on is to set up Backfetch.
+    var needsSetup: Bool {
+        switch state {
+        case .notSetUp, .damaged: true
+        case .loading, .known, .unreadable: false
+        }
+    }
+
+    /// Whether there are settings that are of no use.
+    var isDamaged: Bool { if case .damaged = state { true } else { false } }
+
+    /// Whether another destination can be added now. Its backups would not start while Backfetch is turned off.
+    var canAdd: Bool { switching == nil && !isTurnedOff }
+
+    /// Follows the first backup to a new destination.
     ///
-    /// - Parameter jobProblem: why macOS may not start it.
-    func setupFinished(jobProblem: String?) async {
-        repairProblem = jobProblem
-        nextRepair = uptime() + 60 * 60
-        // Finishing setup starts it, and launchd may need a moment.
-        if jobProblem == nil { request = .start(clock(), lastAttempt: nil) }
+    /// - Parameters:
+    ///   - id: nil if it is not in the list.
+    ///   - jobProblem: why macOS may not start it.
+    func added(_ id: UUID?, jobProblem: String?) async {
+        await readSettings()
+        destinations.first { $0.id == id }?.setupFinished(jobProblem: jobProblem)
         await refresh()
         watch()
-        // A new first place also turns Backfetch on again.
-        if place == .first, let other, other.isListed { await other.repairJob() }
     }
 
-    // MARK: Two places
-
-    /// Whether the user has this place. There is always a first one, even if it is not set up.
-    var isListed: Bool {
-        place == .first
-            || state != .loading && state != .known(.notSetUp) && !isCoveredByFirst
+    /// Not while files from there are being restored.
+    func canRemove(_ destination: DestinationModel) -> Bool {
+        switching == nil && destination.switching == nil
+            && !(restore.source === destination && restore.isRunning)
     }
 
-    /// The second place needs the settings of the first, so a problem with those is the same for both.
-    private var isCoveredByFirst: Bool {
-        place == .second && state == .damagedSettings(.first) && other?.state == state
+    /// What the button for that says next to the pointer.
+    func removeHelp(_ destination: DestinationModel?) -> String {
+        if let destination, restore.source === destination, restore.isRunning {
+            return "Files are being restored from this location, so it cannot be removed now"
+        }
+        return "Remove the selected backup location"
     }
 
-    /// What to call this place, or nil if there is only one. Then nothing mentions places.
-    var name: String? {
-        guard let other, isListed, other.isListed else { return nil }
-        let number = place == .first ? "First place" : "Second place"
-        guard let savedName else { return number }
-        return savedName == other.savedName ? "\(number) (\(savedName))" : savedName
-    }
-
-    /// The text with the name of this place before it, if there are two.
-    func withName(_ text: String) -> String {
-        // The words about damaged settings say which place they are about.
-        if case .damagedSettings = state { return text }
-        return name.map { "\($0): \(text)" } ?? text
-    }
-
-    /// This one, and the other if there is one.
-    private var both: [AppModel] {
-        [self] + [other].compactMap { $0 }.filter(\.isListed)
-    }
-
-    /// Whether the user can stop using this place. The first one can only be changed.
-    var canRemove: Bool {
-        place == .second && isListed && switching == nil && !restore.isRunning
-    }
-
-    /// Ends the backups to the second place and forgets it. Can take a minute, because a running backup is stopped
-    /// first.
-    func remove() async {
-        guard canRemove else { return }
-        let lastAttempt = state.status?.lastAttempt?.start
-        problem = nil
-        request = nil
-        switching = .removal
+    /// Ends the backups to this destination and takes it off the list. Can take a minute, because a running backup is
+    /// stopped first.
+    func remove(_ destination: DestinationModel) async {
+        guard canRemove(destination) else { return }
+        let before = destination.begin(.removal)
+        var problem: String?
         do {
-            try await backend.removeSecondPlace()
-            repairProblem = nil
+            try await backend.remove(destination.id)
         } catch {
             problem = mac.words(for: error)
         }
         await refresh()
-        noteStop(after: lastAttempt)
-        switching = nil
+        await destination.end(.removal, after: before, worked: problem == nil)
+        destination.problem = problem
     }
 
-    // MARK: The recovery sheet
+    // MARK: Turning off and on
+
+    var isTurnedOff: Bool { !destinations.isEmpty && settings?.isTurnedOff == true }
+
+    /// Whether there is something to turn off.
+    var canTurnOff: Bool {
+        state == .known && !destinations.isEmpty && !isTurnedOff && switching == nil
+    }
+
+    /// Ends all backups until ``turnOn()``. Can take a minute, because a running backup is stopped first.
+    func turnOff() async {
+        guard canTurnOff else { return }
+        await change(.off) { try await self.backend.turnOff() }
+    }
+
+    /// Goes on with the same settings, and with a backup to every destination.
+    func turnOn() async {
+        guard isTurnedOff, switching == nil else { return }
+        await change(.on) { try await self.backend.turnOn() }
+    }
+
+    private func change(
+        _ new: DestinationModel.Switch, _ action: () async throws -> Void
+    ) async {
+        problem = nil
+        switching = new
+        let changed = destinations.map { (model: $0, before: $0.begin(new)) }
+        var failure: String?
+        do {
+            try await action()
+            repairProblem = nil
+        } catch {
+            failure = mac.words(for: error)
+        }
+        await readSettings()
+        if let failure {
+            // If the choice was saved, the hourly repair does the rest, and this stays on the screen until then.
+            if isTurnedOff == (new == .off) { repairProblem = failure } else { problem = failure }
+        }
+        for (model, before) in changed {
+            await model.end(new, after: before, worked: failure == nil)
+        }
+        switching = nil
+        await refresh()
+    }
+
+    // MARK: Backups
+
+    var canBackUp: Bool { state == .known && destinations.contains(where: \.canBackUp) }
+
+    /// Backs up to all destinations, one after the other.
+    func backUpNow() async {
+        for destination in destinations { await destination.backUpNow() }
+        // It may have solved that.
+        if repairProblem != nil { await repairJobs() }
+    }
+
+    // MARK: The recovery sheets
 
     /// Nothing else is wrong. The question can wait, a problem cannot. Whoever has turned Backfetch off is not asked
     /// anything until it is on again.
     private var isCalm: Bool {
-        state.status != nil && !isTurnedOff
-            && both.allSatisfy { !$0.needsAttention && $0.problem == nil }
+        state == .known && !destinations.isEmpty && !isTurnedOff && !needsAttention
+            && problem == nil
+            && destinations.allSatisfy {
+                $0.state.status != nil && !$0.isTurnedOff && $0.problem == nil
+            }
     }
 
-    /// Whether the menu asks if the recovery sheet is still there.
-    var asksAboutSheet: Bool { place == .first && isCalm && sheetQuestion.isDue }
+    /// Whether the menu asks if the recovery sheets are still there.
+    var asksAboutSheet: Bool { isCalm && sheetQuestion.isDue }
 
     /// After ``refresh()``, which notifies about problems.
     func lookAtSheetQuestion() async {
-        // The key of both is the same, so one question is enough.
-        if place == .first, isCalm {
-            await sheetQuestion.look(mayNotify: mayNotify, hasTwo: name != nil)
-        }
+        if isCalm { await sheetQuestion.look(mayNotify: mayNotify, sheets: destinations.count) }
     }
 
-    /// The user still has the sheet.
+    /// The user still has them.
     func confirmSheet() async {
         do { try await sheetQuestion.confirm() } catch { problem = mac.words(for: error) }
     }
 
     // MARK: Restoring
 
-    /// Has the restore window show other backups than those of this Mac, until it is closed. A restore that is
-    /// still running stays there instead.
-    func showInRestore(_ others: any StoredBackups) {
-        show(others, areOthers: true)
-    }
+    /// Whether there is something to restore from. Before setup, that is only what was opened there.
+    var canOpenRestore: Bool { !destinations.isEmpty || restore.isRunning || restore.hasWork }
 
-    /// Has the restore window show earlier versions of this, unless ``keepsRestore``.
-    ///
-    /// - Parameter selection: what is backed up, if known.
-    func showInRestore(_ item: FinderItem, selection: Selection?) {
-        if !keepsRestore { show(backend, areOthers: false, item: item, selection: selection) }
-    }
-
-    /// Whether the restore window has something that cannot simply be opened again: a restore that is running or
-    /// did not get everything, or backups for which the user has typed the recovery key.
-    var keepsRestore: Bool {
-        if restoresOthers || restore.isChoosingPlace { return true }
-        switch restore.work {
-        case .none, .done(.complete, _): return false
-        case .running, .done, .stopped, .failed: return true
+    /// What stands in the restore window after a restore on a new Mac. Nil if Backfetch is set up here.
+    var setupReminder: String? {
+        if isEmpty {
+            return "This Mac is not being backed up yet. Add a backup location in the menu."
         }
-    }
-
-    private func show(
-        _ backups: any StoredBackups, areOthers: Bool, item: FinderItem? = nil,
-        selection: Selection? = nil
-    ) {
-        guard !restore.isRunning else { return }
-        restore = RestoreModel(backups: backups, mac: mac, item: item, selection: selection)
-        restoresOthers = areOthers
-    }
-
-    /// Begins afresh the next time. That also forgets the key of other backups.
-    func restoreWindowClosed() { show(backend, areOthers: false) }
-
-    /// From which place the restore window restores, or nil if there is only one, or for other backups.
-    var restoreName: String? {
-        if restoresOthers { return nil }
-        return isCoveredByFirst ? savedName ?? "Second place" : name
-    }
-
-    /// What to call the place in the restore window if something is not there. Also if there is only one.
-    var searchedPlace: String? { restoresOthers ? nil : restoreName ?? savedName }
-
-    var restoreTitle: String { restoreName.map { "Restore from “\($0)”" } ?? "Restore" }
-
-    /// Whether there can be backups of this Mac here. The second place needs nothing of the first for them.
-    var hasBackups: Bool { needsSetup ? state == .damagedSettings(place.other) : isListed }
-
-    /// Before setup there is nothing to restore from, except what was opened there.
-    var canOpenRestore: Bool { hasBackups || restore.isRunning || restore.work != .none }
-
-    // MARK: What the user can do
-
-    var canBackUp: Bool {
-        if switching != nil { return false }
-        switch state {
-        // With an unreadable status, only a new backup helps.
-        case .known(.idle), .unreadable: return request == nil && !isRepairing
-        case .loading, .damagedSettings, .known: return false
-        }
-    }
-
-    var canStop: Bool {
-        guard case .known(.running) = state else { return false }
-        return request == nil && switching == nil
-    }
-
-    func backUpNow() async {
-        guard canBackUp else { return }
-        await ask(.start(clock(), lastAttempt: state.status?.lastAttempt?.start)) {
-            try await self.backend.backUpNow()
-        }
-        // It may have solved that.
-        if jobProblem != nil && problem == nil { await repairJob() }
-    }
-
-    func stop() async {
-        guard canStop else { return }
-        await ask(.stop(clock(), lastAttempt: state.status?.lastAttempt?.start)) {
-            try await self.backend.stop()
-        }
-    }
-
-    var isTurnedOff: Bool {
-        guard case .known(.turnedOff) = state else { return false }
-        return true
-    }
-
-    /// Whether there is something to turn off.
-    var canTurnOff: Bool { !needsSetup && !isTurnedOff && switching == nil }
-
-    /// Ends the backups to both places until ``turnOn()``. Can take a minute, because a running backup is stopped first.
-    func turnOff() async {
-        guard canTurnOff else { return }
-        let before = both.map { (model: $0, lastAttempt: $0.state.status?.lastAttempt?.start) }
-        await change(.off) { try await self.backend.turnOff() }
-        for (model, lastAttempt) in before where model.isTurnedOff {
-            model.noteStop(after: lastAttempt)
-        }
-    }
-
-    /// Goes on with the same settings, and with a backup.
-    func turnOn() async {
-        guard isTurnedOff, switching == nil else { return }
-        let before = both.filter(\.isTurnedOff)
-            .map { (model: $0, lastAttempt: $0.state.status?.lastAttempt) }
-        for (model, lastAttempt) in before { model.attemptWhenTurnedOn = .some(lastAttempt) }
-        await change(.on) {
-            try await self.backend.turnOn()
-            for (model, lastAttempt) in before {
-                model.request = .start(self.clock(), lastAttempt: lastAttempt?.start)
-            }
-        }
-        for (model, _) in before where model.isTurnedOff { model.attemptWhenTurnedOn = nil }
-    }
-
-    private func change(_ new: Switch, _ action: () async throws -> Void) async {
-        let models = both
-        for model in models {
-            model.problem = nil
-            model.request = nil
-            model.switching = new
-        }
-        do {
-            try await action()
-            for model in models { model.repairProblem = nil }
-        } catch {
-            // If the choice was saved, the hourly repair does the rest, and this stays on the screen until then.
-            let isSaved = (try? await backend.settings()?.isTurnedOff == true) == (new == .off)
-            if isSaved {
-                repairProblem = mac.words(for: error)
-            } else {
-                problem = mac.words(for: error)
-            }
-        }
-        for model in models {
-            await model.refresh()
-            model.switching = nil
-        }
-    }
-
-    /// Copies what the menu says, for example for a question to somebody else. Only here are the technical
-    /// reasons.
-    func copyMessage() {
-        let reason =
-            if case .unreadable(let reason) = state { reason } else { state.status?.damage }
-        mac.copy(
-            withName([details, problem, reason].compactMap { $0 }.joined(separator: " ")),
-            isSecret: false)
-        hasCopied = true
-    }
-
-    private func ask(_ request: Request, _ action: () async throws -> Void) async {
-        problem = nil
-        self.request = request
-        do {
-            try await action()
-            await refresh()
-        } catch {
-            self.request = nil
-            problem = mac.words(for: error)
-        }
-    }
-
-    /// Whether the job has done what it was asked for. If it takes too long, the user hears about it.
-    private func checkRequest() {
-        // No backup comes of it, and the state says why.
-        if case .damagedSettings = state { request = nil }
-        let isRunning = if case .known(.running) = state { true } else { false }
-        switch request {
-        case .start(let date, let lastAttempt):
-            if isRunning || state.status?.lastAttempt?.start != lastAttempt {
-                request = nil
-            } else if now.timeIntervalSince(date) > 30 {
-                request = nil
-                problem = "The backup has not started. Please try again."
-            }
-        case .stop(let date, let lastAttempt):
-            if !isRunning {
-                request = nil
-                noteStop(after: lastAttempt)
-            } else if now.timeIntervalSince(date) > 90 {
-                request = nil
-                problem = "The backup is still running. Please try again."
-            }
-        case nil: break
-        }
-    }
-
-    /// Remembers that the user has ended the last backup, unless it was finished just before.
-    private func noteStop(after lastAttempt: Date?) {
-        if let last = state.status?.lastAttempt, last.start != lastAttempt,
-            case .failed = last.outcome
-        {
-            stopped = last.start
-        }
-    }
-
-    /// There is always a new attempt, whatever comes of it: after an hour, or later after failures. This allows two
-    /// hours more.
-    private func checkJob() {
-        if case .known(.idle(let status)) = state, status.lastAttempt?.start == sign.attempt {
-            isJobSilent = uptime() - sign.time > Schedule.wait(after: status) + 125 * 60
-        } else {
-            sign = (uptime(), state.status?.lastAttempt?.start)
-            isJobSilent = false
-        }
-    }
-
-    private var wasStopped: Bool {
-        stopped != nil && state.status?.lastAttempt?.start == stopped
+        guard needsSetup else { return nil }
+        return """
+            This Mac is not being backed up yet. Set up Backfetch in its menu. If you had several backup locations, \
+            add each of them again, with a new folder.
+            """
     }
 
     // MARK: Words
 
-    /// The state as the user should see it, who knows what they have just asked for.
-    private var shown: State {
-        guard case .known(.idle(let status)) = state else { return state }
-        if case .start = request { return .known(.running(nil, status)) }
-        let isCalm = wasStopped && !status.hasLastingProblem(now: now)
-        return isCalm ? .known(.stopped(status)) : state
+    /// What is wrong with Backfetch as a whole.
+    private var sharedProblem: String? {
+        switch state {
+        case .damaged(let damage): damage.description
+        case .unreadable(let reason): "Backfetch cannot read its settings. \(reason)"
+        case .loading, .notSetUp, .known: repairProblem
+        }
     }
 
-    /// The state in very few words.
+    /// Whether something is wrong, also while a backup runs.
+    var needsAttention: Bool {
+        sharedProblem != nil || destinations.contains(where: \.needsAttention)
+    }
+
+    /// Whether nothing is being backed up, by choice.
+    var isDimmed: Bool { (isTurnedOff || isEmpty) && !needsAttention }
+
+    /// What the dog in the menu bar does. It never hides a problem of one destination behind what goes on in another.
+    var dog: Situation.Dog {
+        if state == .loading { return .checking }
+        if sharedProblem != nil, only?.isRunning != true { return .needsAttention }
+        let dogs = destinations.map(\.dog)
+        return [.needsAttention, .checking, .backingUp].first(where: dogs.contains) ?? .asleep
+    }
+
+    /// What the menu bar icon says to VoiceOver, and next to the pointer.
+    var iconLabel: String {
+        let bad = hasSeveral && dog == .needsAttention ? text : nil
+        return "Backfetch: \([title, bad].compactMap { $0 }.joined(separator: ". "))"
+    }
+
+    /// How things are, in very few words. Only "Backed up" if that is true for all destinations. Otherwise this or
+    /// ``text`` names those that are meant.
     var title: String {
+        switch state {
+        case .loading: return "One moment"
+        case .notSetUp: return "Not set up yet"
+        case .unreadable, .damaged: return "Needs your attention"
+        case .known: break
+        }
         switch switching {
         case .on: return "Turning on"
         case .off: return "Turning off"
-        case .removal: return "Removing"
-        case nil: break
+        case .removal, nil: break
         }
-        switch request {
-        case .start: return "Starting"
-        case .stop: return "Stopping"
-        case nil: break
+        if dog == .needsAttention, sharedProblem != nil { return "Needs your attention" }
+        if let only { return only.title }
+        if destinations.isEmpty { return "No backup location" }
+        return titleForSeveral
+    }
+
+    private var titleForSeveral: String {
+        if destinations.contains(where: { $0.state == .loading }) { return "One moment" }
+        // The text says where. Names can be too long for this next to the sign.
+        if dog == .needsAttention { return "Needs your attention" }
+        if isTurnedOff { return "Turned off" }
+        let removed = names { $0.switching == .removal }
+        if !removed.isEmpty { return "Removing \(quoted(removed))" }
+        let checking = names { $0.dog == .checking }
+        if let one = checking.first { return "Checking and tidying up “\(one)”" }
+        let running = names { $0.dog == .backingUp }
+        if running.count > 1 { return "Starting backups" }
+        if let one = running.first { return "Backing up to “\(one)”" }
+        // Nothing is wrong, but these are not backed up either.
+        let waiting = names(\.isRunning)
+        if let one = waiting.first { return "“\(one)” waits for its turn" }
+        let stopped = names { if case .known(.stopped) = $0.shown { true } else { false } }
+        if !stopped.isEmpty { return "Backup to \(short(stopped)) stopped" }
+        let others = names { !$0.isBackedUp }
+        return others.isEmpty ? "Backed up" : "Waiting for \(short(others))"
+    }
+
+    /// All of them if that is short enough for a title.
+    private func short(_ names: [String]) -> String {
+        names.count > 2 ? "\(names.count) locations" : quoted(names)
+    }
+
+    private func names(_ isMeant: (DestinationModel) -> Bool) -> [String] {
+        destinations.filter(isMeant).map(\.name)
+    }
+
+    /// How things are, in a few sentences. With several destinations, each says the rest itself.
+    var text: String {
+        switch state {
+        case .loading: return "Looking at your backups."
+        case .notSetUp:
+            return [sharedProblem, Situation.notSetUp.words(now: now)].compactMap { $0 }
+                .joined(separator: " ")
+        case .unreadable, .damaged: return sharedProblem ?? ""
+        case .known: break
         }
-        switch shown {
-        case .loading: return "One moment"
-        case .unreadable, .damagedSettings: return "Needs your attention"
-        case .known(let situation):
-            // Also if the only problem is that macOS does not start the backups.
-            return dog == .needsAttention ? "Needs your attention" : situation.title(now: now)
+        if let only {
+            // It can be the same problem.
+            let shared = only.jobProblem == sharedProblem ? nil : sharedProblem
+            return [shared, only.text].compactMap { $0 }.joined(separator: " ")
         }
+        if destinations.isEmpty {
+            let empty =
+                "Nothing is being backed up, because there is no backup location. The backups that you have stay where they are."
+            return [sharedProblem, empty].compactMap { $0 }.joined(separator: " ")
+        }
+        if let sharedProblem { return sharedProblem }
+        if isTurnedOff {
+            return
+                "No backups are being made, because you turned Backfetch off. Your stored backups stay where they are."
+        }
+        let bad = names { $0.dog == .needsAttention }
+        if !bad.isEmpty {
+            let problem = "There is a problem with \(quoted(bad))."
+            let running = names { $0.progressWords != nil }
+            return running.isEmpty
+                ? problem : "\(problem) Backing up to \(quoted(running)) at the moment."
+        }
+        if let words = destinations.lazy.compactMap(\.progressWords).first { return words }
+        let count = destinations.count { $0.isBackedUp }
+        if count == destinations.count {
+            return "The last backup to each of your \(count) locations was complete."
+        }
+        if count == 0 { return "See below how each location is." }
+        return
+            "\(count) of your \(destinations.count) locations \(count == 1 ? "is" : "are") backed up."
     }
 
-    /// The state in a few sentences.
-    var text: String { withJobProblem(shown.words(now: now)) }
+    /// How much of the running backup is done, from 0 to 1, or nil if that is not known.
+    var progress: Double? { destinations.lazy.compactMap(\.progress).first }
 
-    /// Everything that is known. More than ``text`` only if the backups are damaged.
-    var details: String {
-        guard case .known(let situation) = shown else { return text }
-        return withJobProblem(situation.details(now: now))
+    /// Whether there is a message that can be copied.
+    var canCopy: Bool {
+        needsAttention && !needsSetup || problem != nil
+            || destinations.contains { $0.problem != nil }
     }
 
-    private func withJobProblem(_ words: String) -> String {
-        mac.short([jobProblem, words].compactMap { $0 }.joined(separator: " "))
-    }
-
-    var isDamaged: Bool { state.status?.damage != nil }
-
-    /// Whether something is wrong, also while a backup runs.
-    var needsAttention: Bool { jobProblem != nil || shown.needsAttention(now: now) }
-
-    /// Whether the way on is to set up Backfetch.
-    var needsSetup: Bool {
-        if case .damagedSettings = state { return true }
-        return state == .known(.notSetUp)
-    }
-
-    /// What stands above the list of missed files.
-    var missedFilesText: String {
-        guard case .incomplete(let missed) = state.status?.lastAttempt?.outcome else { return "" }
-        // The number, because nobody can tell from a long list. Written the English way, like the words around it.
-        let number = missed.count.formatted(.number.locale(Locale(identifier: "en_US")))
-        let files = missed.count == 1 ? "file or folder was" : "files or folders were"
-        // With damage, no backup can be relied on.
-        // It says nothing about all other files: restic does not name everything that goes wrong.
-        let others = isDamaged ? "\(details)\n\n" : ""
-        return """
-            \(others)\(number) \(files) not backed up properly. Backfetch tries again with the next backup. If one can never be backed up, you can \
-            leave it out, and Backfetch no longer warns you about it.
-            """
+    /// Copies everything that is wrong, for example for a question to somebody else.
+    func copyMessage() {
+        var parts = [sharedProblem].compactMap { $0 }
+        if let only {
+            if only.jobProblem == sharedProblem { parts = [] }
+            parts.append(only.message)
+        } else {
+            for destination in destinations
+            where destination.needsAttention || destination.problem != nil {
+                parts.append("\(destination.name): \(destination.message)")
+            }
+        }
+        if let problem { parts.append(problem) }
+        mac.copy(mac.short(parts.joined(separator: hasSeveral ? "\n" : " ")), isSecret: false)
+        hasCopied = true
     }
 
     /// What the menu says before it quits.
@@ -583,68 +532,14 @@ final class AppModel {
             ? "Backfetch is turned off, so nothing is being backed up. To turn it on, open it again."
             : needsSetup
                 ? "Nothing is being backed up until you set up Backfetch."
-                : """
-                Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
-                again.
-                """
-        // Also of a second place that is not in the menu.
-        return [self, other].contains { $0?.restore.isRunning == true }
+                : isEmpty
+                    ? "Nothing is being backed up until you add a backup location."
+                    : """
+                    Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
+                    again.
+                    """
+        return restore.isRunning
             ? "A restore is still running. If you quit now, it stays unfinished. \(backups)"
             : backups
-    }
-
-    /// What the dog in the menu bar does.
-    var dog: Situation.Dog {
-        switch shown {
-        case .loading: .checking
-        case .unreadable, .damagedSettings: .needsAttention
-        case .known(let situation):
-            switch situation.dog(now: now) {
-            case .asleep where jobProblem != nil: .needsAttention
-            case let dog: dog
-            }
-        }
-    }
-
-    /// How much of the backup is done, from 0 to 1, or nil if that is not known.
-    var progress: Double? {
-        guard case .known(.running(let progress, _)) = state, let counters = progress?.counters,
-            counters.totalBytes > 0
-        else { return nil }
-        return min(1, max(0, Double(counters.bytesDone) / Double(counters.totalBytes)))
-    }
-
-    /// Whether the last backup missed something, even if it is not known what.
-    var hasMissedFiles: Bool {
-        guard case .incomplete = state.status?.lastAttempt?.outcome else { return false }
-        return true
-    }
-}
-
-extension AppModel.State {
-    /// The lasting status, if it is known.
-    var status: Status? {
-        guard case .known(let situation) = self else { return nil }
-        return situation.status
-    }
-
-    func needsAttention(now: Date) -> Bool {
-        switch self {
-        case .loading, .known(.notSetUp), .known(.stopped), .known(.turnedOff): false
-        case .unreadable, .damagedSettings: true
-        case .known(.idle(let status)): status.needsAttention(now: now)
-        case .known(.running(_, let status)):
-            // Nothing is wrong yet while the very first backup runs.
-            status.lastAttempt != nil && status.needsAttention(now: now)
-        }
-    }
-
-    func words(now: Date) -> String {
-        switch self {
-        case .loading: "Looking at your backups."
-        case .unreadable(let reason): UnreadableStatus(reason: reason).description
-        case .damagedSettings(let place): DamagedSettings(place: place).description
-        case .known(let situation): situation.words(now: now)
-        }
     }
 }

@@ -158,31 +158,31 @@ final class RestoreModel {
     }
 
     // MARK: Not found
-    // Each names the place, because the backups in another one can have it.
+    // Each names the destination, because the backups in another one can have it.
 
     /// What to say if ``isItemOutside``.
-    func outsideText(place: String?) -> String {
-        "“\(name(of: item?.path ?? folder))” is not in \(backups(in: place)), because it is outside the folders that are backed up."
+    func outsideText(source: String?) -> String {
+        "“\(name(of: item?.path ?? folder))” is not in \(backups(in: source)), because it is outside the folders that are backed up."
     }
 
     /// What to say if ``isFolderMissing``.
-    func missingFolderText(place: String?) -> String {
-        let place = place.map { " on “\($0)”" } ?? ""
+    func missingFolderText(source: String?) -> String {
+        let place = source.map { " on “\($0)”" } ?? ""
         return
             "This folder is not in this backup\(place). \(reasonMissing(folder)) Another backup may have it: choose one on the left."
     }
 
     /// What to say if a search has found no version of a file.
-    func noVersionsText(of path: String, place: String?) -> String {
+    func noVersionsText(of path: String, source: String?) -> String {
         let mayBeMissed =
             selection?.reasonLeftOut(path, home: home) == nil
             && snapshots?.contains { !$0.isComplete } == true
-        return "No version of this file was found in \(backups(in: place)). \(reasonMissing(path))"
+        return "No version of this file was found in \(backups(in: source)). \(reasonMissing(path))"
             + (mayBeMissed ? " Some backups are incomplete, so they may also have missed it." : "")
     }
 
-    private func backups(in place: String?) -> String {
-        place.map { "the backups on “\($0)”" } ?? "the backups"
+    private func backups(in source: String?) -> String {
+        source.map { "the backups on “\($0)”" } ?? "the backups"
     }
 
     private func reasonMissing(_ path: String) -> String {

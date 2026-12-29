@@ -45,7 +45,7 @@ public final class BackupVolume: Sendable {
     ) {
         var repository = repository
         // It leaves nothing behind that it would have to tidy up.
-        repository.restic.gracePeriod = 2
+        repository.restic.timeToStop = { 2 }
         self.repository = repository
         self.folder = folder
         self.isHidden = isHidden

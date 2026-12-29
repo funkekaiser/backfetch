@@ -234,7 +234,7 @@ struct FinderRestoreTests {
         #expect(model.isFolderMissing && model.items == nil && !model.canRestore)
         #expect(model.problem == nil && model.folder == old)
         #expect(
-            model.missingFolderText(place: "T7").hasPrefix(
+            model.missingFolderText(source: "T7").hasPrefix(
                 "This folder is not in this backup on “T7”. It may be new"))
         await model.open(try #require(model.snapshots?[1]))
         #expect(!model.isFolderMissing && model.items?.isEmpty == false && model.folder == old)
@@ -245,7 +245,7 @@ struct FinderRestoreTests {
         let model = await model("/Volumes/Films/a", isFolder: isFolder)
         #expect(model.isItemOutside && model.versions == nil && model.folder == mac.home)
         #expect(
-            model.outsideText(place: "T7")
+            model.outsideText(source: "T7")
                 == "“a” is not in the backups on “T7”, because it is outside the folders that are backed up."
         )
     }
@@ -256,7 +256,7 @@ struct FinderRestoreTests {
         let path = "\(mac.home)/Downloads/a.zip"
         let model = await model(path, selection: selection)
         #expect(
-            model.noVersionsText(of: path, place: "T7")
+            model.noVersionsText(of: path, source: "T7")
                 == "No version of this file was found in the backups on “T7”. It is left out in the settings."
         )
         // It can be in older backups.
@@ -272,26 +272,35 @@ struct FinderRestoreTests {
         #expect(model.problem == nil && model.versions?.path == "\(mac.home)/a.txt")
     }
 
-    @Test func aRunningRestoreStaysInTheWindow() async throws {
+    private func app() async -> AppModel {
+        await backend.set(.idle(.after((.now, .complete(vanished: [])))))
         let app = AppModel(backend: backend, mac: mac)
+        await app.refresh()
+        return app
+    }
+
+    @Test func aRunningRestoreStaysInTheWindow() async throws {
+        let app = await app()
         let item = FinderItem(path: "\(mac.home)/a.txt", isFolder: false)
-        app.showInRestore(item, selection: nil)
-        #expect(app.restore.item == item)
+        app.restore.open(item, selection: nil, app.destinations)
         await backend.set(isRestoringForEver: true)
-        let restore = app.restore
+        let restore = try #require(app.restore.model)
+        #expect(restore.item == item)
         await restore.load()
         let snapshot = try #require(restore.snapshot)
         let work = Task {
             await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b"))
         }
         while !restore.isRunning { await Task.yield() }
-        app.showInRestore(.init(path: "\(mac.home)/b.txt", isFolder: false), selection: nil)
-        #expect(app.restore === restore)
+        app.restore.open(
+            .init(path: "\(mac.home)/b.txt", isFolder: false), selection: nil, app.destinations)
+        #expect(app.restore.model === restore)
         work.cancel()
         await work.value
         // Closed and opened from the menu, it begins at the top.
-        app.restoreWindowClosed()
-        #expect(app.restore.item == nil)
+        app.restore.close()
+        app.restore.open(app.destinations)
+        #expect(app.restore.model != nil && app.restore.model?.item == nil)
     }
 
     /// The home folder is in it, so "not in the backups" would be wrong.
@@ -306,7 +315,7 @@ struct FinderRestoreTests {
     @Test func incompleteBackupsAreNamedAsAPossibleReason() async {
         let model = await model("\(mac.home)/a.txt")
         #expect(model.snapshots?.contains { !$0.isComplete } == true)
-        let text = model.noVersionsText(of: "\(mac.home)/a.txt", place: "T7")
+        let text = model.noVersionsText(of: "\(mac.home)/a.txt", source: "T7")
         #expect(text.contains("It may be new") && text.contains("backups are incomplete"))
     }
 
@@ -315,35 +324,37 @@ struct FinderRestoreTests {
         let item = FinderItem(path: "\(mac.home)/a.txt", isFolder: false)
         let place = URL(filePath: "/b")
         let missing = RestoreResult.incomplete(missed: [], reason: nil)
+        let app = await app()
         for (work, stays) in [
             (RestoreModel.Work.none, false), (.done(.complete, place), false),
             (.done(missing, place), true), (.stopped(place), true), (.failed("x"), true),
         ] {
             let restore = RestoreModel(backups: backend, mac: mac, work: work)
-            let app = AppModel(backend: backend, mac: mac, restore: restore)
-            app.showInRestore(item, selection: nil)
-            #expect((app.restore === restore) == stays, "\(work)")
+            let choice = RestoreChoice(mac: mac, model: restore, source: app.one)
+            choice.open(item, selection: nil, app.destinations)
+            #expect((choice.model === restore) == stays, "\(work)")
         }
 
-        let app = AppModel(backend: backend, mac: mac)
-        app.showInRestore(TestBackend())
-        let others = app.restore
-        app.showInRestore(item, selection: nil)
-        #expect(app.restore === others)
-        app.restoreWindowClosed()
-        app.showInRestore(item, selection: nil)
-        #expect(app.restore.item == item)
+        app.restore.open(TestBackend())
+        let others = app.restore.model
+        app.restore.open(item, selection: nil, app.destinations)
+        #expect(others != nil && app.restore.model === others)
+        app.restore.close()
+        app.restore.open(item, selection: nil, app.destinations)
+        #expect(app.restore.model?.item == item)
     }
 
     /// The restore would go on without a window, and quitting would not warn about it.
     @Test func aCallWhileTheUserChoosesAFolderChangesNothing() async throws {
-        let app = AppModel(backend: backend, mac: mac)
-        let restore = app.restore
+        let app = await app()
+        app.restore.open(app.destinations)
+        let restore = try #require(app.restore.model)
         await restore.load()
         mac.onPick = {
-            app.showInRestore(.init(path: "/Users/a", isFolder: false), selection: nil)
+            app.restore.open(
+                .init(path: "/Users/a", isFolder: false), selection: nil, app.destinations)
         }
         restore.pickPlaceAndRestore()
-        #expect(app.restore === restore && restore.isRunning)
+        #expect(app.restore.model === restore && restore.isRunning)
     }
 }

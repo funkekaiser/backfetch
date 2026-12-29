@@ -23,41 +23,35 @@ struct TryOutTests {
         let secrets = try #require(backend.secrets as? KeychainStore)
         #expect(secrets.service == "app.backfetch.try-out")
         #expect(secrets.service != KeychainStore().service)
-        #expect(backend.launchJob.name == "app.backfetch.try-out")
-        #expect(backend.launchJob.launchctl.path == "/bin/launchctl")
+        #expect(backend.launchJobs.name == "app.backfetch.try-out")
+        #expect(backend.launchJobs.launchctl.path == "/bin/launchctl")
         #expect(
-            backend.launchJob.environment == [
+            backend.launchJobs.environment == [
                 "BACKFETCH_TEST_FOLDER": folder.path, "BACKFETCH_TEST_REAL_SERVICES": "1",
             ])
         for place in [
-            backend.store.folder, backend.cacheDirectory, backend.launchJob.folder,
-            backend.launchJob.program, URL(filePath: backend.home),
+            backend.root.folder, backend.cacheDirectory, backend.launchJobs.folder,
+            backend.launchJobs.program, URL(filePath: backend.home),
         ] {
             #expect(place.path.hasPrefix("\(folder.path)/"))
         }
     }
 
-    @Test func theSecondPlaceHasTheseNamesToo() throws {
+    /// scripts/try-out.sh finds the jobs by this name when it removes them.
+    @Test func everyJobHasTheNameToo() throws {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
-        let test = TestSurroundings(folder: folder, usesRealServices: true)
-        let (first, second) = (try test.backend(), try test.backend(for: .second))
-        #expect(second.launchJob.name == first.launchJob.name)
-        #expect(second.launchJob.environment == first.launchJob.environment)
-        #expect(second.launchJob.folder == first.launchJob.folder)
-        #expect(second.store.folder.path.hasPrefix("\(first.store.folder.path)/"))
-        // All that scripts/try-out.sh removes.
-        let labels = try [first, second].map {
-            try PropertyListSerialization.propertyList(from: $0.launchJob.jobPlist(), format: nil)
-                as? [String: Any]
-        }.map { $0?["Label"] as? String }
-        #expect(labels == ["app.backfetch.try-out.job", "app.backfetch.try-out.job.second"])
+        let id = UUID()
+        let plist =
+            try PropertyListSerialization.propertyList(
+                from: backend(in: folder).launchJobs.jobPlist(id), format: nil) as? [String: Any]
+        #expect(plist?["Label"] as? String == "app.backfetch.try-out.job.\(id.uuidString)")
     }
 
     /// The tests must not use the real Keychain and launchd by mistake.
     @Test func testsKeepTheirStandIns() throws {
         let backend = try program.backend()
         #expect(!(backend.secrets is KeychainStore))
-        #expect(backend.launchJob.launchctl == folder.appending(path: "launchctl"))
+        #expect(backend.launchJobs.launchctl == folder.appending(path: "launchctl"))
     }
 
     @Test func aHomeFolderThatLeadsElsewhereIsRefused() throws {
@@ -66,7 +60,7 @@ struct TryOutTests {
         #expect(throws: NotMadeUp(path: home.path)) { try backend(in: folder) }
         #expect(throws: NotMadeUp.self) { try program.backend() }
         // The job says so too, and makes no backup.
-        let job = try program.run("run")
+        let job = try program.run("run", UUID().uuidString)
         #expect(job.code != 0 && job.output.contains("made-up files"), "\(job.output)")
 
         // It could lead somewhere later.

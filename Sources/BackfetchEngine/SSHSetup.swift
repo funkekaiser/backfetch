@@ -27,7 +27,15 @@ public struct SSHSetup: Sendable {
     }
 
     /// Writes the pinned host key.
-    public func write(for destination: Destination.SFTP) throws {
+    ///
+    /// - Parameter keyFolder: where our key is, seen from this folder, or nil if it is in it. All servers know the same
+    ///   key, but each has a host key of its own.
+    func write(for destination: Destination.SFTP, keyFolder: String? = nil) throws {
+        if let keyFolder {
+            let link = folder.appending(path: Destination.SFTP.keyFile).path
+            guard symlink("\(keyFolder)/\(Destination.SFTP.keyFile)", link) == 0 || errno == EEXIST
+            else { throw POSIXFailure("symlink") }
+        }
         try Data(destination.knownHosts.utf8)
             .write(to: folder.appending(path: Destination.SFTP.knownHostsFile), options: .atomic)
     }

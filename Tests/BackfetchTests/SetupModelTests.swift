@@ -32,7 +32,7 @@ struct SetupModelTests {
         #expect(
             await backend.calls == [
                 .prepare(.folder(URL(filePath: "/Volumes/Disk/Backfetch/"))), .askForFolders,
-                .recoverySheet(forSetup: true),
+                .newRecoverySheet,
             ])
         typeKey(into: model)
         let typed = model.typed
@@ -42,24 +42,12 @@ struct SetupModelTests {
         #expect(model.problem == nil && mac.isAskedToNotify)
     }
 
-    @Test func aSecondPlaceBacksUpTheSameFiles() async throws {
-        let first = TestBackend()
-        let settings = try DemoData.configuration()
-        await first.set(settings)
-        let model = SetupModel(place: .second, backend: backend, first: first, mac: mac)
-        #expect(!model.steps.contains(.files) && !model.steps.contains(.folders))
-        model.kind = .s3
-        model.s3 = S3Form(
-            endpoint: "https://s3.example.com", bucket: "b", region: "r", keyID: "i", secret: "s")
-        await model.next()
-        #expect(model.step == .space)
-        #expect(
-            await backend.calls.last == .filesSize(try #require(settings.selection)))
-    }
-
-    /// What is backed up stays as it is then.
-    @Test func ifOnlyThePlaceChangesThereAreFewerSteps() async {
-        let model = SetupModel(backend: backend, mac: mac, isChange: true)
+    /// What all destinations share is only asked once.
+    @Test func aFurtherDestinationBacksUpTheSameFiles() async throws {
+        let settings = try BackupSettings.madeUp(DemoData.destinations(2))
+        await backend.set(settings)
+        let model = SetupModel(backend: backend, mac: mac, current: settings)
+        #expect(model.isFurther && model.steps == [.destination, .sheet, .check, .done])
         model.pickFolder()
         await model.next()
         #expect(model.step == .sheet)
@@ -67,9 +55,30 @@ struct SetupModelTests {
         #expect(model.step == .destination && model.sheet == nil)
         for _ in 0..<2 { await model.next() }
         typeKey(into: model)
+        let typed = model.typed
         await model.next()
         #expect(model.step == .done)
         #expect(await !backend.calls.contains(.askForFolders))
+        let selection = try #require(settings.selection)
+        #expect(await backend.calls.last == .finishSetup(typed, selection, sizeLimit: nil))
+    }
+
+    /// All were removed. The settings are still there.
+    @Test func afterTheLastWasRemovedNothingIsAskedAgain() async throws {
+        let settings = try BackupSettings.madeUp([])
+        await backend.set(settings)
+        let model = SetupModel(backend: backend, mac: mac, current: settings)
+        #expect(!model.isFurther && !model.steps.contains(.files))
+        #expect(model.selection == settings.selection)
+    }
+
+    /// The app looks healthy with the new one alone.
+    @Test func afterDamagedSettingsTheOthersAreNotForgotten() async {
+        #expect(DamagedSettings().description.contains("add each of them again"))
+        #expect(DamagedSettings(isOld: true).description.contains("add each of them again"))
+        let model = SetupModel(backend: backend, mac: mac, isAfterDamage: true)
+        #expect(model.reminder?.contains("add each of the others again") == true)
+        #expect(SetupModel(backend: backend, mac: mac).reminder == nil)
     }
 
     @Test func noBackupStartsBeforeTheKeyIsChecked() async {
@@ -238,9 +247,9 @@ struct SetupModelTests {
     /// Setup is finished then and cannot be done again.
     @Test func ifMacOSDoesNotStartTheBackupsSetupStillEndsAndSaysSo() async {
         await backend.set(jobProblem: TestBackend.Failure())
-        var reasons: [String?] = []
+        var finished: [SetupModel.Finished] = []
         let model = SetupModel(
-            backend: backend, mac: mac, onFinish: { reasons.append($0) })
+            backend: backend, mac: mac, onFinish: { finished.append($0) })
         model.pickFolder()
         for _ in 0..<2 { await model.next() }
         await model.askForFolders()
@@ -250,9 +259,9 @@ struct SetupModelTests {
         while !model.isBusy && model.step == .check { await Task.yield() }
         // Closing the window does not lose the message.
         model.cancel()
-        while model.step != .done || reasons.isEmpty { await Task.yield() }
-        #expect(model.problem?.contains("nothing is being backed up yet") == true)
-        #expect(reasons == [model.problem])
+        while model.step != .done || finished.isEmpty { await Task.yield() }
+        #expect(model.problem?.contains("nothing is being backed up there yet") == true)
+        #expect(finished.map(\.jobProblem) == [model.problem])
     }
 
     @Test func opensAnExistingBackupInsteadOfSettingUp() async {
@@ -328,7 +337,7 @@ struct SetupModelTests {
             await backend.set(isWaitingForOwner: true)
             // From the folders, setup goes on by itself.
             model.start { if step == .space { await $0.next() } else { await $0.askForFolders() } }
-            while await !backend.calls.contains(.recoverySheet(forSetup: true)) {
+            while await !backend.calls.contains(.newRecoverySheet) {
                 await Task.yield()
             }
             #expect(model.isBusy && !model.isMeasuring && !model.isAskingForFolders)
@@ -365,11 +374,13 @@ struct SetupModelTests {
     }
 
     /// Measures what is backed up now, which this setup does not ask about.
-    @Test func aNewPlaceGetsALimitOfItsOwn() async throws {
-        var settings = try DemoData.onServer(sizeLimit: 1_000_000_000)
+    @Test func aFurtherDestinationGetsALimitOfItsOwn() async throws {
+        let old = try BackupSettings.madeUp([DemoData.server(sizeLimit: 1_000_000_000)])
+        let model = SetupModel(backend: backend, mac: mac, current: old)
+        // Changed in the settings window since then.
+        var settings = old
         settings.selection?.scope = .everything
         await backend.set(settings)
-        let model = SetupModel(backend: backend, mac: mac, isChange: true)
         fillInStorage(model)
         await model.next()
         #expect(model.step == .space && model.sizeLimit.gigabytes == "5")

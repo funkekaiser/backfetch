@@ -52,6 +52,32 @@ extension ButtonStyle where Self == PillButton {
     static var small: PillButton { PillButton(kind: .small) }
 }
 
+/// A line on a card that can be clicked as a whole.
+struct CardButton: ButtonStyle {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        Card(configuration: configuration)
+    }
+
+    private struct Card: View {
+        var configuration: ButtonStyleConfiguration
+        @State private var isHovered = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 12)
+            configuration.label
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    isHovered || configuration.isPressed ? Palette.selection : Palette.card,
+                    in: shape
+                )
+                .contentShape(shape)
+                .contentShape(.focusEffect, shape)
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
 /// A round button with only a symbol, which needs an `accessibilityLabel`.
 struct RoundButton: ButtonStyle {
     func makeBody(configuration: ButtonStyleConfiguration) -> some View {

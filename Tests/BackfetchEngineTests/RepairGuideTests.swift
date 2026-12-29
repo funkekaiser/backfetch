@@ -40,9 +40,7 @@ extension BackupJobTests {
     }
 
     private func setTurnedOff(_ isOff: Bool) throws {
-        var settings = try configuration()
-        settings.isTurnedOff = isOff ? true : nil
-        try save(settings)
+        try saved.change { $0.isTurnedOff = isOff ? true : nil }
     }
 
     /// Three backups. Only the two older ones have the file "deleted", and "changed" was different in them.

@@ -14,24 +14,21 @@ ROOT=$(pwd -P)
 FILES=$ROOT/build/try-out
 APP=$FILES/Backfetch.app
 PROGRAM=$APP/Contents/MacOS/Backfetch
-# The names of the backup disks. The second one is for a second place.
+# The names of the backup disks. The second one is for a second destination.
 DISKS=("Backfetch Test Disk" "Backfetch Second Disk")
 # Each disk image is on a disk in memory of its own, so that ejecting the backup disk does not delete it, and because
-# setup refuses two places on the same disk.
+# setup refuses two destinations on the same disk.
 MEMORIES=("$FILES/memory" "$FILES/memory-2")
 # As in Sources/Backfetch/Live.swift.
 NAME=app.backfetch.try-out
-JOBS=("gui/$(id -u)/$NAME.job" "gui/$(id -u)/$NAME.job.second")
 
 fail() { echo "STOP: $*" >&2; exit 1; }
 
-is_loaded() {
-  local job
-  for job in "${JOBS[@]}"; do
-    if launchctl print "$job" >/dev/null 2>&1; then return 0; fi
-  done
-  return 1
-}
+# The jobs that launchd has, one for each destination: their names end with the ID of the destination. Also those that
+# have no file any more.
+jobs_of_ours() { launchctl list | awk -v name="$NAME.job" 'index($3, name) == 1 { print $3 }'; }
+
+is_loaded() { [ -n "$(jobs_of_ours)" ]; }
 
 has_key() { security find-generic-password -s "$NAME" >/dev/null 2>&1; }
 
@@ -159,7 +156,7 @@ start() {
 Backfetch is open: look for the dog in the menu bar.
 Made-up home folder: $FILES/home
 Backup disk:         ${DISKS[0]}, in the sidebar of Finder
-For a second place:  ${DISKS[1]}
+For a second backup: ${DISKS[1]}
 TEXT
 }
 
@@ -171,7 +168,7 @@ clean() {
   fi
   # First politely, so that a running backup can end properly. The app goes too, or it would install the job again.
   end_ours TERM 60 || true
-  for job in "${JOBS[@]}"; do launchctl bootout "$job" 2>/dev/null || true; done
+  for job in $(jobs_of_ours); do launchctl bootout "gui/$(id -u)/$job" 2>/dev/null || true; done
   for ((second = 0; second < 70; second++)); do
     is_loaded || break
     sleep 1

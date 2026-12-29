@@ -112,7 +112,7 @@ extension BackupJobTests {
     }
 
     /// Slowly, because the space is measured once a second. After the stop, restic first finishes the files that it is
-    /// just writing. Over one connection that is a single file, which takes 5 of the 10 seconds until restic is killed.
+    /// just writing. Over one connection that is a single file, which takes 5 of the 45 seconds until restic is killed.
     @Test func theBackupStopsBeforeTheDiskIsFull() throws {
         let disk = try setUpOnDisk()
         // The margin is 4 MB.
@@ -149,14 +149,21 @@ extension BackupJobTests {
         #expect(clonefile(scratch.path(of: "repo/data"), clone, 0) == 0)
 
         try scratch.writeRandomFile("source/new", megabytes: 100)
-        let first = try backUp(0)
+        // Slowly, as above: the disk must not be full to the last byte before the backup is stopped, because the
+        // clean-up then cannot even begin.
+        let slowly = """
+            if [ $command = backup ]; then
+              exec '\(scratch.restic().executable.path)' -o local.connections=1 --limit-upload 1000 "$@"
+            fi
+            """
+        let first = try backUp(0, slowly)
         #expect(first.lastAttempt?.outcome == full)
         #expect(first.tidyUpProblem == RepositoryError.spaceDidNotAppear.description)
         let left = try times()
         #expect(left.count < old.count + 30)
         let checks = try count("check")
         for hour: Double in [1, 25, 144] {
-            let outcome = try backUp(hour).lastAttempt?.outcome
+            let outcome = try backUp(hour, slowly).lastAttempt?.outcome
             #expect(outcome == full, "\(String(describing: outcome))")
             #expect(try times() == left)
         }
@@ -455,8 +462,9 @@ extension BackupJobTests {
         // The same repository, seen as a bucket.
         let (server, port) = try Rclone.serve(
             "s3", ["--auth-key", "test-id,test-secret", "."], in: scratch.url)
-        try secrets.add("test-id", for: SecretName.s3KeyID)
-        try secrets.add("test-secret", for: SecretName.s3Secret)
+        let login = secrets.entries(of: id)
+        try login.add("test-id", for: SecretName.s3KeyID)
+        try login.add("test-secret", for: SecretName.s3Secret)
         try expectTheLimitIsKept(
             destination: .s3(
                 try .init(

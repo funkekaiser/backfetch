@@ -5,37 +5,38 @@ import Foundation
 
 struct BackupCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "backup", abstract: "Start a backup now.",
+        commandName: "backup", abstract: "Start a backup to every location now.",
         discussion: "It runs in the background. See how it is going with “backfetch status”.")
 
-    func run() async throws { try await forEachPlace(run) }
+    func run() async throws { try await forEachDestination(run) }
 
-    private func run(_ backend: LiveBackend) async throws {
+    private func run(_ destination: LiveDestination) async throws {
         // Not from the situation: with an unreadable status, only a new backup helps.
-        if try BackupLock.isHeld(in: backend.store) {
-            print("A backup is already running.")
+        if try BackupLock.isHeld(in: destination.store) {
+            print("A backup is already running or waiting for its turn.")
             return
         }
-        try await backend.backUpNow()
+        try await destination.backUpNow()
         print(
-            "The backup starts now, in the background. See how it is going with “backfetch status”."
+            "The backup starts now, in the background. If another one is running, it waits for its turn. See how it is "
+                + "going with “backfetch status”."
         )
     }
 }
 
 struct StopCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "stop", abstract: "Stop the backup that is running.",
+        commandName: "stop", abstract: "Stop all backups that are running or waiting.",
         discussion: "Backups that are stored already stay.")
 
-    func run() async throws { try await forEachPlace(run) }
+    func run() async throws { try await forEachDestination(run) }
 
-    private func run(_ backend: LiveBackend) async throws {
-        guard try BackupLock.isHeld(in: backend.store) else {
+    private func run(_ destination: LiveDestination) async throws {
+        guard try BackupLock.isHeld(in: destination.store) else {
             print("No backup is running.")
             return
         }
-        try await backend.stop()
+        try await destination.stop()
         print("The backup is being stopped. That can take up to a minute.")
     }
 }
@@ -44,10 +45,10 @@ struct StatusCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "status", abstract: "Show how your backups are doing.")
 
-    func run() async throws { try await forEachPlace(run) }
+    func run() async throws { try await forEachDestination(run) }
 
-    private func run(_ backend: LiveBackend) async throws {
-        let situation = try await backend.situation()
+    private func run(_ destination: LiveDestination) async throws {
+        let situation = try await destination.situation()
         print(situation.title(now: .now))
         print(shown(situation.details(now: .now), home: Live.home))
         if situation.isDamaged { print("How to repair damaged backups: \(Status.repairGuide)") }

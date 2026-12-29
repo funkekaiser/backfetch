@@ -18,7 +18,7 @@ enum WindowStart {
         do {
             let backend = try Live.backend()
             run(
-                backend: backend, second: try Live.backend(for: .second),
+                backend: backend,
                 mac: RealMac(home: backend.home, showsNotifications: Live.showsNotifications),
                 newVersion: NewVersion(current: AppVersion.number))
         } catch {
@@ -32,13 +32,9 @@ enum WindowStart {
         }
     }
 
-    /// - Parameter second: for the second place, also while there is none.
-    static func run(backend: any Backend, second: any Backend, mac: any Mac, newVersion: NewVersion)
-        -> Never
-    {
+    static func run(backend: any Backend, mac: any Mac, newVersion: NewVersion) -> Never {
         let app = NSApplication.shared
-        let controller = AppController(
-            backend: backend, second: second, mac: mac, newVersion: newVersion)
+        let controller = AppController(backend: backend, mac: mac, newVersion: newVersion)
         app.delegate = controller
         // Only in the menu bar, not in the Dock.
         app.setActivationPolicy(.accessory)

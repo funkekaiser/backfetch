@@ -4,14 +4,14 @@ import Foundation
 
 /// Where the parts of Backfetch are on this Mac.
 enum Live {
-    /// What the app and the Terminal commands work with, for one place. Creates our folder if it is not there yet.
-    static func backend(for place: Place = .first) throws -> LiveBackend {
+    /// What the app and the Terminal commands work with. Creates our folder if it is not there yet.
+    static func backend() throws -> LiveBackend {
         #if DEBUG
             // Never the real settings, not even by mistake.
             guard let test = TestSurroundings.current else { throw NoTestFolder() }
-            return try test.backend(for: place)
+            return try test.backend()
         #else
-            return try realBackend(for: place)
+            return try realBackend()
         #endif
     }
 
@@ -23,15 +23,14 @@ enum Live {
         return NSHomeDirectory()
     }
 
-    private static func realBackend(for place: Place) throws -> LiveBackend {
+    private static func realBackend() throws -> LiveBackend {
         let app = Bundle.main.bundleURL
         return LiveBackend(
-            place: place,
-            store: try JSONStore(folder: .applicationSupportDirectory.appending(path: "Backfetch")),
+            root: try JSONStore(folder: .applicationSupportDirectory.appending(path: "Backfetch")),
             secrets: KeychainStore(),
             restic: app.appending(path: "Contents/Helpers/restic"),
             cacheDirectory: .cachesDirectory.appending(path: "Backfetch"),
-            launchJob: LaunchJob(
+            launchJobs: LaunchJobs(
                 program: app.appending(path: "Contents/MacOS/Backfetch"),
                 folder: .libraryDirectory.appending(path: "LaunchAgents")),
             home: home, confirmOwner: OwnerCheck.ask)
@@ -79,32 +78,32 @@ enum Live {
 
         var home: String { folder.appending(path: "home").path }
 
-        func backend(for place: Place = .first) throws -> LiveBackend {
+        func backend() throws -> LiveBackend {
             try checkHome()
-            let store = try JSONStore(folder: folder.appending(path: "Application Support"))
+            let root = try JSONStore(folder: folder.appending(path: "Application Support"))
             return LiveBackend(
-                place: place, store: store,
+                root: root,
                 secrets: usesRealServices
-                    ? KeychainStore(service: Self.tryOutName) : TestSecrets(store: store),
+                    ? KeychainStore(service: Self.tryOutName) : TestSecrets(store: root),
                 restic: folder.appending(path: "restic"),
                 cacheDirectory: folder.appending(path: "cache"),
-                launchJob: launchJob, home: home, confirmOwner: {})
+                launchJobs: launchJobs, home: home, confirmOwner: {})
         }
 
-        private var launchJob: LaunchJob {
-            var job = LaunchJob(
+        private var launchJobs: LaunchJobs {
+            var jobs = LaunchJobs(
                 program: folder.appending(path: "Backfetch.app/Contents/MacOS/Backfetch"),
                 // Not the folder that launchd reads at login, so a forgotten try-out ends at the next logout.
                 folder: folder.appending(path: "LaunchAgents"))
             if usesRealServices {
-                job.name = Self.tryOutName
-                job.environment = [
+                jobs.name = Self.tryOutName
+                jobs.environment = [
                     "BACKFETCH_TEST_FOLDER": folder.path, "BACKFETCH_TEST_REAL_SERVICES": "1",
                 ]
             } else {
-                job.launchctl = folder.appending(path: "launchctl")
+                jobs.launchctl = folder.appending(path: "launchctl")
             }
-            return job
+            return jobs
         }
 
         /// Refuses a "home" that is a link, or that is or contains the real home folder.

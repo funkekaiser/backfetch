@@ -69,6 +69,67 @@ struct SituationTests {
         #expect(situation.dog(now: now) == dog)
     }
 
+    /// It can take days, for example behind a long first backup to another destination.
+    @Test func whileItWaitsForItsTurnOnlyRealProblemsAreProblems() {
+        func waiting(_ before: Status) -> Situation { .running(.init(phase: .waiting), before) }
+        let complete = Status.Outcome.complete(vanished: [])
+        let fine = waiting(status((5, complete)))
+        #expect(fine.isWaiting && fine.dog(now: now) == .asleep)
+        #expect(fine.title(now: now) == "Waiting for its turn")
+        #expect(
+            fine.words(now: now)
+                == "Another backup is running. This one starts by itself when that has ended.")
+        // Before the first one, nothing has gone wrong yet.
+        #expect(waiting(Status()).dog(now: now) == .asleep)
+        for before in [status((80, complete)), status((5, complete), (1, .failed(reason: "no")))] {
+            #expect(waiting(before).dog(now: now) == .needsAttention)
+            #expect(waiting(before).words(now: now).hasSuffix(before.summary(now: now)))
+        }
+        #expect(waiting(status((80, complete))).words(now: now).contains("overdue"))
+        #expect(!Situation.running(nil, Status()).isWaiting && !Situation.idle(Status()).isWaiting)
+    }
+
+    /// For example because another destination hangs. The first backup itself may take days.
+    @Test func aFirstBackupThatWaitsForDaysIsAProblem() {
+        for (days, isOverdue) in [(0.0, false), (2.9, false), (3.1, true), (14, true)] {
+            let status = Status().shown(addedOn: now - days * 86_400, now: now)
+            let waiting = Situation.running(.init(phase: .waiting), status)
+            #expect(waiting.needsAttention(now: now) == isOverdue, "\(days)")
+            #expect(waiting.dog(now: now) == (isOverdue ? .needsAttention : .asleep))
+            #expect(waiting.words(now: now).contains("The first one is overdue.") == isOverdue)
+            for phase in [BackupProgress.Phase.preparing, .backingUp] {
+                let running = Situation.running(.init(phase: phase), status)
+                #expect(!running.needsAttention(now: now) && running.dog(now: now) == .backingUp)
+            }
+        }
+        // After the first one, its own date counts.
+        let tried = status((1, .complete(vanished: [])))
+        #expect(tried.shown(addedOn: now - 30 * 86_400, now: now) == tried)
+    }
+
+    /// Only a disk that is connected waits for its turn.
+    @Test(arguments: [BackupProgress.Phase.waiting, .preparing, .backingUp])
+    func whatHasFoundItsDiskDoesNotAskForIt(phase: BackupProgress.Phase) {
+        let complete = Status.Outcome.complete(vanished: [])
+        var damaged = status((120, complete), (1, .waitingForDisk))
+        damaged.damage = "pack x"
+        for before in [
+            status((120, complete), (1, .waitingForDisk)), status((1, .waitingForDisk)),
+            status((120, complete), (5, .failed(reason: "Broken.")), (1, .waitingForDisk)), damaged,
+        ] {
+            let running = Situation.running(.init(phase: phase), before)
+            #expect(!running.words(now: now).contains("Connect the backup disk"))
+            #expect(!running.details(now: now).contains("Connect the backup disk"))
+            #expect(Situation.idle(before).words(now: now).contains("Connect the backup disk"))
+            #expect(
+                running.details(now: now).contains("Last complete backup: 5 days ago.")
+                    == (before.lastComplete != nil))
+            #expect(
+                running.details(now: now).contains("Broken.")
+                    == before.summary(now: now).contains("Broken."))
+        }
+    }
+
     @Test func saysHowFarItIs() {
         let counters = BackupMessage.Progress(
             filesDone: 0, totalFiles: 5000, bytesDone: 0, totalBytes: 3_200_000_000,
@@ -122,7 +183,7 @@ struct SituationTests {
     private static let damage =
         "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
     private static let damageDetails =
-        damage + " You can choose another place for new backups in Settings. "
+        damage + " You can add another backup location in Settings. "
 
     /// Damage alone would sound as if new backups were still being made.
     @Test func damageDoesNotHideThatThereAreNoNewBackups() {

@@ -15,7 +15,7 @@ the same program as the app.
 | A source is missing at the start | exit 3, named only as plain text: "/path does not exist, skipping" | same check as the first row |
 | A temporary file vanishes while restic counts files | error with `during: scan`, exit 0 | ignore scan errors; the backup itself reports real ones |
 | A folder inside a source vanishes | often nothing | cannot be told from a normal deletion |
-| A file changes while it is read | saved as a mixture, no message | check disk images and the like, say so for the rest in the README |
+| A file changes while it is read | saved as a mixture, no message | check disk images and the like, say so for the rest in [limits.md](limits.md) |
 
 A disk mounted normally under `/Volumes` is safe from the second row: restic exits with 1.
 

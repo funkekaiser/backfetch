@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import BackfetchEngine
@@ -74,5 +75,93 @@ struct BackupLockTests {
         }
         defer { close(copy) }
         #expect(throws: Never.self) { try BackupLock.run(in: store) {} }
+    }
+
+    // MARK: - Taking turns
+
+    private func turn<T>(
+        onWait: () -> Void = {}, shouldStop: () -> String? = { nil }, _ body: () throws -> T
+    ) throws -> T? {
+        try BackupLock.inTurn(in: store, onWait: onWait, shouldStop: shouldStop, body)
+    }
+
+    /// A class, because Swift 6.3 does not let several tasks use local atomics.
+    private final class Counters: Sendable {
+        let inside = Atomic(0)
+        let most = Atomic(0)
+        let turns = Atomic(0)
+    }
+
+    @Test func onlyOneHasItsTurnAndAllGetOne() async throws {
+        let counters = Counters()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<5 {
+                group.addTask { [store] in
+                    try await onOwnThread { _ in
+                        _ = try BackupLock.inTurn(
+                            in: store, onWait: {}, shouldStop: { nil }
+                        ) {
+                            let now = counters.inside.add(1, ordering: .sequentiallyConsistent)
+                                .newValue
+                            counters.most.max(now, ordering: .sequentiallyConsistent)
+                            usleep(50_000)
+                            counters.inside.subtract(1, ordering: .sequentiallyConsistent)
+                            counters.turns.add(1, ordering: .sequentiallyConsistent)
+                        }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(counters.most.load(ordering: .relaxed) == 1)
+        #expect(counters.turns.load(ordering: .relaxed) == 5)
+    }
+
+    @Test func whoeverHasToWaitIsToldOnceAndCanBeStopped() throws {
+        var waits = 0
+        #expect(try turn(onWait: { waits += 1 }, { 1 }) == 1)
+        #expect(waits == 0)
+        try turn {
+            var asked = 0
+            let result = try turn(
+                onWait: { waits += 1 },
+                shouldStop: {
+                    asked += 1
+                    return asked == 3 ? "enough" : nil
+                }, { Issue.record("ran twice") })
+            #expect(result == nil && waits == 1 && asked == 3)
+        }
+        #expect(try turn { 2 } == 2)
+    }
+
+    /// The jobs of two destinations can both be there while one waits for the other.
+    @Test func theTurnIsAnotherLockThanTheOneOfADestination() throws {
+        try BackupLock.run(in: store) {
+            let isHeld = try turn { try BackupLock.isHeld(in: store) }
+            #expect(isHeld == true)
+        }
+        try turn {
+            let isHeld = try BackupLock.isHeld(in: store)
+            #expect(!isHeld)
+        }
+    }
+
+    /// However a program ends, the next one can go on at once.
+    @Test func aKilledProgramLetsGoOfItsTurn() throws {
+        let path = scratch.url.appending(path: BackupLock.turnFile).path
+        let ready = scratch.url.appending(path: "ready").path
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/perl")
+        process.arguments = [
+            "-e",
+            "use Fcntl ':flock'; open(F, '>>', $ARGV[0]); flock(F, LOCK_EX); open(R, '>', $ARGV[1]); close(R); sleep",
+            path, ready,
+        ]
+        try process.run()
+        while !FileManager.default.fileExists(atPath: ready) { usleep(20_000) }
+        #expect(try turn(shouldStop: { "busy" }, {}) == nil)
+        kill(process.processIdentifier, SIGKILL)
+        process.waitUntilExit()
+        #expect(try turn(shouldStop: { "busy" }, {}) != nil)
     }
 }

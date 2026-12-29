@@ -4,9 +4,11 @@ import Foundation
 
 /// One backup from start to end. This is what the background job runs.
 public struct BackupJob: Sendable {
-    /// The folder of the place, with the configuration, the status and the lock.
-    public var store: JSONStore
-    /// Where the recovery key and the storage keys are.
+    /// Our own folder, with the settings.
+    public var root: JSONStore
+    /// The destination in the list to which the backup goes.
+    public var id: UUID
+    /// Where the recovery key and the logins of all destinations are.
     public var secrets: any SecretStore
     /// The restic program.
     public var restic: URL
@@ -14,8 +16,6 @@ public struct BackupJob: Sendable {
     public var cacheDirectory: URL
     /// The full path of the home folder, for the ``Selection`` in the settings.
     public var home: String
-    /// Where the backup goes. Folder and secrets are those of this place.
-    public var place: Place
 
     var iCloud = FileSystem.real
     var eviction = Eviction()
@@ -38,73 +38,108 @@ public struct BackupJob: Sendable {
 
     /// Creates a job. Nothing is started yet.
     public init(
-        store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String,
-        place: Place = .first
+        root: JSONStore, id: UUID, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
+        home: String
     ) {
-        self.store = store
+        self.root = root
+        self.id = id
         self.secrets = secrets
         self.restic = restic
         self.cacheDirectory = cacheDirectory
         self.home = home
-        self.place = place
     }
 
-    private var settings: SavedSettings { SavedSettings(store: store, place: place) }
+    private var saved: SavedSettings { SavedSettings(root: root) }
+    private var store: JSONStore { saved.store(of: id) }
 
-    /// Makes a backup, now and then tidies up, and saves the status. Blocks the calling thread.
+    /// Waits for its turn, makes a backup, now and then tidies up, and saves the status. Blocks the calling thread.
     ///
-    /// Throws only if no attempt was made or its result could not be saved: when another backup is
-    /// running, or when our own files cannot be read or written. Everything else is an outcome.
+    /// Throws only if no attempt was made or its result could not be saved: when another job for this destination is
+    /// there, or when our own files cannot be read or written. Everything else is an outcome.
     ///
     /// - Parameters:
     ///   - onProgress: gets each new phase and restic's counters. Never called twice at the same time.
     ///   - shouldStop: asked about once a second, from several threads. A returned reason stops the backup,
-    ///     which has then failed. Once there is a snapshot, it only stops the tidy-up, unless
-    ///     the destination no longer answers.
+    ///     which has then failed. While it waits for its turn, that is no attempt, so the status stays as it was. Once
+    ///     there is a snapshot, it only stops the tidy-up, unless the destination no longer answers.
     public func run(
         onProgress: @escaping @Sendable (BackupProgress) -> Void = { _ in },
         shouldStop: @escaping @Sendable () -> String? = { nil }
     ) throws -> Status {
-        let start = now()
+        let asked = now()
         let stop = StopRequest(grace: stopGrace, shouldStop)
-        return try BackupLock.run(in: store) {
+        // First, so that no folder is made for a destination that is not in the list.
+        _ = try configuration()
+        return try BackupLock.run(in: saved.createStore(of: id)) {
             let progress = ProgressReport(store: store, onProgress: onProgress)
             defer { progress.end() }
-            progress.enter(.preparing)
-            var status = try readStatus(now: start)
-            guard let configuration = try settings.forBackup() else { throw NotSetUp() }
-            // In case launchd still has the job.
-            if configuration.isTurnedOff == true { throw TurnedOff() }
-
-            let backup: FinishedBackup?
-            var attempt = Status.Attempt(start: start, end: start, outcome: .waitingForDisk)
-            do {
-                backup = try backUp(
-                    configuration, start: start, status: &status, progress: progress, stop: stop)
-                if let backup {
-                    attempt.outcome = .init(backup.result, isDamaged: status.damage != nil)
-                }
-            } catch RepositoryError.restic(.stopped, let reason?) {
-                backup = nil
-                attempt.outcome = .failed(reason: reason)
-            } catch {
-                backup = nil
-                attempt.outcome = .failed(reason: "\(error)")
+            // It can have been removed a moment ago.
+            if case .folder(let folder) = try configuration().destination,
+                case .notConnected? = try? Volumes.locate(folder)
+            {
+                // Without waiting, because there is nothing to wait for.
+                let time = now()
+                return try save(
+                    readStatus(now: time),
+                    with: .init(asked: asked, start: time, end: time, outcome: .waitingForDisk))
             }
-            if case .failed(let reason) = attempt.outcome, stop.now() == nil {
-                attempt.outcome = .failed(
-                    reason: Self.explanation(reason, at: configuration.destination))
+            let status = try BackupLock.inTurn(
+                in: root, onWait: { progress.enter(.waiting) }, shouldStop: stop.now
+            ) {
+                progress.enter(.preparing)
+                return try takeTurn(asked: asked, progress: progress, stop: stop)
             }
-            attempt.end = now()
-            // Now, because the tidy-up can take hours, and this run could be cut short in it.
-            try save(status, with: attempt)
-            if let backup {
-                finish(
-                    backup, configuration, status: &status, attempt: &attempt, progress: progress,
-                    stop: stop)
-            }
-            return try save(status, with: attempt)
+            return try status ?? readStatus(now: now())
         }
+    }
+
+    /// As the settings are now. The user can have changed them during the wait.
+    private func configuration() throws -> Configuration {
+        guard let settings = try saved.current() else { throw NotSetUp() }
+        guard let destination = settings[id: id] else { throw UnknownDestination() }
+        // In case launchd still has the job.
+        if settings.isTurnedOff == true { throw TurnedOff() }
+        return settings.configuration(for: destination)
+    }
+
+    /// The backup and everything that belongs to it. No other backup runs meanwhile.
+    private func takeTurn(
+        asked: Date, progress: ProgressReport, stop: StopRequest
+    ) throws -> Status {
+        let configuration = try configuration()
+        // Only now, because files can change during the wait.
+        let start = now()
+        var status = try readStatus(now: start)
+
+        let backup: FinishedBackup?
+        var attempt = Status.Attempt(
+            asked: asked, start: start, end: start, outcome: .waitingForDisk)
+        do {
+            backup = try backUp(
+                configuration, start: start, status: &status, progress: progress, stop: stop)
+            if let backup {
+                attempt.outcome = .init(backup.result, isDamaged: status.damage != nil)
+            }
+        } catch RepositoryError.restic(.stopped, let reason?) {
+            backup = nil
+            attempt.outcome = .failed(reason: reason)
+        } catch {
+            backup = nil
+            attempt.outcome = .failed(reason: "\(error)")
+        }
+        if case .failed(let reason) = attempt.outcome, stop.now() == nil {
+            attempt.outcome = .failed(
+                reason: Self.explanation(reason, at: configuration.destination))
+        }
+        attempt.end = now()
+        // Now, because the tidy-up can take hours, and this run could be cut short in it.
+        try save(status, with: attempt)
+        if let backup {
+            finish(
+                backup, configuration, status: &status, attempt: &attempt, progress: progress,
+                stop: stop)
+        }
+        return try save(status, with: attempt)
     }
 
     /// The reason for the user. If the disk was pulled out, that is the reason, and restic only complains about
@@ -125,7 +160,7 @@ public struct BackupJob: Sendable {
         } catch is UnreadableFile {
             let record = try? store.read(Status.CheckRecord.self, from: FileName.status)
             let status = record.map(Status.init) ?? Status()
-            try store.putAside(FileName.status, now: now)
+            try store.keepCopy(of: FileName.status, now: now)
             // Now, because this run could be cut short.
             try store.write(status, to: FileName.status)
             return status
@@ -167,15 +202,13 @@ public struct BackupJob: Sendable {
         _ configuration: Configuration, start: Date, status: inout Status,
         progress: ProgressReport, stop: StopRequest
     ) throws -> FinishedBackup? {
-        // Before anything else: restic would remove the lock of a backup that runs on another Mac with the
-        // same name, or in another account, and `prune` would then delete what it has just saved.
-        guard try configuration.host == ThisMac.id() else { throw SettingsFromElsewhere() }
         let configuration = try applyingSelection(of: configuration, stop: stop)
         try configuration.validate()
-        var connection = Connection(
-            store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
+        var connection = try saved.connection(
+            to: id, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
         connection.shouldStop = stop.now
         guard var repository = try connection.repository(for: configuration) else { return nil }
+        repository.restic.timeToStop = stop.timeLeft
         // For the short steps that finish the backup. All others use `stoppable`.
         repository.shouldStop = stop.afterGrace
         // Said explicitly, so that it is the folder whose free space we look at.
@@ -400,7 +433,7 @@ public struct BackupJob: Sendable {
         _ scan: ICloudScan, _ repository: Repository, parent: String?
     ) throws -> (leftOut: [MissedItem], isDownloading: Bool) {
         var plan = DownloadPlan(
-            files: scan.files, freeSpace: freeSpace(), isShared: settings.other.isInUse)
+            files: scan.files, freeSpace: freeSpace())
         let candidates = plan.filesToLookUp.map(\.path)
         if let parent, !candidates.isEmpty {
             plan.skipUnchanged(since: try repository.files(candidates, in: parent))
@@ -413,7 +446,7 @@ public struct BackupJob: Sendable {
 
 /// Names of the files in our folder.
 public enum FileName {
-    /// The ``Configuration``.
+    /// The ``BackupSettings``.
     public static let config = "config.json"
     /// The ``Status``.
     public static let status = "status.json"
@@ -447,6 +480,9 @@ public struct TurnedOff: Error, CustomStringConvertible {
 
 /// There is no configuration yet.
 public struct NotSetUp: Error, CustomStringConvertible {
+    /// Creates the error.
+    public init() {}
+
     /// For the user.
     public var description: String { "Backfetch is not set up yet." }
 }

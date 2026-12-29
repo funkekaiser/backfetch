@@ -3,9 +3,9 @@ import SwiftUI
 
 /// What the last backup missed, with the reason for each, and all that is known about damage.
 struct DetailsView: View {
-    var model: AppModel
+    var model: DestinationModel
     var settings: SettingsModel
-    var title = AppWindow.details.title
+    var title = "Details"
 
     var body: some View {
         WindowFrame(title: title) {

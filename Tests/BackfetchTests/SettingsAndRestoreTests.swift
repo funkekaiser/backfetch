@@ -10,7 +10,7 @@ struct SettingsModelTests {
     private let mac = TestMac()
 
     @Test func leavesOutAllOrNothing() async throws {
-        await backend.set(try DemoData.configuration())
+        await backend.set(try .madeUp(DemoData.destinations(1)))
         let model = SettingsModel(backend: backend, mac: mac)
         await model.load()
         let before = model.leftOut
@@ -28,7 +28,7 @@ struct SettingsModelTests {
     }
 
     @Test func aChangeThatIsNotSavedIsNotShown() async throws {
-        await backend.set(try DemoData.configuration())
+        await backend.set(try .madeUp(DemoData.destinations(1)))
         await backend.set(isFailing: true)
         let model = SettingsModel(backend: backend, mac: mac)
         await model.load()
@@ -38,7 +38,7 @@ struct SettingsModelTests {
     }
 
     @Test func switchesBetweenMyFilesAndEverything() async throws {
-        await backend.set(try DemoData.configuration())
+        await backend.set(try .madeUp(DemoData.destinations(1)))
         let model = SettingsModel(backend: backend, mac: mac)
         await model.load()
         let leftOut = model.leftOut
@@ -67,7 +67,7 @@ struct SettingsModelTests {
     }
 
     @Test func aChoiceThatIsNotSavedIsNotShown() async throws {
-        await backend.set(try DemoData.configuration())
+        await backend.set(try .madeUp(DemoData.destinations(1)))
         await backend.set(isFailing: true)
         let model = SettingsModel(backend: backend, mac: mac)
         await model.load()
@@ -81,15 +81,21 @@ struct SettingsModelTests {
         #expect(await backend.configuration?.opensAtLogin == false)
     }
 
-    @Test func theSizeLimitIsOnlyForServersAndIsChanged() async throws {
-        await backend.set(try DemoData.configuration())
-        let model = SettingsModel(backend: backend, mac: mac)
-        #expect(!model.needsSizeLimit)
-        await model.load()
-        #expect(!model.needsSizeLimit)
+    // MARK: One destination
 
-        await backend.set(try DemoData.onServer(sizeLimit: nil))
-        await model.load()
+    /// The app with these destinations.
+    private func app(_ destinations: [SavedDestination]) async throws -> AppModel {
+        await backend.set(try .madeUp(destinations))
+        await backend.set(.idle(.after((.now - 60, .failed(reason: "No key.")))))
+        let app = AppModel(backend: backend, mac: mac)
+        await app.refresh()
+        return app
+    }
+
+    @Test func theSizeLimitIsOnlyForServersAndIsChanged() async throws {
+        let app = try await app([DemoData.disk(), DemoData.server(sizeLimit: nil)])
+        #expect(!DestinationSettings(app.destinations[0], in: app).needsSizeLimit)
+        let model = DestinationSettings(app.destinations[1], in: app)
         #expect(model.needsSizeLimit && model.sizeLimit == nil)
         model.editSizeLimit()
         #expect(!model.canSaveSizeLimit)
@@ -97,7 +103,8 @@ struct SettingsModelTests {
         #expect(model.newSizeLimit?.gigabytes == "5")
         await model.saveSizeLimit()
         #expect(model.sizeLimit == 5_000_000_000 && model.newSizeLimit == nil)
-        #expect(await backend.configuration?.sizeLimit == 5_000_000_000)
+        #expect(
+            await backend.configuration?.destinations.map(\.sizeLimit) == [nil, 5_000_000_000])
 
         // The one in force is not replaced by a suggestion.
         await backend.set(filesSize: 6_000_000_000)
@@ -114,9 +121,8 @@ struct SettingsModelTests {
 
     /// The window with missed files can leave one out while the settings are open.
     @Test func theLimitIsSuggestedForWhatIsBackedUpNow() async throws {
-        await backend.set(try DemoData.onServer(sizeLimit: 1))
-        let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
+        let app = try await app([DemoData.server(sizeLimit: 1)])
+        let model = DestinationSettings(app.one, in: app)
         let changed = Selection(scope: .everything)
         try await backend.change(changed)
         model.editSizeLimit()
@@ -125,10 +131,9 @@ struct SettingsModelTests {
     }
 
     @Test func aLimitCanBeSavedWhileTheFilesAreMeasured() async throws {
-        await backend.set(try DemoData.onServer(sizeLimit: nil))
+        let app = try await app([DemoData.server(sizeLimit: nil)])
         await backend.set(isMeasuringForEver: true)
-        let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
+        let model = DestinationSettings(app.one, in: app)
         model.editSizeLimit()
         model.newSizeLimit?.gigabytes = "300"
         #expect(model.isMeasuring && model.canSaveSizeLimit)
@@ -137,43 +142,72 @@ struct SettingsModelTests {
     }
 
     @Test func pastedKeysMayHaveSpacesAround() async throws {
-        let storage = try Destination.S3(
-            endpoint: "https://s3.example.com", bucket: "backup", prefix: nil, region: "eu")
-        await backend.set(
-            Configuration(
-                destination: .s3(storage), repositoryID: "a", host: "b", selection: Selection()))
-        let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
-        model.isEnteringKeys = true
-        model.typedKey = backend.key.text
+        let app = try await app([DemoData.disk(), DemoData.cloud()])
+        #expect(!DestinationSettings(app.destinations[0], in: app).hasS3Login)
+        let model = DestinationSettings(app.destinations[1], in: app)
+        #expect(model.hasS3Login)
+        model.isEnteringLogin = true
         model.s3KeyID = " \n"
         model.s3Secret = "secret\n"
-        #expect(!model.canSaveKeys)
+        #expect(!model.canSaveLogin)
         model.s3KeyID = " id "
-        await model.saveKeys(for: AppModel(backend: backend, mac: mac))
-        #expect(await backend.calls == [.enterKeysAgain(S3Keys(id: "id", secret: "secret"))])
-        #expect(!model.isEnteringKeys && model.typedKey.isEmpty && model.s3Secret.isEmpty)
+        await model.saveLogin()
+        let keys = S3Keys(id: "id", secret: "secret")
+        // Only there, and the saved recovery key stays.
+        #expect(await backend.calls == [.enterKeysAgain(nil, keys), .backUpNow])
+        #expect(await backend.calls(for: app.destinations[0].id).isEmpty)
+        #expect(!model.isEnteringLogin && model.s3KeyID.isEmpty && model.s3Secret.isEmpty)
+    }
+
+    /// If macOS lets the app read neither, each alone could not be tried.
+    @Test func bothLostKeysAreEnteredTogether() async throws {
+        let app = try await app([DemoData.cloud()])
+        let model = DestinationSettings(app.one, in: app)
+        model.isEnteringLogin = true
+        (model.s3KeyID, model.s3Secret, model.typedKey) = ("id", "secret", backend.key.text)
+        await model.saveLogin()
+        let keys = S3Keys(id: "id", secret: "secret")
+        #expect(await backend.calls == [.enterKeysAgain(backend.key, keys), .backUpNow])
+        #expect(model.typedKey.isEmpty)
     }
 
     /// Otherwise the menu would go on asking for the key until the next hour.
-    @Test func afterTheKeyWasEnteredAgainABackupStarts() async throws {
-        await backend.set(try DemoData.configuration())
-        await backend.set(.idle(.after((.now - 60, .failed(reason: "No key.")))))
-        let app = AppModel(backend: backend, mac: mac)
-        await app.refresh()
+    @Test func afterTheKeyWasEnteredAgainABackupStartsEverywhere() async throws {
+        let app = try await app(DemoData.destinations(3))
         #expect(app.needsAttention)
+        let ids = app.destinations.map(\.id)
         let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
-        model.isEnteringKeys = true
+        model.isEnteringKey = true
         model.typedKey = backend.key.text
-        await backend.set(isFailing: true)
-        await model.saveKeys(for: app)
-        #expect(model.problem != nil)
-        await backend.set(isFailing: false)
-        await model.saveKeys(for: app)
-        let entered = TestBackend.Call.enterKeysAgain(nil)
-        #expect(await backend.calls == [entered, entered, .backUpNow])
-        #expect(app.title == "Starting")
+        await backend.set(failing: Set(ids))
+        await model.saveKey(for: app)
+        #expect(model.problem == "It did not work." && model.isEnteringKey)
+        #expect(await backend.calls.count == 3)
+        // One that can be reached is enough, because the key is the same.
+        await backend.set(failing: [ids[0]])
+        await model.saveKey(for: app)
+        #expect(model.problem == nil && !model.isEnteringKey && model.typedKey.isEmpty)
+        let entered = TestBackend.Call.enterKeysAgain(backend.key, nil)
+        #expect(await backend.calls(for: ids[0]) == [entered, entered, .backUpNow])
+        #expect(await backend.calls(for: ids[1]) == [entered, entered, .backUpNow])
+        #expect(await backend.calls(for: ids[2]) == [entered, .backUpNow])
+    }
+
+    @Test func theDetailsFollowTheChoiceAndTheList() async throws {
+        let app = try await app(DemoData.destinations(3))
+        let choice = DestinationChoice()
+        choice.update(app)
+        #expect(choice.settings == nil)
+        choice.id = app.destinations[1].id
+        choice.update(app)
+        #expect(choice.settings?.destination === app.destinations[1])
+        await app.remove(app.destinations[1])
+        choice.update(app)
+        #expect(choice.settings == nil && choice.id == nil)
+        // The only one needs no click.
+        await app.remove(app.destinations[0])
+        choice.update(app)
+        #expect(choice.settings?.destination === app.one && choice.id == app.one.id)
     }
 
     @Test func theBuiltInListNamesEverything() {

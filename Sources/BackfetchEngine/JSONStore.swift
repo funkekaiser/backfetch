@@ -68,11 +68,23 @@ public struct JSONStore: Sendable {
         try Self.flush(descriptor)
     }
 
-    /// Renames a file that cannot be used, so that it is out of the way but not lost.
-    func putAside(_ name: String, now: Date) throws {
+    /// Whether there is anything with this name.
+    func has(_ name: String) throws -> Bool {
+        var info = stat()
+        if lstat(folder.appending(path: name).path, &info) == 0 { return true }
+        guard errno == ENOENT else { throw POSIXFailure("lstat") }
+        return false
+    }
+
+    /// Keeps a file that cannot be used under another name as well, before a new one takes its place. It stays where
+    /// it is until then, so that it never seems to be missing.
+    func keepCopy(of name: String, now: Date) throws {
         let time = now.formatted(.iso8601.dateSeparator(.omitted).timeSeparator(.omitted))
         let file = folder.appending(path: name).path
-        guard rename(file, "\(file).unreadable-\(time)") == 0 else { throw POSIXFailure("rename") }
+        let copy = "\(file).unreadable-\(time)"
+        if link(file, copy) == 0 || errno == EEXIST { return }
+        // Something that is not even a file, such as a link that leads nowhere.
+        guard rename(file, copy) == 0 else { throw POSIXFailure("rename") }
     }
 
     /// Removes a file. It is fine if there is none.

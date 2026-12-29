@@ -139,8 +139,9 @@ public struct BackupJob: Sendable {
                 reason: Self.explanation(reason, at: configuration.destination))
         }
         attempt.end = now()
-        // Now, because the tidy-up can take hours, and this run could be cut short in it.
-        try save(status, with: attempt)
+        // Now, because the tidy-up can take hours, and this run could be cut short in it. If that fails, the snapshot
+        // still needs its label, and the last save reports the problem.
+        _ = try? save(status, with: attempt)
         if let backup {
             finish(
                 backup, configuration, status: &status, attempt: &attempt, progress: progress,

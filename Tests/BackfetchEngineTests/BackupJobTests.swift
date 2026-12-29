@@ -72,15 +72,20 @@ struct BackupJobTests {
         try changeStatus { $0.planTidyUp(now: .now - 8 * 24 * 60 * 60, inDays: 7) }
     }
 
-    /// For example because this Mac is full. The result cannot be saved then either, but the files are safe.
+    /// For example because this Mac is full. The result cannot be saved then either, but the files are safe. Without
+    /// its label, the snapshot would stay for good, and there would be one more every hour.
     @Test func aStatusThatCannotBeSavedDoesNotStopTheBackup() throws {
         let repository = try setUp()
+        var job = job
+        job.restic = try scratch.wrappedRestic("")
         let folder = store.folder.path
         defer { chmod(folder, 0o700) }
         #expect(throws: (any Error).self) {
             try job.run(onProgress: { if $0.phase == .preparing { chmod(folder, 0o500) } })
         }
-        #expect(try repository.snapshots().count == 1)
+        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "complete"]])
+        // Nothing is removed as long as the result of the check cannot be saved.
+        #expect(try scratch.calls(of: "check") == 1 && scratch.calls(of: "forget") == 0)
     }
 
     @Test func aCompleteBackupIsLabelledAndRemembered() throws {

@@ -286,6 +286,7 @@ backups that way. The app's next start removes such a volume, with `Backend.remo
 | The largest folders in setup are those directly in the home folder, in `Library`, in `Mobile Documents` and in iCloud Drive | `Library` cannot be left out as a whole, and iCloud Drive is too much at once. A folder deeper inside can be chosen with + |
 | If the disk is gone when a backup or the clean-up has failed, that is the reason that is shown | restic only says that it cannot open some file |
 | Changes of the settings wait for each other | setup, the settings window and the list of missed files each change a part of the same file |
+| The tag `backfetch` means the home folder for ever. Every other source gets snapshots and a tag of its own | with the same tag, thinning out would remove backups of the home folder for a newer one of the other source, and the command on printed recovery sheets would restore the wrong one |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | If a label cannot be set, that is not reported | the snapshot is only kept for longer |
 | After a check that found damage, the repository is opened once more | without a connection, restic can report the same |

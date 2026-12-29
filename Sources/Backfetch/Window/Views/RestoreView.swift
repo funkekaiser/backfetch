@@ -472,13 +472,18 @@ struct RestoreView: View {
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func stopped(_ folder: URL) -> some View {
+    private func stopped(_ folder: URL?) -> some View {
         page(dogHasFile: false) {
-            Text(
-                "What was restored until then is in the folder “\(folder.lastPathComponent)”. The last files in it may be cut off."
-            )
-            .textStyle(.body)
-            resultButtons(folder)
+            if let folder {
+                Text(
+                    "What was restored until then is in the folder “\(folder.lastPathComponent)”. The last files in it may be cut off."
+                )
+                .textStyle(.body)
+                resultButtons(folder)
+            } else {
+                Text("Nothing was restored, and your backups were not changed.").textStyle(.body)
+                backButton
+            }
         }
     }
 
@@ -489,21 +494,25 @@ struct RestoreView: View {
                 if let folder {
                     Button("Show in Finder") { model.showInFinder(folder) }.buttonStyle(.primary)
                 }
-                Button(backTitle, action: model.closeResult).buttonStyle(.secondary)
+                backButton
             }
         }
     }
 
-    /// Where the result was opened from.
-    private var backTitle: String {
-        model.versions == nil ? "Back to the Backups" : "Back to the Versions"
+    /// Leads to where the result was opened from.
+    private var backButton: some View {
+        Button(
+            model.versions == nil ? "Back to the Backups" : "Back to the Versions",
+            action: model.closeResult
+        )
+        .buttonStyle(.secondary)
     }
 
     @ViewBuilder private func resultButtons(_ folder: URL) -> some View {
         if let reminder { Text(reminder).textStyle(.body) }
         HStack(spacing: 10) {
             Button("Show in Finder") { model.showInFinder(folder) }.buttonStyle(.primary)
-            Button(backTitle, action: model.closeResult).buttonStyle(.secondary)
+            backButton
         }
     }
 }

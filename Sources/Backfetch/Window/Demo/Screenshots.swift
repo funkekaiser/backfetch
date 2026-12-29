@@ -718,6 +718,7 @@
                 ("getting-ready", RestoreModel.Work.running(nil)),
                 ("running", .running(DemoData.restoreProgress(0.6))),
                 ("done", .done(.complete, place)), ("stopped", .stopped(unfinished)),
+                ("stopped-early", .stopped(nil)),
                 (
                     "failed", .failed(Explanation(RepositoryError.noAnswer(reason: nil)), nil)
                 ), ("no-space", noSpace(nil)), ("no-space-any-more", noSpace(unfinished)),

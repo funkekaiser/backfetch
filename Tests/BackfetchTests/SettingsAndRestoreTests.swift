@@ -357,6 +357,34 @@ struct RestoreModelTests {
         #expect(try #require(await notice()).hasSuffix("”."))
     }
 
+    /// Whoever stops a restore early must not be sent to a folder that does not exist.
+    @Test func aStoppedRestoreOnlyNamesAFolderThatIsThere() async throws {
+        let place = FileManager.default.temporaryDirectory
+            .appending(path: "backfetch-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: place) }
+        let model = await model()
+        let snapshot = try #require(model.snapshot)
+        await model.restore([mac.home], from: snapshot, into: place)
+        // The clock stands still here, so the next one gets the same name.
+        guard case .done(_, let folder) = model.work else {
+            Issue.record("\(model.work)")
+            return
+        }
+        let unfinished = RestoreResult.unfinished(folder)
+        for expected in [nil, unfinished] {
+            if let expected {
+                try FileManager.default.createDirectory(
+                    at: expected, withIntermediateDirectories: true)
+            }
+            await backend.set(isRestoringForEver: true)
+            let work = Task { await model.restore([mac.home], from: snapshot, into: place) }
+            while !model.isRunning { await Task.yield() }
+            work.cancel()
+            await work.value
+            #expect(model.work == .stopped(expected))
+        }
+    }
+
     @Test func aDamagedBackupDoesNotHideTheOthers() async {
         await backend.damageABackup()
         let model = await model()

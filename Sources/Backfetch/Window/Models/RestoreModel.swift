@@ -10,7 +10,8 @@ final class RestoreModel {
         case none
         case running(RestoreProgress?)
         case done(RestoreResult, URL)
-        case stopped(URL)
+        /// With the folder with what was restored until then, if there is one.
+        case stopped(URL?)
         /// Why it did not work, and the folder with what was restored until then, if there is one.
         case failed(Explanation, URL?)
 
@@ -287,9 +288,13 @@ final class RestoreModel {
         } catch {
             var partial: URL?
             if case RestoreError.notEnoughSpace(_, _, let folder) = error { partial = folder }
-            work =
-                Task.isCancelled
-                ? .stopped(RestoreResult.unfinished(folder)) : .failed(explain(error), partial)
+            if Task.isCancelled {
+                let unfinished = RestoreResult.unfinished(folder)
+                let exists = FileManager.default.fileExists(atPath: unfinished.path)
+                work = .stopped(exists ? unfinished : nil)
+            } else {
+                work = .failed(explain(error), partial)
+            }
         }
         if isWindowClosed, let notice { await mac.notify(notice) }
     }

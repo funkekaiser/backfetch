@@ -64,8 +64,11 @@ struct BackupResultTests {
                 == .incomplete(snapshotID: "abc", missed: [.init(path: "/a", reason: "no")]))
     }
 
+    /// What restic says about a file that is no longer there when it wants to read it.
+    private func absent(_ path: String) -> String { "open \(path): no such file or directory" }
+
     private func errors(_ paths: String...) -> [BackupMessage] {
-        paths.map { .itemError(path: $0, reason: "no") }
+        paths.map { .itemError(path: $0, reason: absent($0)) }
     }
 
     @Test func filesDeletedMeanwhileDoNotSpoilABackup() {
@@ -74,10 +77,72 @@ struct BackupResultTests {
                 == .complete(snapshotID: "abc", vanished: ["/s/a", "/s/b"]))
     }
 
+    /// Real reasons, with other paths.
+    @Test(arguments: [
+        "open /s/a: no such file or directory",
+        "openfile for readdirnames failed: open /s/a: no such file or directory",
+        "incomplete metadata for /s/a: xattr.list /s/a: no such file or directory",
+    ])
+    func everyWayToSayThatAFileIsAbsentIsUnderstood(reason: String) {
+        #expect(
+            result(
+                [.itemError(path: "/s/a", reason: reason), summary], exitCode: 3,
+                vanished: ["/s/a"])
+                == .complete(snapshotID: "abc", vanished: ["/s/a"]))
+    }
+
+    /// It can have been moved after restic was refused, and be missing in the backup without having been deleted.
+    /// The last reason is about a file in the repository.
+    @Test(arguments: [
+        "open /s/a: permission denied",
+        "openfile for readdirnames failed: open /s/a: permission denied",
+        "openfile for readdirnames failed: open /s/a: operation not permitted",
+        "lstat /s/a: permission denied",
+        "incomplete metadata for /s/a: xattr.list /s/a: permission denied",
+        "failed to save /s/a: read /s/a: input/output error",
+        "failed to save /s/a: read /s/a: resource deadlock avoided",
+        "failed to save /s/a: read /s/a: operation timed out",
+        "",
+        "tree a450b9e4 could not be loaded; the repository could be damaged: ReadFull(<data/9b17d4ae4a>): "
+            + "open /repo/data/9b/9b17d4ae: no such file or directory",
+    ])
+    func whatCouldNotBeReadIsNotExcusedIfItIsGoneLater(reason: String) {
+        let refused = BackupMessage.itemError(path: "/s/a", reason: reason)
+        #expect(
+            result([refused, summary], exitCode: 3, vanished: ["/s/a"])
+                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: reason)]))
+        #expect(
+            result(errors("/s/b") + [refused, summary], exitCode: 3, vanished: ["/s/a", "/s/b"])
+                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: reason)]))
+    }
+
+    /// Whichever comes first, also if it was refused when restic only counted files.
+    @Test func oneOtherErrorIsEnoughToExcuseNothing() {
+        let reason = "open /s/a: permission denied"
+        let others: [BackupMessage] = [
+            .itemError(path: "/s/a", reason: reason), .scanError(path: "/s/a", reason: reason),
+        ]
+        for other in others {
+            for messages in [errors("/s/a") + [other], [other] + errors("/s/a")] {
+                let result = result(messages + [summary], exitCode: 3, vanished: ["/s/a"])
+                guard case .incomplete(_, let missed) = result else {
+                    Issue.record("expected incomplete, got \(result)")
+                    continue
+                }
+                #expect(missed.map(\.path) == ["/s/a"])
+            }
+        }
+        let gone = BackupMessage.scanError(path: "/s/a", reason: absent("/s/a"))
+        #expect(
+            result([gone] + errors("/s/a") + [summary], exitCode: 3, vanished: ["/s/a"])
+                == .complete(snapshotID: "abc", vanished: ["/s/a"]))
+    }
+
     @Test func oneFileThatStillExistsMakesItIncomplete() {
         #expect(
             result(errors("/s/a", "/s/b") + [summary], exitCode: 3, vanished: ["/s/a"])
-                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/b", reason: "no")]))
+                == .incomplete(
+                    snapshotID: "abc", missed: [.init(path: "/s/b", reason: absent("/s/b"))]))
     }
 
     @Test func nothingIsExcusedWhenTheSourceItselfIsGone() {
@@ -86,7 +151,8 @@ struct BackupResultTests {
             result(
                 errors("/s/a") + [seen, summary], exitCode: 3, sources: ["/s"],
                 vanished: ["/s", "/s/a"])
-                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: "no")]))
+                == .incomplete(
+                    snapshotID: "abc", missed: [.init(path: "/s/a", reason: absent("/s/a"))]))
     }
 
     @Test func aVanishedFileDoesNotExcuseAnErrorWithoutAPath() {
@@ -100,14 +166,17 @@ struct BackupResultTests {
         let unknown = BackupMessage.unrecognized("error: could not read /s/important")
         #expect(
             result(errors("/s/a") + [unknown, summary], exitCode: 3, vanished: ["/s/a"])
-                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: "no")]))
+                == .incomplete(
+                    snapshotID: "abc", missed: [.init(path: "/s/a", reason: absent("/s/a"))]))
     }
 
     /// The same with the lines as restic writes them.
     @Test(arguments: ["error: could not read /s/important", "Fatal: no", "{"])
     func aLineThatIsNotJSONExcusesNothing(line: String) {
         let lines = [
-            #"{"message_type":"error","error":{"message":"no"},"during":"archival","item":"/s/a"}"#,
+            """
+            {"message_type":"error","error":{"message":"\(absent("/s/a"))"},"during":"archival","item":"/s/a"}
+            """,
             line,
             """
             {"message_type":"summary","total_files_processed":1,"total_bytes_processed":1,\
@@ -118,7 +187,8 @@ struct BackupResultTests {
         for line in lines { report.record(BackupMessage(line: line)) }
         #expect(
             report.result(exitCode: 3, vanished: ["/s/a"])
-                == .incomplete(snapshotID: "abc", missed: [.init(path: "/s/a", reason: "no")]))
+                == .incomplete(
+                    snapshotID: "abc", missed: [.init(path: "/s/a", reason: absent("/s/a"))]))
     }
 
     @Test func exitCode3IsNeverCompleteEvenWithoutANamedFile() {

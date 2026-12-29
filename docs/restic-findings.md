@@ -15,6 +15,8 @@ the same program as the app.
 | A source is missing at the start | exit 3, named only as plain text: "/path does not exist, skipping" | same check as the first row |
 | A temporary file vanishes while restic counts files | error with `during: scan`, exit 0 | ignore scan errors; the backup itself reports real ones |
 | A folder inside a source vanishes | often nothing | cannot be told from a normal deletion |
+| A folder or file cannot be read, and is renamed or deleted before the backup ends | exit 3, "permission denied" or the like for the old path | never excused as deleted |
+| A file vanishes just before restic opens it | exit 3, the message ends with the path and "no such file or directory". Without a message if it was gone a moment earlier | excused if it is still gone. The same words after another path can be about the repository |
 | A file changes while it is read | saved as a mixture, no message | check disk images and the like, say so for the rest in [limits.md](limits.md) |
 
 A disk mounted normally under `/Volumes` is safe from the second row: restic exits with 1.

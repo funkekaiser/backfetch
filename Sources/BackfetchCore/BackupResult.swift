@@ -57,6 +57,9 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
 public struct BackupReport: Sendable {
     private var missed: [MissedItem] = []
     private var missedPaths: Set<String> = []
+    /// Paths with an error that does not say that they are absent. They are never excused: a folder that was
+    /// refused can have been renamed since.
+    private var unreadPaths: Set<String> = []
     private var snapshotID: String?
     private var exitMessage: String?
     private var hasUnnamedError = false
@@ -89,6 +92,7 @@ public struct BackupReport: Sendable {
                 hasUnnamedError = true
                 return
             }
+            if !Self.isAbsent(path, in: reason) { unreadPaths.insert(path) }
             if missedPaths.insert(path).inserted {
                 missed.append(MissedItem(path: path, reason: reason))
             }
@@ -103,6 +107,8 @@ public struct BackupReport: Sendable {
             // Known already, because the source is never reported as finished.
             if sources.contains(where: { line == "\($0) does not exist, skipping" }) { return }
             if !ResticFailure.isAboutDestination(line) { hasUnclearOutput = true }
+        case .scanError(let path?, let reason):
+            if !Self.isAbsent(path, in: reason) { unreadPaths.insert(path) }
         case .progress, .scanFinished, .scanError, .excluded:
             break
         }
@@ -111,8 +117,9 @@ public struct BackupReport: Sendable {
     /// The result, once restic has exited.
     ///
     /// "Complete" needs all of these: exit code 0, a snapshot, no errors, and every source seen.
-    /// The one exception: exit code 3 is fine if every item restic complained about is gone now, and
-    /// if we understood everything it said. Otherwise a line could be about another file.
+    /// The one exception: exit code 3 is fine if every item restic complained about was absent when it
+    /// wanted to read it and is gone now, and if we understood everything it said. Otherwise a line could
+    /// be about another file.
     ///
     /// - Parameter vanished: those of ``pathsToCheck`` that no longer exist. If a source itself is
     ///   among them, for example an unplugged disk, nothing is excused.
@@ -125,7 +132,7 @@ public struct BackupReport: Sendable {
             .filter { !missedPaths.contains($0) }
             .map { MissedItem(path: $0, reason: Self.absentSource) }
         let canExcuse = vanished.isDisjoint(with: sources) && !hasUnclearOutput
-        let excused = canExcuse ? missedPaths.intersection(vanished) : []
+        let excused = canExcuse ? missedPaths.intersection(vanished).subtracting(unreadPaths) : []
         let missing = missed.filter { !excused.contains($0.path) } + gone
         let exitCodeIsExplained = exitCode == 0 || !excused.isEmpty
         guard exitCodeIsExplained, missing.isEmpty, !hasUnnamedError else {
@@ -137,6 +144,12 @@ public struct BackupReport: Sendable {
     /// Check after the backup which of these still exist, and pass the others to
     /// ``result(exitCode:vanished:)``.
     public var pathsToCheck: Set<String> { missedPaths.union(sources) }
+
+    /// Whether restic says that this very path does not exist. The same words after another path can be about
+    /// a file in the repository.
+    private static func isAbsent(_ path: String, in reason: String) -> Bool {
+        reason.hasSuffix(" \(path): no such file or directory")
+    }
 
     private static func withoutTrailingSlash(_ path: String) -> String {
         path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path

@@ -32,7 +32,8 @@ Store, whose sandbox conflicts with backing up the whole home folder.
 
 - A backup is **complete**, **incomplete** (with the list of missed files) or **failed**, and never called
   better than it is. Complete means that restic finished every source and the snapshot could be read back.
-  Only files that were deleted or moved meanwhile may be missing, and they are mentioned.
+  Only files that were deleted or moved meanwhile may be missing, and they are mentioned. That needs both: every
+  error of restic about the file says that it does not exist, and it is still gone at the end.
 - A backup only adds. **One function removes old backups,** right after a clean check. Any doubt means that
   nothing is removed.
 - An incomplete backup never replaces a complete one. A backup without a label is never removed.

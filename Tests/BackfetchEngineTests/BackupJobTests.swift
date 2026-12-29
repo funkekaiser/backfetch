@@ -111,6 +111,43 @@ struct BackupJobTests {
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
     }
 
+    /// The files are missing in the backup, but nobody has deleted them. Called complete, it could replace the last
+    /// backup that has them.
+    @Test(
+        arguments: [("folder", 0), ("folder", 0o444), ("folder/file.txt", 0)] as [(String, mode_t)])
+    func whatWasRefusedAndThenRenamedIsNotCalledDeleted(name: String, mode: mode_t) throws {
+        let repository = try setUp()
+        try scratch.write("text", to: "source/folder/file.txt")
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+
+        let refused = scratch.path(of: "source/" + name)
+        #expect(chmod(refused, mode) == 0)
+        defer { for path in [refused, refused + "-renamed"] { chmod(path, 0o700) } }
+        // restic does not open an unchanged file again.
+        #expect(utimes(refused, nil) == 0)
+        var job = job
+        job.restic = try scratch.wrappedRestic(
+            """
+            if [ $command = backup ]; then
+              '\(scratch.restic().executable.path)' "$@"
+              code=$?
+              mv '\(refused)' '\(refused)-renamed'
+              exit $code
+            fi
+            """)
+        let outcome = try job.run().lastAttempt?.outcome
+        #expect(!FileManager.default.fileExists(atPath: refused))
+        guard case .incomplete(let missed) = outcome else {
+            Issue.record("expected incomplete, got \(String(describing: outcome))")
+            return
+        }
+        // If a folder can only be listed, restic names each file in it.
+        #expect(missed.map(\.path) == [mode == 0 ? refused : refused + "/file.txt"])
+        #expect(
+            try repository.snapshots().sorted { $0.time < $1.time }.map(\.tags)
+                == [["backfetch", "complete"], ["backfetch", "incomplete"]])
+    }
+
     @Test func aMissingSourceIsNamed() throws {
         try setUp()
         var changed = try configuration()

@@ -1,6 +1,6 @@
 # Trying out Backfetch with made-up files
 
-About 20 minutes, before each release. It runs a development build with the real Keychain and the real launchd, so
+About 20 minutes and the wait for the full hour, before each release. It runs a development build with the real Keychain and the real launchd, so
 backups also start every hour and when the disk is connected. The files, the backup disks and the recovery key are
 made up. Your own files cannot get into the backup, and a Backfetch that you use yourself is not touched: the
 try-out has other names for its jobs and its keys.

@@ -202,6 +202,8 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/prepare(_:)``.
     public func prepare(_ destination: NewDestination) async throws {
+        // Now, and not only when everything else is done.
+        try launchJob.checkProgram()
         try await setup.prepare(destination)
     }
 

@@ -125,6 +125,11 @@ public final class Setup: Sendable {
             throw SetupProblem.noDestination
         }
         let key = try await onOwnThread { _ in try self.savedKey() }
+        if !forSetup {
+            try await onOwnThread {
+                try self.refuseWrongKey(key, for: destination, shouldStop: $0)
+            }
+        }
         // Not only if there are settings: they can be damaged or deleted, and backups have this key all the same.
         // The saved key can be an old one again, if it was entered in the settings meanwhile.
         if !forSetup || newKey.withLock({ $0 }) != key { try await confirmOwner() }
@@ -139,6 +144,28 @@ public final class Setup: Sendable {
             case .s3(let storage): return RecoverySheet(storage: storage, key: key)
             }
         }
+    }
+
+    /// Setup of a new place makes another key if the saved one is lost, and it may never be finished. A sheet with
+    /// that key would not open the backups in the settings.
+    ///
+    /// Any other problem, such as no connection, is no reason to keep the key from its owner.
+    private func refuseWrongKey(
+        _ key: RecoveryKey, for destination: Destination,
+        shouldStop: @escaping @Sendable () -> String?
+    ) throws {
+        let connection = Connection(
+            store: store, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
+        do {
+            guard let runner = try connection.runner(for: destination, password: key.text) else {
+                return
+            }
+            var repository = Repository(restic: runner)
+            repository.shouldStop = shouldStop
+            try repository.open()
+        } catch RepositoryError.restic(.wrongPassword, _) {
+            throw SetupProblem.savedKeyDoesNotFit
+        } catch {}
     }
 
     /// Checks the three groups and saves the settings. Does not turn on the hourly backups.
@@ -484,7 +511,7 @@ public final class Setup: Sendable {
             if other == nil { newKey.withLock { $0 = key } }
             return key
         } catch let failure as KeychainFailure {
-            throw SetupProblem.unreadableKey(failure, in: place)
+            throw SetupProblem.unreadableKey(failure, in: place, isInUse: saved.isInUse)
         }
     }
 
@@ -549,6 +576,10 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
         "The backup place or its recovery key was changed meanwhile, so nothing was saved. Please try again."
     )
 
+    static let savedKeyDoesNotFit = SetupProblem(
+        "The recovery key in the keychain does not open the backups in this place, so it is not shown. Your "
+            + "recovery sheet has the right one. Enter it again in Settings.")
+
     static let diskNeedsNoLimit = SetupProblem(
         "Your backups go to a disk now. It needs no size limit, because the disk itself is the limit."
     )
@@ -570,14 +601,19 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
         )
     }
 
-    static func unreadableKey(_ failure: KeychainFailure, in place: Place) -> SetupProblem {
+    /// - Parameter isInUse: whether the settings have this place. A key that a removed second place has left behind
+    ///   cannot be entered again there.
+    static func unreadableKey(
+        _ failure: KeychainFailure, in place: Place, isInUse: Bool
+    ) -> SetupProblem {
         let account =
             place == .first
             ? SecretName.recoveryKey : SecretName.inSecondPlace(SecretName.recoveryKey)
         return SetupProblem(
             "There is a recovery key from an earlier setup, but Backfetch cannot read it "
-                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, open "
-                + "the app Keychain Access, delete the entry “Backfetch” with the account "
+                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, "
+                + (isInUse ? "enter the key again in Settings. If that does not help either, " : "")
+                + "open the app Keychain Access, delete the entry “Backfetch” with the account "
                 + "“\(account)”, and set up Backfetch again. Backups made with the old key can "
                 + "then only be opened with its recovery sheet.")
     }

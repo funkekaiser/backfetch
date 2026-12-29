@@ -73,7 +73,8 @@ public protocol Backend: StoredBackups {
     func filesSize(_ selection: Selection) async throws -> Int64
 
     /// The sheet with the recovery key, to print. Unless the key was made in this setup, macOS first asks for
-    /// Touch ID or the password, and this throws if the user cancels.
+    /// Touch ID or the password, and this throws if the user cancels. It also throws if the saved key does not open
+    /// the backups in the place in use.
     ///
     /// Do not keep it, or save it anywhere.
     ///

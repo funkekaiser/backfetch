@@ -414,6 +414,25 @@ struct SecondPlaceSetupTests {
         #expect(try self.key(.first) == other.text && self.key(.second) == key.text)
     }
 
+    /// Entering it again in the settings is easier, but works only for a place that is in them.
+    @Test func whatHelpsWithAnUnreadableKeyDependsOnItsPlace() async throws {
+        try await fixture.finish()
+        // As a second place leaves it behind when it is removed.
+        try fixture.secrets.add(fixture.savedKey.text, for: "second-recovery-key")
+        fixture.secrets.lock("second-recovery-key")
+        let leftOver = await #expect(throws: SetupProblem.self) {
+            try await fixture.setup(.second).prepare(.folder(otherDisk))
+        }
+        #expect(leftOver?.description.contains("“second-recovery-key”") == true)
+        #expect(leftOver?.description.contains("in Settings") == false)
+
+        fixture.secrets.lock(SecretName.recoveryKey)
+        let inUse = await #expect(throws: SetupProblem.self) {
+            try await fixture.setup().prepare(.folder(otherDisk))
+        }
+        #expect(inUse?.description.contains("enter the key again in Settings") == true)
+    }
+
     @Test func itDoesNotFinishWithAKeyThatDoesNotOpenIt() async throws {
         try await fixture.finish()
         let first = try fileOfFirst()

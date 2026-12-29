@@ -4,8 +4,8 @@ import SwiftUI
 /// The lines of the settings that each place for the backups has.
 struct PlaceLines: View {
     @Bindable var model: SettingsModel
-    /// Of the place, if there are two.
-    var name: String?
+    /// Of the same place.
+    var app: AppModel
     var changePlace: () -> Void
 
     var body: some View {
@@ -33,7 +33,7 @@ struct PlaceLines: View {
             isPresented: Binding(
                 get: { model.isEnteringKeys }, set: { if !$0 { model.forgetKeys() } })
         ) {
-            KeysView(model: model, name: name)
+            KeysView(model: model, app: app)
         }
     }
 
@@ -58,7 +58,7 @@ struct PlaceLines: View {
             isPresented: Binding(
                 get: { model.newSizeLimit != nil }, set: { if !$0 { model.closeSizeLimit() } })
         ) {
-            SizeLimitView(model: model, name: name)
+            SizeLimitView(model: model, name: app.name)
         }
         if model.sizeLimit == nil {
             ProblemText("No limit is set, so the backups can fill up all of the storage.")
@@ -66,11 +66,14 @@ struct PlaceLines: View {
         }
     }
 
+    private var disk: String? { model.settings?.placeName.map { "“\($0)”" } }
+
     private var destination: String {
         switch model.settings?.destination {
         case nil: "–"
         case .folder(let folder):
-            folder.path.isEmpty ? "A disk" : "The folder “\(folder.path)” on a disk"
+            folder.path.isEmpty
+                ? disk ?? "A disk" : "The folder “\(folder.path)” on \(disk ?? "a disk")"
         case .sftp(let server): "\(server.host), folder “\(server.path)”"
         case .s3(let storage): "\(storage.endpoint), bucket “\(storage.bucket)”"
         }
@@ -159,14 +162,14 @@ struct RecoverySheetView: View {
 /// Typing in the keys again.
 struct KeysView: View {
     @Bindable var model: SettingsModel
-    var name: String?
+    var app: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Enter the recovery key again").textStyle(.title)
                     .accessibilityAddTraits(.isHeader)
-                PlaceNote("For", name)
+                PlaceNote("For", app.name)
             }
             Text(
                 "macOS sometimes no longer lets Backfetch read the key, for example after an update. Your backups are still there. The key is on your recovery sheet."
@@ -193,7 +196,7 @@ struct KeysView: View {
                 }
                 Button("Cancel", action: model.forgetKeys)
                     .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
-                Button("Save") { Task { await model.saveKeys() } }
+                Button("Save") { Task { await model.saveKeys(for: app) } }
                     .isDefaultButton().disabled(!model.canSaveKeys)
             }
         }

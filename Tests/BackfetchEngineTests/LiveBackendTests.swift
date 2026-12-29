@@ -171,6 +171,28 @@ struct LiveBackendTests {
         #expect(try scratch.calls(of: "bootstrap") == 5)
     }
 
+    /// Otherwise the user would only hear of it when everything else is done.
+    @Test func setupBeginsOnlyWithAnAppThatStaysWhereItIs() async throws {
+        let fixture = try SetupFixture()
+        var backend = LiveBackend(
+            store: fixture.store, secrets: fixture.secrets,
+            restic: fixture.scratch.restic().executable,
+            cacheDirectory: fixture.scratch.url.appending(path: "cache"),
+            launchJob: backend.launchJob, home: fixture.scratch.path(of: "home"),
+            setup: fixture.setup())
+        let app = backend.launchJob.program
+        backend.launchJob.program = URL(
+            filePath: "/private/var/AppTranslocation/1/d/Backfetch.app/Contents/MacOS/Backfetch")
+        await #expect(throws: LaunchProblem.notMoved) {
+            try await backend.prepare(.folder(fixture.disk))
+        }
+        #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
+        #expect(!FileManager.default.fileExists(atPath: fixture.disk.path + "/config"))
+        backend.launchJob.program = app
+        try await backend.prepare(.folder(fixture.disk))
+        #expect(FileManager.default.fileExists(atPath: fixture.disk.path + "/config"))
+    }
+
     @Test func showingTheSheetAndSetupBeginANewYear() async throws {
         let fixture = try SetupFixture()
         let scratch = fixture.scratch

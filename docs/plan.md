@@ -148,7 +148,8 @@ settings controls.
   clear which ones are missing. The first complete backup finishes the setup. When all folders can be opened, setup
   goes on by itself.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
-  provider. Showing the key again needs Touch ID or the Mac password. There is no "change key" button: the
+  provider. Showing the key again needs Touch ID or the Mac password. The settings
+  first try whether it opens the backups, and refuse to show a wrong one. There is no "change key" button: the
   data stays encrypted with the same inner key, so only a new backup helps if somebody else may have the
   sheet.
 - **Once a year** after setup, or after the sheet was last confirmed or shown, the menu and one silent
@@ -206,13 +207,17 @@ Besides those in the README:
 - The size of the files, for the suggested limit, does not include folders whose list of contents is only in iCloud,
   nor those that cannot be opened.
 - A server that is full before its size limit is reached makes backups fail, and nothing is removed for it.
+- If the key was lost and setup of a new place was then begun but not finished, the settings can show the new key for the
+  old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.
+- With thousands of missed files, the window that lists them can stand still for seconds while it is scrolled.
 - If somebody quits the app and turns off opening at login, backups go on, but nobody is told about
   problems.
 - Two backups at the same time can get in each other's way with files that are only in iCloud: one can remove the
   local copy that the other is about to read. It is then downloaded again, or the file is named as missed and the next
   backup tries it again.
 
-**Not tested yet:** two backups at the same time with real iCloud files, and their memory on a Mac with 8 GB, a download that fails or hangs, reading the files of "My files" without Full Disk Access
+**Not tested yet:** two backups at the same time with real iCloud files, and their memory on a Mac with 8 GB (one first backup of
+3 GB took up to 1 GB), a download that fails or hangs, reading the files of "My files" without Full Disk Access
 (opening the folders works), a power cut, real SFTP servers and S3 providers, and how long the estimate, the
 check and `prune` take with a large backup.
 

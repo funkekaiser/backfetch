@@ -172,6 +172,7 @@ private struct DestinationStep: View {
             notes = [
                 "Your backups are encrypted. Nobody can read them without your recovery key.",
                 "Other files on the disk are not touched.",
+                "If macOS asks whether Backfetch may open the disk, click “Allow”.",
             ]
         }
         if model.isSecond {
@@ -360,7 +361,6 @@ private struct FoldersStep: View {
             GroupLine("Desktop, Documents and Downloads", isDense: isDense)
             GroupLine("iCloud Drive and the files that apps keep in iCloud", isDense: isDense)
             GroupLine("Music, films and photos", isDense: isDense)
-            GroupLine("Your backup disk, if you use one", isDense: isDense)
         }
         remark("Backfetch only opens the folders now. It does not read or download any files yet.")
     }
@@ -370,7 +370,8 @@ private struct FoldersStep: View {
         LinedGroup {
             GroupLine("1. Open System Settings with the button below.")
             GroupLine(
-                "2. Turn on Backfetch in the list. macOS asks for Touch ID or your password.")
+                "2. Turn on Backfetch in the list. macOS asks for Touch ID or your password.",
+                detail: "If it is not in the list, click “\(checkTitle)” first, or add it with +.")
             GroupLine(
                 "3. Come back here and click “\(checkTitle)”.")
         }
@@ -541,7 +542,7 @@ private struct DoneStep: View {
 
     var body: some View {
         Text(
-            "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. If it is interrupted, Backfetch tries again within an hour."
+            "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. Best leave it plugged in until the backup is done, and your backup disk connected, if you use one. If it is interrupted, Backfetch tries again within an hour."
         )
         .textStyle(.body)
         Notes(

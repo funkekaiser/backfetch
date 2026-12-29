@@ -313,7 +313,7 @@
                     "second-restore", into: folder)
                 second.isEnteringKeys = true
                 try await Self.save(
-                    KeysView(model: second, name: places.second.name), "second-keys", into: folder)
+                    KeysView(model: second, app: places.second), "second-keys", into: folder)
                 second.forgetKeys()
                 second.editSizeLimit()
                 try await Self.save(
@@ -391,8 +391,8 @@
             }
             model.isEnteringKeys = true
             model.typedKey = "abcd-efgh"
-            await model.saveKeys()
-            try await save(KeysView(model: model), "settings-keys", into: folder)
+            await model.saveKeys(for: app)
+            try await save(KeysView(model: model, app: app), "settings-keys", into: folder)
 
             var cloud = try DemoData.onServer(sizeLimit: 500_000_000_000)
             cloud.destination = .s3(
@@ -408,7 +408,7 @@
                 SettingsView(model: s3, app: app, changePlace: { _ in }, height: 1040), .settings,
                 "settings-s3", into: folder)
             s3.isEnteringKeys = true
-            try await save(KeysView(model: s3), "settings-keys-s3", into: folder)
+            try await save(KeysView(model: s3, app: app), "settings-keys-s3", into: folder)
 
             let server = SettingsModel(
                 backend: DemoBackend(

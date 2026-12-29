@@ -119,7 +119,7 @@ public struct LaunchJob: Sendable {
     }
 
     /// Without this, launchd would keep a path that is soon gone, and there would be no more backups.
-    private func checkProgram() throws {
+    func checkProgram() throws {
         let parts = program.pathComponents
         guard parts.suffix(4).first?.hasSuffix(".app") == true else { throw LaunchProblem.noApp }
         // macOS runs an app from such a place until it is moved out of the folder with the downloads.
@@ -252,8 +252,8 @@ public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
         case .noApp:
             "This program is not in Backfetch.app, so macOS cannot start the backups with it."
         case .notMoved:
-            "Move Backfetch into the Applications folder and open it from there. Otherwise macOS could not "
-                + "find it for the hourly backups."
+            "Quit Backfetch, move it into the Applications folder, and open it from there. Otherwise macOS could "
+                + "not find it for the hourly backups."
         case .moved:
             "Backfetch was moved, so macOS cannot start the backups. Quit Backfetch and open it again."
         }

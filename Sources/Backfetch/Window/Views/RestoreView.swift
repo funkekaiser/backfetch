@@ -1,18 +1,40 @@
 import BackfetchCore
 import SwiftUI
 
+/// A place whose backups can have the same item.
+struct OtherPlace {
+    var name: String
+    var open: () -> Void
+}
+
+/// One button for each other place.
+struct OtherPlaces: View {
+    var places: [OtherPlace]
+
+    var body: some View {
+        ForEach(places.indices, id: \.self) { index in
+            Button("Look in “\(places[index].name)”", action: places[index].open)
+                .buttonStyle(.small).help(places[index].name)
+        }
+    }
+}
+
 /// The restore window: backups on the left, what is in one on the right.
 struct RestoreView: View {
     @Bindable var model: RestoreModel
     /// The name of the place, if there are two.
     var name: String?
+    /// The name of the place, also if there is only one. Nil for other backups than those of this Mac.
+    var place: String?
+    var others: [OtherPlace] = []
 
     var body: some View {
         Group {
             switch model.work {
             case .none:
                 if let versions = model.versions {
-                    VersionsView(model: versions, restore: model, name: name)
+                    VersionsView(
+                        model: versions, restore: model, name: name, place: place, others: others)
                 } else {
                     browser
                 }
@@ -34,9 +56,12 @@ struct RestoreView: View {
     private var browser: some View {
         SideListWindow(title: AppWindow.restore.title) {
             if name != nil {
-                PlaceNote("From", name)
-                    .padding(.horizontal, 20).padding(.bottom, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    PlaceNote("From", name)
+                    OtherPlaces(places: others)
+                }
+                .padding(.horizontal, 20).padding(.bottom, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let snapshots = model.snapshots, !snapshots.isEmpty { backups(snapshots) }
         } content: {
@@ -51,7 +76,11 @@ struct RestoreView: View {
                     } else if model.snapshots == nil {
                         waiting("Reading the list of backups")
                     } else {
-                        Text("There are no backups yet.").textStyle(.body)
+                        Text(
+                            place.map { "There are no backups on “\($0)” yet." }
+                                ?? "There are no backups yet."
+                        )
+                        .textStyle(.body)
                     }
                 }
                 .padding(.horizontal, 28).padding(.top, 52)
@@ -105,6 +134,11 @@ struct RestoreView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 heading
+                if model.isItemOutside { ProblemText(model.outsideText(place: place)) }
+                if model.item?.isFolder == true, model.items != nil, !model.isItemOutside {
+                    Text("Looking for something you deleted? Choose an older backup.")
+                        .textStyle(.small).foregroundStyle(Palette.secondaryText)
+                }
                 if let problem = model.listProblem { ProblemText(problem) }
                 if let snapshot = model.snapshot, !snapshot.isComplete {
                     ProblemText(
@@ -193,6 +227,9 @@ struct RestoreView: View {
                 .padding(.horizontal, 16)
                 .accessibilityLabel("Files in this backup")
             }
+        } else if model.isFolderMissing {
+            Text(model.missingFolderText(place: place)).textStyle(.body)
+                .padding(.horizontal, 28)
         } else if let problem = model.problem {
             VStack(alignment: .leading, spacing: 18) {
                 ProblemText(problem)

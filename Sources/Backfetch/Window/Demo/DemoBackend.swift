@@ -200,8 +200,11 @@
             return snapshots
         }
 
-        func files(in snapshotID: String, folder: String) -> [BackedUpItem] {
-            DemoData.files(in: folder, now: clock())
+        func files(in snapshotID: String, folder: String) throws -> [BackedUpItem] {
+            if folder == DemoData.deletedFolder, snapshotID == "demo-0" {
+                throw RestoreError.notInSnapshot([folder])
+            }
+            return DemoData.files(in: folder, now: clock())
         }
 
         func versions(

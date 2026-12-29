@@ -70,6 +70,7 @@
         var allowsNotifications = true
         var folder = URL(filePath: "/Volumes/Backup Disk", directoryHint: .isDirectory)
 
+        func offer(_ service: FinderService) {}
         func pickFolder(message: String, button: String) -> URL? { folder }
         func pickItems(message: String, button: String) -> [URL] {
             [URL(filePath: "\(home)/Projects", directoryHint: .isDirectory)]

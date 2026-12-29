@@ -47,5 +47,27 @@
 	<string>Backfetch backs up your photo library.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Backfetch saves your backups to a disk that you connect.</string>
+	<!-- For Finder, see Sources/Backfetch/Window/FinderService.swift. -->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Show Earlier Versions in Backfetch</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>showEarlierVersions</string>
+			<key>NSPortName</key>
+			<string>Backfetch</string>
+			<!-- Without this empty entry, macOS only shows the item after the user has turned it on. -->
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

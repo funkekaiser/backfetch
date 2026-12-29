@@ -31,18 +31,33 @@ final class RestoreModel {
     /// All versions of one file, if the user has asked for them. Only set from outside for pictures.
     var versions: VersionsModel?
 
+    /// Whether the backup on the screen does not have the folder.
+    private(set) var isFolderMissing = false
+    /// Whether the item from Finder is outside everything that is backed up.
+    private(set) var isItemOutside = false
+
+    /// What was chosen in Finder, if the window was opened from there.
+    @ObservationIgnored let item: FinderItem?
+    /// What is backed up, if known. Only for the reason why something is in no backup.
+    @ObservationIgnored private let selection: Selection?
     @ObservationIgnored let mac: any Mac
     @ObservationIgnored private let backups: any StoredBackups
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var restoring: Task<Void, Never>?
+    /// Whether the panel for the new folder is open. Finder can still call meanwhile.
+    @ObservationIgnored private(set) var isChoosingPlace = false
     /// What the last restore was asked for.
     @ObservationIgnored private var requested: [String] = []
 
-    /// - Parameter work: only for pictures of the window.
+    /// - Parameters:
+    ///   - item: what to show first.
+    ///   - work: only for pictures of the window.
     init(
-        backups: any StoredBackups, mac: any Mac, work: Work = .none,
-        clock: @escaping () -> Date = Date.init
+        backups: any StoredBackups, mac: any Mac, item: FinderItem? = nil,
+        selection: Selection? = nil, work: Work = .none, clock: @escaping () -> Date = Date.init
     ) {
+        self.item = item
+        self.selection = selection
         self.work = work
         self.backups = backups
         self.mac = mac
@@ -51,7 +66,7 @@ final class RestoreModel {
 
     // MARK: Looking around
 
-    /// Reads the list of backups and opens the newest one.
+    /// Reads the list of backups and opens the newest one. For a file from Finder, all its versions are in front.
     func load() async {
         problem = nil
         listProblem = nil
@@ -65,14 +80,27 @@ final class RestoreModel {
             if !Task.isCancelled { problem = mac.words(for: error) }
             return
         }
-        if let newest = snapshots?.first { await open(newest) }
+        guard let snapshots, let newest = snapshots.first else { return }
+        if let item {
+            // A folder around the home folder is not outside: what is in it is backed up.
+            isItemOutside = !snapshots.contains {
+                $0.paths.contains { item.path.isInside($0) || $0.isInside(item.path) }
+            }
+            if !isItemOutside {
+                folder =
+                    item.isFolder
+                    ? item.path : (item.path as NSString).deletingLastPathComponent
+                if !item.isFolder { showVersions(of: item.path, in: snapshots) }
+            }
+        }
+        await open(newest)
     }
 
     /// Opens a backup, in the same folder as the one before.
     func open(_ snapshot: Snapshot) async {
         self.snapshot = snapshot
-        let isInside = top.map { folder == $0 || folder.hasPrefix($0 + "/") } ?? false
-        await open(folder: isInside ? folder : top ?? "/")
+        let top = top ?? "/"
+        await open(folder: folder.isInside(top) ? folder : top)
     }
 
     func open(folder: String) async {
@@ -81,6 +109,7 @@ final class RestoreModel {
         items = nil
         selected = []
         problem = nil
+        isFolderMissing = false
         do {
             let items = try await backups.files(in: snapshot.id, folder: folder)
             // The user may have gone on meanwhile.
@@ -88,7 +117,11 @@ final class RestoreModel {
             self.items = items
         } catch {
             guard self.snapshot?.id == snapshot.id, self.folder == folder else { return }
-            if !Task.isCancelled { problem = short(mac.words(for: error)) }
+            if case RestoreError.notInSnapshot = error {
+                isFolderMissing = true
+            } else if !Task.isCancelled {
+                problem = short(mac.words(for: error))
+            }
         }
     }
 
@@ -124,6 +157,39 @@ final class RestoreModel {
         return (path as NSString).lastPathComponent
     }
 
+    // MARK: Not found
+    // Each names the place, because the backups in another one can have it.
+
+    /// What to say if ``isItemOutside``.
+    func outsideText(place: String?) -> String {
+        "“\(name(of: item?.path ?? folder))” is not in \(backups(in: place)), because it is outside the folders that are backed up."
+    }
+
+    /// What to say if ``isFolderMissing``.
+    func missingFolderText(place: String?) -> String {
+        let place = place.map { " on “\($0)”" } ?? ""
+        return
+            "This folder is not in this backup\(place). \(reasonMissing(folder)) Another backup may have it: choose one on the left."
+    }
+
+    /// What to say if a search has found no version of a file.
+    func noVersionsText(of path: String, place: String?) -> String {
+        let mayBeMissed =
+            selection?.reasonLeftOut(path, home: home) == nil
+            && snapshots?.contains { !$0.isComplete } == true
+        return "No version of this file was found in \(backups(in: place)). \(reasonMissing(path))"
+            + (mayBeMissed ? " Some backups are incomplete, so they may also have missed it." : "")
+    }
+
+    private func backups(in place: String?) -> String {
+        place.map { "the backups on “\($0)”" } ?? "the backups"
+    }
+
+    private func reasonMissing(_ path: String) -> String {
+        selection?.reasonLeftOut(path, home: home)
+            ?? "It may be new, or had another name or place before."
+    }
+
     // MARK: Versions
 
     /// The one selected file, if it is one.
@@ -136,7 +202,11 @@ final class RestoreModel {
 
     func showVersions() {
         guard canShowVersions, let selectedFile, let snapshots else { return }
-        versions = VersionsModel(path: selectedFile.path, backups: backups, snapshots: snapshots) {
+        showVersions(of: selectedFile.path, in: snapshots)
+    }
+
+    private func showVersions(of path: String, in snapshots: [Snapshot]) {
+        versions = VersionsModel(path: path, backups: backups, snapshots: snapshots) {
             [mac, home] in shown(mac.words(for: $0), home: home)
         }
     }
@@ -166,11 +236,15 @@ final class RestoreModel {
     }
 
     private func pickPlaceAndRestore(_ paths: [String], from snapshot: Snapshot) {
+        isChoosingPlace = true
+        defer { isChoosingPlace = false }
         guard
             let place = mac.pickFolder(
                 message: "Backfetch makes a new folder there. It never changes files that exist.",
                 button: "Restore Here")
         else { return }
+        // At once, so that nothing takes the window before the task begins.
+        work = .running(nil)
         restoring = Task { await restore(paths, from: snapshot, into: place) }
     }
 

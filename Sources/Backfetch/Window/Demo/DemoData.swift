@@ -170,6 +170,9 @@
 
         // MARK: Restoring
 
+        /// The newest backup does not have it any more.
+        static let deletedFolder = "\(home)/Documents/Taxes 2024"
+
         static func snapshots(now: Date) -> [Snapshot] {
             (0..<14).map { index in
                 let isComplete = index != 1 && index != 6

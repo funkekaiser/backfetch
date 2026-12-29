@@ -297,9 +297,29 @@ final class AppModel {
         show(others, areOthers: true)
     }
 
-    private func show(_ backups: any StoredBackups, areOthers: Bool) {
+    /// Has the restore window show earlier versions of this, unless ``keepsRestore``.
+    ///
+    /// - Parameter selection: what is backed up, if known.
+    func showInRestore(_ item: FinderItem, selection: Selection?) {
+        if !keepsRestore { show(backend, areOthers: false, item: item, selection: selection) }
+    }
+
+    /// Whether the restore window has something that cannot simply be opened again: a restore that is running or
+    /// did not get everything, or backups for which the user has typed the recovery key.
+    var keepsRestore: Bool {
+        if restoresOthers || restore.isChoosingPlace { return true }
+        switch restore.work {
+        case .none, .done(.complete, _): return false
+        case .running, .done, .stopped, .failed: return true
+        }
+    }
+
+    private func show(
+        _ backups: any StoredBackups, areOthers: Bool, item: FinderItem? = nil,
+        selection: Selection? = nil
+    ) {
         guard !restore.isRunning else { return }
-        restore = RestoreModel(backups: backups, mac: mac)
+        restore = RestoreModel(backups: backups, mac: mac, item: item, selection: selection)
         restoresOthers = areOthers
     }
 
@@ -312,14 +332,16 @@ final class AppModel {
         return isCoveredByFirst ? savedName ?? "Second place" : name
     }
 
+    /// What to call the place in the restore window if something is not there. Also if there is only one.
+    var searchedPlace: String? { restoresOthers ? nil : restoreName ?? savedName }
+
     var restoreTitle: String { restoreName.map { "Restore from “\($0)”" } ?? "Restore" }
 
-    /// Before setup there is nothing to restore from, except what was opened there. The second place needs nothing
-    /// of the first for it.
-    var canOpenRestore: Bool {
-        let hasBackups = needsSetup ? state == .damagedSettings(place.other) : isListed
-        return hasBackups || restore.isRunning || restore.work != .none
-    }
+    /// Whether there can be backups of this Mac here. The second place needs nothing of the first for them.
+    var hasBackups: Bool { needsSetup ? state == .damagedSettings(place.other) : isListed }
+
+    /// Before setup there is nothing to restore from, except what was opened there.
+    var canOpenRestore: Bool { hasBackups || restore.isRunning || restore.work != .none }
 
     // MARK: What the user can do
 

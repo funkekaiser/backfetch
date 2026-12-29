@@ -85,6 +85,8 @@ make_app() {
   cp packaging/Info.plist "$APP/Contents/"
   plutil -replace CFBundleIdentifier -string "$NAME.Backfetch" "$APP/Contents/Info.plist"
   plutil -replace CFBundleName -string "Backfetch Try-out" "$APP/Contents/Info.plist"
+  # Finder would show it twice.
+  plutil -remove NSServices "$APP/Contents/Info.plist"
   codesign --force --sign - "$APP"
   cp vendor/restic/restic "$FILES/restic"
   # Only a development build uses the made-up files. This one has to say so itself.

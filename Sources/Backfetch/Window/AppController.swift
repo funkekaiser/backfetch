@@ -14,6 +14,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var dog: DogPlayer?
     private var windows: [OpenWindow: NSWindow] = [:]
     private var setups: [Place: SetupModel] = [:]
+    private lazy var finderService = FinderService { [weak self] in self?.showVersions(of: $0) }
     /// Belongs to the settings window.
     private weak var settings: SettingsModel?
 
@@ -54,6 +55,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             followModels()
             places.watch()
             if places.first.state == .known(.notSetUp) { open(.setup) }
+            // Finder may have started the app for a call, which arrives now.
+            mac.offer(finderService)
         }
         newVersion.watch()
     }
@@ -169,6 +172,31 @@ final class AppController: NSObject, NSApplicationDelegate {
         open(.restore)
     }
 
+    /// Shows the earlier versions of an item from Finder, first in the first place.
+    private func showVersions(of path: String) {
+        Task {
+            // A disk or server that does not answer must not hold up the app.
+            let item = await Task.detached { [home = mac.home] in
+                FinderItem(at: path, home: home)
+            }.value
+            if let place = places.searchable.first?.place {
+                await show(item, from: place)
+            } else {
+                open(.setup)
+            }
+        }
+    }
+
+    private func show(_ item: FinderItem, from place: Place) async {
+        let model = places[place]
+        let selection = (try? await model.backend.settings())?.selection
+        if !model.keepsRestore {
+            window(.restore, place)?.close()
+            model.showInRestore(item, selection: selection)
+        }
+        open(.restore, place)
+    }
+
     private func window(_ kind: AppWindow, _ place: Place) -> NSWindow? {
         windows[OpenWindow(kind: kind, place: place)]
     }
@@ -203,7 +231,18 @@ final class AppController: NSObject, NSApplicationDelegate {
                     model: model, settings: SettingsModel(backend: backend, mac: mac), title: title
                 ))
         case .restore:
-            return AnyView(RestoreView(model: model.restore, name: model.restoreName))
+            // Only for an item from Finder, for which nobody has chosen a place.
+            let others = model.restore.item.map { item in
+                places.searchable.filter { $0.place != place }.map { other in
+                    OtherPlace(name: other.restoreName ?? "") { [weak self] in
+                        Task { await self?.show(item, from: other.place) }
+                    }
+                }
+            }
+            return AnyView(
+                RestoreView(
+                    model: model.restore, name: model.restoreName, place: model.searchedPlace,
+                    others: others ?? []))
         case .settings:
             let settings = SettingsModel(backend: backend, mac: mac)
             self.settings = settings

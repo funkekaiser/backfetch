@@ -79,6 +79,29 @@ public struct Selection: Codable, Equatable, Sendable {
         return ([home], exclusions)
     }
 
+    /// Why the next backup will not include this, in words for the user, or nil if it is not left out.
+    ///
+    /// - Parameters:
+    ///   - path: a full path in the home folder.
+    ///   - home: the home folder.
+    public func reasonLeftOut(_ path: String, home: String) -> String? {
+        if leftOut.contains(where: { Exclusion(rawValue: $0)?.matches(path) == true }) {
+            return "It is left out in the settings."
+        }
+        if let entry = DefaultExclusion.all(home: home).first(where: { $0.exclusion.matches(path) })
+        {
+            return "Backfetch always leaves out this place: \(entry.reason)"
+        }
+        func isIn(_ folder: String) -> Bool {
+            Exclusion(rawValue: "\(home)/Library/\(folder)")?.matches(path) == true
+        }
+        if scope == .myFiles, isIn("*"), !isIn(Self.iCloudFolder) {
+            return
+                "It is in the Library folder, which is only backed up if “Everything” is chosen in the settings."
+        }
+        return nil
+    }
+
     /// Leaves out exactly this path. In an exclusion, a folder that is just called `*` would stand for all.
     private static func exclusion(for path: String) throws -> Exclusion {
         guard !path.split(separator: "/").contains("*"), let exclusion = Exclusion(rawValue: path)

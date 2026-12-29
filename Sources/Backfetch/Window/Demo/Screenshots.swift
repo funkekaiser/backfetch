@@ -13,6 +13,7 @@
             try await secondPlace(into: folder)
             try await restore(into: folder)
             try await versions(into: folder)
+            try await fromFinder(into: folder)
             try await save(DogSheet(), "dog", into: folder)
             let sheet = RecoverySheet(folder: DemoData.folder, key: .random())
             try write(
@@ -499,6 +500,36 @@
                 $0.unsearched = 2
             }
             try await save("Documents/Contract.pdf", "none") { $0.versions = [] }
+        }
+
+        /// The restore window for an item that was chosen in Finder.
+        private static func fromFinder(into folder: URL) async throws {
+            let mac = DemoMac()
+            let selection = try DemoData.configuration().selection
+            for (name, path, isFolder, hasTwo) in [
+                ("folder", "\(mac.home)/Documents", true, false),
+                ("folder-two-places", "\(mac.home)/Documents", true, true),
+                ("missing-folder", DemoData.deletedFolder, true, false),
+                ("outside", "/Volumes/Films/Holiday.mov", false, false),
+                ("versions-two-places", "\(mac.home)/Documents/Contract.pdf", false, true),
+                ("left-out", "\(mac.home)/Downloads/Tickets.pdf", false, false),
+            ] {
+                let backend = DemoBackend(scene: .complete, delay: .zero)
+                let restore = RestoreModel(
+                    backups: backend, mac: mac, item: .init(path: path, isFolder: isFolder),
+                    selection: selection)
+                await restore.load()
+                if name == "left-out" {
+                    restore.versions = VersionsModel(
+                        path: path, backups: backend, snapshots: [], words: { mac.words(for: $0) },
+                        search: .done(.init(versions: [], unsearched: 0)))
+                }
+                let others = [OtherPlace(name: "backup.example.com", open: {})]
+                try await window(
+                    RestoreView(
+                        model: restore, name: hasTwo ? "Backup Disk" : nil, place: "Backup Disk",
+                        others: hasTwo ? others : []), .restore, "finder-\(name)", into: folder)
+            }
         }
 
         private static func restore(into folder: URL) async throws {

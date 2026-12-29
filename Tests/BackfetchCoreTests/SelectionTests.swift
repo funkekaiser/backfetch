@@ -38,6 +38,27 @@ struct SelectionTests {
         #expect(try isBackedUp(path, Selection(scope: .everything)) == inEverything)
     }
 
+    @Test func saysWhySomethingIsLeftOut() throws {
+        var selection = Selection()
+        try selection.leaveOut("\(home)/Movies", home: home)
+        for (path, words) in [
+            ("Movies", "in the settings"), ("Movies/a", "in the settings"),
+            (".Trash/a", "thrown away"),
+            ("Library/CloudStorage/Dropbox/a", "Dropbox"), ("Library/Mail/a", "“Everything”"),
+        ] {
+            let reason = selection.reasonLeftOut("\(home)/\(path)", home: home)
+            #expect(reason?.contains(words) == true, "\(path): \(reason ?? "")")
+        }
+        for path in [
+            "Movies 2/a", "Documents/a", "Library", "Library/Mobile Documents",
+            "Library/Mobile Documents/com~apple~CloudDocs/a",
+        ] {
+            #expect(selection.reasonLeftOut("\(home)/\(path)", home: home) == nil)
+        }
+        selection.scope = .everything
+        #expect(selection.reasonLeftOut("\(home)/Library/Mail/a", home: home) == nil)
+    }
+
     /// It was made after the folder was read. Too much is no gap.
     @Test func backsUpWhatItDoesNotKnow() throws {
         #expect(try isBackedUp("Library/New/a", Selection()))

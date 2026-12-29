@@ -25,6 +25,8 @@ The app offers two choices:
 - **Everything** (optional): also the rest of `~/Library`, with Mail, Messages, Safari and app data. This
   needs Full Disk Access.
 
+In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder shows it as it was in older backups.
+
 You can leave out files and folders. Other disks and folders outside your home folder are not included.
 
 ## A second backup place

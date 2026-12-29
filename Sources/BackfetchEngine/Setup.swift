@@ -511,7 +511,7 @@ public final class Setup: Sendable {
             if other == nil { newKey.withLock { $0 = key } }
             return key
         } catch let failure as KeychainFailure {
-            throw SetupProblem.unreadableKey(failure, in: place)
+            throw SetupProblem.unreadableKey(failure, in: place, isInUse: saved.isInUse)
         }
     }
 
@@ -601,15 +601,19 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
         )
     }
 
-    static func unreadableKey(_ failure: KeychainFailure, in place: Place) -> SetupProblem {
+    /// - Parameter isInUse: whether the settings have this place. A key that a removed second place has left behind
+    ///   cannot be entered again there.
+    static func unreadableKey(
+        _ failure: KeychainFailure, in place: Place, isInUse: Bool
+    ) -> SetupProblem {
         let account =
             place == .first
             ? SecretName.recoveryKey : SecretName.inSecondPlace(SecretName.recoveryKey)
         return SetupProblem(
             "There is a recovery key from an earlier setup, but Backfetch cannot read it "
-                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help and "
-                + "Backfetch is set up already, enter the key again in Settings. Otherwise open the app "
-                + "Keychain Access, delete the entry “Backfetch” with the account "
+                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, "
+                + (isInUse ? "enter the key again in Settings. If that does not help either, " : "")
+                + "open the app Keychain Access, delete the entry “Backfetch” with the account "
                 + "“\(account)”, and set up Backfetch again. Backups made with the old key can "
                 + "then only be opened with its recovery sheet.")
     }

@@ -450,8 +450,8 @@ struct SetupTests {
             try await self.fixture.setup().prepare(.folder(self.fixture.disk))
         }
         #expect(error?.description.contains("Keychain Access") == true)
-        // The easier way if there are settings.
-        #expect(error?.description.contains("enter the key again in Settings") == true)
+        // Without settings, there is no such button.
+        #expect(error?.description.contains("in Settings") == false)
         #expect(throws: KeychainFailure.self) { try self.fixture.savedKey }
     }
 

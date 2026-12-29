@@ -59,8 +59,8 @@ A disk next to the Mac can be stolen or burn together with it. So you can have s
 disk and a server. Each gets backups of its own, straight from the Mac, so damage in one cannot reach another. Backfetch
 backs up to one after the other. During a long first backup, the others wait.
 
-**Connect a disk at least every three days.** If a location has had no complete backup for longer than that, Backfetch
-warns you every day.
+**Connect a disk at least once a week.** If a location has had no complete backup for longer than that, Backfetch
+reminds you, and then once a week.
 
 You can add and remove them in the settings, also the oldest and the last one. Each has a recovery sheet of its own, and all
 have the same key. If you remove one, the backups there stay. When you restore, you choose from which one.

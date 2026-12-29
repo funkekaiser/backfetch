@@ -222,7 +222,7 @@
             }
             switch part {
             case .firstBackup, .firstWaiting, .noBackup: return status
-            case .firstOverdue: return status.shown(addedOn: now - 5 * 86_400, now: now)
+            case .firstOverdue: return status.shown(addedOn: now - 9 * 86_400, now: now)
             default: break
             }
             record(part == .diskMissing ? 26 : 2, .complete(vanished: []))

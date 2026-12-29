@@ -196,8 +196,7 @@ private struct DestinationStep: View {
             ]
         }
         if model.kind == .disk {
-            notes.append(
-                "Connect this disk at least every three days, or Backfetch warns you.")
+            notes.append("Connect this disk at least once a week, or Backfetch reminds you.")
         } else if model.isFurther {
             notes.append(
                 "Best is a server or provider that you do not use for another backup location.")

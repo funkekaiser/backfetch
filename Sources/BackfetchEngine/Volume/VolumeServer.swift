@@ -29,6 +29,8 @@ final class VolumeServer: @unchecked Sendable {
     private var connection: Int32 = -1
     /// Calls that cannot be answered yet.
     private var waiting: [(call: NFSCall, since: SuspendingClock.Instant)] = []
+    /// What was answered with "try later", and when. macOS asks again, unless the program has given up.
+    private var postponed: [NFSCall.Question: SuspendingClock.Instant] = [:]
     private var isEnded = false
 
     init(jobs: VolumeJobs, tree: VolumeTree, contents: VolumeContents) throws {
@@ -84,6 +86,14 @@ final class VolumeServer: @unchecked Sendable {
 
     /// Ends restic and every wait with an error. The connection stays, because macOS still needs it to unmount.
     func stop() { lock.withLock { jobs.stop() } }
+
+    /// Whether a program waits for something from restic.
+    var isAwaited: Bool {
+        lock.withLock {
+            !waiting.isEmpty
+                || postponed.values.contains { $0.duration(to: .now) < VolumeNode.longestPause }
+        }
+    }
 
     /// Whether restic has ended. Waits for that, but not longer than a few seconds.
     func isResticGone() -> Bool {
@@ -214,6 +224,10 @@ final class VolumeServer: @unchecked Sendable {
                 var answer = answer(call)
                 if answer == nil, since.duration(to: .now) > Self.longestWait {
                     answer = failure(.tryLater, for: call)
+                    postponed = postponed.filter {
+                        $0.value.duration(to: .now) < VolumeNode.longestPause
+                    }
+                    postponed[call.question] = .now
                 }
                 if let answer { send(answer) }
                 return answer == nil
@@ -258,10 +272,12 @@ final class VolumeServer: @unchecked Sendable {
             guard let result = try result(of: call) else {
                 return jobs.isStopping ? failure(.unreadable, for: call) : nil
             }
+            postponed[call.question] = nil
             var writer = call.answer
             writer.add(result)
             return writer
         } catch {
+            postponed[call.question] = nil
             return failure(error as? NFSError ?? .unreadable, for: call)
         }
     }

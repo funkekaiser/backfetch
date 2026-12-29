@@ -14,10 +14,14 @@ final class VolumeTree: @unchecked Sendable {
     /// The longest name that NFS allows, in bytes. A Mac disk allows three times as much.
     private static let longestName = 255
 
-    private let repository: Repository
+    private let repository: VolumeRepository
     private let jobs: VolumeJobs
     /// See ``BackupVolume``.
     private let lastAttempt: @Sendable () -> Status.Attempt?
+    /// Called each time after the list of backups was read, with whether some are unreadable.
+    private let onList: @Sendable (Bool) -> Void
+    /// All that are shown.
+    private var snapshots: [Snapshot]
     /// How old the list of backups may become. It is read again when somebody looks at the volume.
     private let listLimit: Duration
     /// In seconds. A server can be slow, but a program that waits for a folder should not wait for ever.
@@ -31,18 +35,21 @@ final class VolumeTree: @unchecked Sendable {
     let root: VolumeNode
 
     init(
-        moments: [VolumeLayout.Moment], repository: Repository, jobs: VolumeJobs,
+        snapshots: [Snapshot], repository: VolumeRepository, jobs: VolumeJobs,
         listLimit: Duration, folderLimit: TimeInterval = 60,
-        lastAttempt: @escaping @Sendable () -> Status.Attempt? = { nil }
+        lastAttempt: @escaping @Sendable () -> Status.Attempt? = { nil },
+        onList: @escaping @Sendable (Bool) -> Void = { _ in }
     ) {
+        self.snapshots = snapshots
         self.repository = repository
         self.jobs = jobs
         self.listLimit = listLimit
         self.folderLimit = folderLimit
         self.lastAttempt = lastAttempt
+        self.onList = onList
         root = VolumeNode(id: 0, name: Data(), parent: nil, entry: .ours(.folder, modified: .now))
         nodes = [root]
-        show(moments)
+        showBackups(lastAttempt())
     }
 
     func node(_ id: UInt64) -> VolumeNode? {
@@ -82,7 +89,7 @@ final class VolumeTree: @unchecked Sendable {
     ) {
         node.isLoading = true
         jobs.add(isForContents: false) { [repository] in
-            let found = Result { try read(repository) }
+            let found = Result { try repository.use(read) }
             return {
                 node.isLoading = false
                 switch found {
@@ -207,19 +214,33 @@ final class VolumeTree: @unchecked Sendable {
         else { return }
         isReadingList = true
         jobs.add(isForContents: false) { [repository, lastAttempt] in
-            let snapshots = try? repository.readableSnapshots().snapshots
+            let found = try? repository.use { repository in
+                let (snapshots, areSomeUnreadable) = try repository.readableSnapshots()
+                return (snapshots, all: areSomeUnreadable ? try repository.snapshotIDs() : nil)
+            }
             // After the list, because a backup saves its result before its label.
             let lastAttempt = lastAttempt()
             return {
                 self.isReadingList = false
                 self.lastList = .now
-                guard let snapshots else { return }
+                guard let (snapshots, all) = found else { return }
                 self.isListOutdated = false
-                self.show(
-                    VolumeLayout.moments(
-                        for: snapshots, lastAttempt: lastAttempt, timeZone: .current))
+                let readable = Set(snapshots.map(\.id))
+                // One that has become unreadable stays, and says so when somebody opens it. It must not disappear
+                // without a word, like one that was removed.
+                let unreadable = self.snapshots.filter {
+                    all?.contains($0.id) == true && !readable.contains($0.id)
+                }
+                self.snapshots = snapshots + unreadable
+                self.showBackups(lastAttempt)
+                self.onList(all != nil)
             }
         }
+    }
+
+    private func showBackups(_ lastAttempt: Status.Attempt?) {
+        show(
+            VolumeLayout.moments(for: snapshots, lastAttempt: lastAttempt, timeZone: .current))
     }
 
     private func show(_ moments: [VolumeLayout.Moment]) {
@@ -253,6 +274,10 @@ final class VolumeTree: @unchecked Sendable {
             if case .entries(let old, let about) = folder.contents {
                 if old.map(\.name) != moment.entries.map(\.name) { folder.isLoaded = false }
                 hasNewAbout = about != moment.about
+                // It has a label by now, and nothing has failed with the new ID yet.
+                if old.map(\.snapshotID) != moment.entries.map(\.snapshotID) {
+                    folder.forgetFailures()
+                }
             }
             folder.contents = .entries(moment.entries, moment.about)
             // The folders stay the same ones, because somebody may be looking into them.

@@ -13,13 +13,23 @@ public final class BackupVolume: MountedBackups {
         case stopped
         /// The list of backups is being read.
         case starting
-        /// It is there. If some backups are damaged, only the others are shown.
+        /// It is there. An unreadable backup is only in it if it became so while the volume was there.
         case mounted(URL, areSomeUnreadable: Bool)
+    }
+
+    /// How far macOS is with ejecting it.
+    private enum Ejecting {
+        /// Not begun, or a program was in the way: the last one, if it is known.
+        case not(pid_t?)
+        case running
+        case done
     }
 
     /// What Finder calls the volume, such as "Backups on T7".
     public let name: String
     private let repository: Repository
+    /// See ``VolumeRepository``.
+    private let renew: VolumeRepository.Renewal
     /// Where the folders of all volumes are.
     private let parent: URL
     /// See ``NFSMount``. Tests must not open anything in Finder.
@@ -28,7 +38,8 @@ public final class BackupVolume: MountedBackups {
     /// In seconds. See ``VolumeContents``.
     private let patience: TimeInterval
     private let freeSpace: (@Sendable () -> Int64)?
-    private let lastAttempt: @Sendable () -> Status.Attempt?
+    private let status: @Sendable () -> Status?
+    private let ejecting = Mutex(Ejecting.not(nil))
     private let current = Mutex<(state: State, server: VolumeServer?)>((.stopped, nil))
 
     /// Creates a value. Nothing is started yet.
@@ -37,12 +48,14 @@ public final class BackupVolume: MountedBackups {
     ///   - repository: opened with ``Connection/repository(for:)``, so that it is known to be the right one.
     ///   - place: what the user calls the place of the backups.
     ///   - parent: where the folders of all volumes are.
-    ///   - lastAttempt: from the ``Status`` of these backups. Asked for each time when the list of backups is read.
+    ///   - renew: see ``VolumeRepository``.
+    ///   - status: of these backups, or nil if it cannot be read. Asked for each time when the list of backups is read.
     init(
         repository: Repository, place: String, parent: URL = BackupVolume.usualParent,
         isHidden: Bool = false, listLimit: Duration = .seconds(5 * 60),
         patience: TimeInterval = 120, freeSpace: (@Sendable () -> Int64)? = nil,
-        lastAttempt: @escaping @Sendable () -> Status.Attempt? = { nil }
+        renew: @escaping VolumeRepository.Renewal = { _ in nil },
+        status: @escaping @Sendable () -> Status? = { nil }
     ) {
         var repository = repository
         // It leaves nothing behind that it would have to tidy up.
@@ -53,7 +66,8 @@ public final class BackupVolume: MountedBackups {
         self.listLimit = listLimit
         self.patience = patience
         self.freeSpace = freeSpace
-        self.lastAttempt = lastAttempt
+        self.renew = renew
+        self.status = status
         name = VolumeLayout.volumeName(for: place)
     }
 
@@ -70,10 +84,10 @@ public final class BackupVolume: MountedBackups {
         return folder
     }
 
-    /// See ``MountedBackups/areSomeUnreadable``.
-    public var areSomeUnreadable: Bool {
+    /// See ``MountedBackups/areSomeDamaged``.
+    public var areSomeDamaged: Bool {
         guard case .mounted(_, let areSomeUnreadable) = state else { return false }
-        return areSomeUnreadable
+        return areSomeUnreadable || status()?.damage != nil
     }
 
     /// Where macOS reaches our server.
@@ -97,25 +111,47 @@ public final class BackupVolume: MountedBackups {
 
     /// See ``MountedBackups/eject()``.
     public func eject() async throws {
-        // Finder can still be loading a preview.
-        let limit = ContinuousClock.now + .seconds(5)
+        let start = ContinuousClock.now
         while let folder {
-            do {
-                // The same way as in Finder, which can close its windows first. The alert would be one of macOS.
-                try await FileManager.default.unmountVolume(at: folder, options: .withoutUI)
-                break
-            } catch {
-                if self.folder == nil { break }
-                if ContinuousClock.now > limit {
-                    let user = (error as NSError)
-                        .userInfo[NSFileManagerUnmountDissentingProcessIdentifierErrorKey]
-                    throw BackupsInUse(volume: name, program: Self.appName(of: user as? pid_t))
-                }
-                try await Task.sleep(for: .milliseconds(300))
+            let state = ejecting.withLock { $0 }
+            if case .done = state { break }
+            var program: pid_t?
+            // macOS was seen to need 10 seconds although nobody used the volume.
+            var limit = Duration.seconds(30)
+            if case .not(let last) = state {
+                program = last
+                // Finder can still be loading a preview.
+                limit = .seconds(5)
             }
+            if start.duration(to: .now) > limit {
+                throw BackupsInUse(volume: name, program: Self.appName(of: program))
+            }
+            // While a program waits for restic, macOS would wait too, and lock out everybody else meanwhile.
+            if case .not = state, current.withLock({ $0.server })?.isAwaited == false {
+                askToEject(folder)
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
         // Our side follows at once.
         try await stop()
+    }
+
+    /// Asks macOS once. Does not wait for the answer: if a program begins to read just now, that can take minutes.
+    private func askToEject(_ folder: URL) {
+        ejecting.withLock { $0 = .running }
+        Task.detached { [self] in
+            var result = Ejecting.done
+            do {
+                // The same way as in Finder, which can close its windows first. The alert would be one of macOS.
+                try await FileManager.default.unmountVolume(at: folder, options: .withoutUI)
+            } catch {
+                result = .not(
+                    (error as NSError)
+                        .userInfo[NSFileManagerUnmountDissentingProcessIdentifierErrorKey]
+                        as? pid_t)
+            }
+            ejecting.withLock { [result] in $0 = result }
+        }
     }
 
     /// The name of an app as the user knows it. Nil for other programs, whose names say nothing.
@@ -154,11 +190,9 @@ public final class BackupVolume: MountedBackups {
             var reading = repository
             reading.shouldStop = shouldStop
             let (snapshots, areSomeUnreadable) = try reading.readableSnapshots()
-            let moments = VolumeLayout.moments(
-                for: snapshots, lastAttempt: lastAttempt(), timeZone: .current)
-            if moments.isEmpty {
+            if VolumeLayout.moments(for: snapshots, timeZone: .current).isEmpty {
                 if areSomeUnreadable { throw UnreadableBackups(others: []) }
-                throw VolumeError.noBackups
+                throw NoBackupsYet()
             }
 
             if let reason = shouldStop() {
@@ -172,17 +206,19 @@ public final class BackupVolume: MountedBackups {
             repository.shouldStop = {
                 jobs.lock.withLock { jobs.isStopping } ? "the volume is removed" : nil
             }
+            let way = VolumeRepository(repository, renew: renew)
             let contents = folder.contents.path
             let server = try VolumeServer(
                 jobs: jobs,
                 tree: VolumeTree(
-                    moments: moments,
-                    repository: repository, jobs: jobs, listLimit: listLimit,
+                    snapshots: snapshots, repository: way, jobs: jobs, listLimit: listLimit,
                     // Nobody should wait for a folder as long as for a file.
-                    folderLimit: patience / 2, lastAttempt: lastAttempt),
+                    folderLimit: patience / 2, lastAttempt: { [status] in status()?.lastAttempt },
+                    onList: { [weak self] in self?.noteList(areSomeUnreadable: $0) }),
                 contents: VolumeContents(
-                    folder: folder.contents, repository: repository, jobs: jobs,
+                    folder: folder.contents, repository: way, jobs: jobs,
                     patience: patience, freeSpace: freeSpace ?? { Self.usableSpace(at: contents) }))
+            ejecting.withLock { $0 = .not(nil) }
             current.withLock { $0.server = server }
             // From here on, the end of the connection tidies up, whatever ends it.
             ours = nil
@@ -214,6 +250,14 @@ public final class BackupVolume: MountedBackups {
         }
     }
 
+    /// The list of backups was read again.
+    private func noteList(areSomeUnreadable: Bool) {
+        current.withLock {
+            guard case .mounted(let folder, _) = $0.state else { return }
+            $0.state = .mounted(folder, areSomeUnreadable: areSomeUnreadable)
+        }
+    }
+
     /// The space that a Mac needs to work. More than for a backup, so that the volume gives way first.
     static let reserve = 2 * BackupWatch.floor
 
@@ -226,8 +270,6 @@ public final class BackupVolume: MountedBackups {
 
 /// Why the volume with the backups is not there, or still there.
 public enum VolumeError: Error, Equatable, CustomStringConvertible {
-    /// There is nothing to show.
-    case noBackups
     /// It is there or just being started.
     case alreadyThere
     /// macOS did not mount it.
@@ -238,8 +280,6 @@ public enum VolumeError: Error, Equatable, CustomStringConvertible {
     /// For the user.
     public var description: String {
         switch self {
-        case .noBackups:
-            "There are no backups in this location yet. Try again once the first one is finished."
         case .alreadyThere:
             "Your backups are already shown in Finder."
         case .notMounted(let reason):

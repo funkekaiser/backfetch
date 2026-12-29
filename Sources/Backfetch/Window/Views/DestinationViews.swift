@@ -180,6 +180,8 @@ struct RemoveDestinationView: View {
                     "To do that, click \(wayToRestore) “Restore from an Existing Backup…”.",
                     "If you add it again later, it begins with new backups in a new folder.",
                 ]
+                    + (app.browse.isShowing(destination.id)
+                        ? ["Its backups are ejected from Finder."] : [])
                     + (isLast || app.isTurnedOff
                         ? [] : ["The backups to all other locations go on."]),
                 color: Palette.text)

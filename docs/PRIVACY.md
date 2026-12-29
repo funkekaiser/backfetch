@@ -34,6 +34,9 @@ Privacy & Security. Backfetch itself sends no reports.
 - Your settings and the results of the last backups, in `~/Library/Application Support/Backfetch`. They can include the
   names of files that could not be backed up. For a server, the SSH key is there too.
 - Encrypted working copies of parts of the backup, in `~/Library/Caches/Backfetch`.
+- While you browse backups in Finder: readable copies of the files that you or your programs open there, in a temporary
+  folder that only your user account can open. They are only kept for a short time, and are gone once the backups are
+  ejected. After a crash, some can stay until you open Backfetch again.
 - Your recovery key and the keys for cloud storage, in the login keychain of your Mac. Backfetch does not sync them to
   iCloud.
 - Small files in `~/Library/LaunchAgents`, so that macOS starts the backups.

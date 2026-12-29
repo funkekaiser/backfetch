@@ -48,25 +48,31 @@ struct MadeUpBackups {
         place: String = "T7", listLimit: Duration = .seconds(300),
         patience: TimeInterval = 120,
         freeSpace: @escaping @Sendable () -> Int64 = { 1_000_000_000 },
+        renew: @escaping VolumeRepository.Renewal = { _ in nil },
         lastAttempt: @escaping @Sendable () -> Status.Attempt? = { nil }
     ) -> BackupVolume {
         BackupVolume(
             repository: repository, place: place, parent: volumes, isHidden: true,
             listLimit: listLimit, patience: patience, freeSpace: freeSpace,
-            lastAttempt: lastAttempt)
+            renew: renew,
+            status: {
+                var status = Status()
+                if let attempt = lastAttempt() { status.record(attempt) }
+                return status
+            })
     }
 
     /// Only the server, without mounting it.
     func server() throws -> VolumeServer {
         let jobs = VolumeJobs(lock: NSCondition())
-        let moments = VolumeLayout.moments(
-            for: try repository.readableSnapshots().snapshots, timeZone: .current)
+        let snapshots = try repository.snapshots()
+        let repository = VolumeRepository(repository)
         let contents = scratch.url.appending(path: "contents")
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
         return try VolumeServer(
             jobs: jobs,
             tree: VolumeTree(
-                moments: moments, repository: repository, jobs: jobs, listLimit: .seconds(300)),
+                snapshots: snapshots, repository: repository, jobs: jobs, listLimit: .seconds(300)),
             contents: VolumeContents(
                 folder: contents, repository: repository, jobs: jobs,
                 freeSpace: { 1_000_000_000 }))

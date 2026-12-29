@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads the parts of a call. All numbers are big-endian, and everything is filled up to a multiple of 4 bytes.
-struct NFSReader {
+struct NFSReader: Hashable {
     struct TooShort: Error {}
 
     private var rest: ArraySlice<UInt8>
@@ -125,6 +125,14 @@ struct NFSCall {
         _ = try reader.bytes()
         arguments = reader
     }
+
+    /// What it asks for. The same again if macOS repeats it.
+    struct Question: Hashable {
+        let procedure: UInt32
+        let arguments: NFSReader
+    }
+
+    var question: Question { Question(procedure: procedure, arguments: arguments) }
 
     var isForNFS: Bool { program == 100_003 && version == 3 }
 

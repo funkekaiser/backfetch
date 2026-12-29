@@ -53,7 +53,9 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] Ejecting in the sidebar of Finder, then opening again. The same while a file is open in Preview.
 - [ ] Quitting and removing a location while a file is open: the app names the right program. "Quit Anyway" works.
 - [ ] Logging out, restarting and shutting down while the volume is there: nothing holds it up.
-- [ ] A disk that is asleep, a disk that is pulled out while the volume is there, and sleep of the Mac.
+- [ ] A disk that is asleep, a disk that is pulled out while the volume is there and connected again, and sleep of the Mac.
+- [ ] Quitting while a large file is just being read from a slow server: after about 5 seconds, the app says that it is
+      still in use, and "Cancel" works before that.
 - [ ] A real server and real S3 storage: how long it takes to open, "Cancel", and a lost connection.
 - [ ] A new backup appears without opening it again.
 - [ ] After "Force Quit" during browsing, the next start removes what is left.

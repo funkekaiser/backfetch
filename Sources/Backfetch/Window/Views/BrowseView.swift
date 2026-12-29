@@ -18,6 +18,7 @@ struct BrowseWindow: View {
             // Until the window is closed.
             case .connecting, .done: connecting
             case .failed(let problem): failed(problem)
+            case .noBackups: noBackups
             case .someAreDamaged: someAreDamaged
             }
         }
@@ -72,18 +73,21 @@ struct BrowseWindow: View {
     private func failed(_ problem: BrowseProblem) -> some View {
         page("Your backups could not be opened", dogHasFile: false) {
             ProblemText(problem.description)
-            Text("Nothing in your backups was changed.").textStyle(.body)
+            if problem.needsRepair {
+                repairGuide
+            } else {
+                Text("Nothing in your backups was changed.").textStyle(.body)
+            }
             HStack(spacing: 10) {
                 if problem.needsKeys {
-                    Button("Open Settings…", action: openSettings).buttonStyle(.primary)
+                    Button("Open Settings…", action: openSettings).isDefaultButton()
                 }
-                Button("Try Again") {
-                    if let destination = model.destination { model.choose(destination) }
+                if problem.needsKeys || problem.needsRepair {
+                    tryAgain.buttonStyle(.secondary)
+                } else {
+                    tryAgain.isDefaultButton()
                 }
-                .buttonStyle(problem.needsKeys ? .secondary : .primary)
-                if app.hasSeveral {
-                    Button("Choose Another…", action: model.close).buttonStyle(.secondary)
-                }
+                chooseAnother
             }
             if let details = problem.details {
                 Button(showsDetails ? "Hide Details" : "Show Details") { showsDetails.toggle() }
@@ -96,14 +100,41 @@ struct BrowseWindow: View {
         }
     }
 
-    private var someAreDamaged: some View {
-        page("Some backups are missing", dogHasFile: false) {
-            ProblemText(
-                "Some backups in this location are damaged, so they are not in Finder. You can use all others there."
-            )
-            if let guide = URL(string: Status.repairGuide) {
-                Link("How to repair damaged backups…", destination: guide).buttonStyle(.textLink)
+    private var tryAgain: some View {
+        Button("Try Again") {
+            if let destination = model.destination { model.choose(destination) }
+        }
+    }
+
+    @ViewBuilder private var chooseAnother: some View {
+        if app.hasSeveral {
+            Button("Choose Another…", action: model.close).buttonStyle(.secondary)
+                .accessibilityLabel("Choose another backup location")
+        }
+    }
+
+    @ViewBuilder private var repairGuide: some View {
+        if let guide = URL(string: Status.repairGuide) {
+            Link("How to repair damaged backups…", destination: guide).buttonStyle(.textLink)
+        }
+    }
+
+    private var noBackups: some View {
+        page("No backups yet", dogHasFile: false) {
+            Text(NoBackupsYet().description).textStyle(.body)
+            HStack(spacing: 10) {
+                Button("Done", action: close).isDefaultButton()
+                chooseAnother
             }
+        }
+    }
+
+    private var someAreDamaged: some View {
+        page("Some backups are damaged", dogHasFile: false) {
+            ProblemText(
+                "Some backups in this location are damaged. They may be missing in Finder, or some of their files may not open. You can use everything else there."
+            )
+            repairGuide
             Button("Done", action: close).isDefaultButton()
         }
     }

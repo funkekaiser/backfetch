@@ -49,16 +49,21 @@ every backup would be incomplete.
 
 ## Backups in Finder
 
-"Browse Backups in Finder" shows what is in the backups, with these limits. "Restore…" does not have them.
+"Browse Backups in Finder" shows what is in the backups, with these limits:
 
+- **It only opens the backup locations in the settings.** For the backups of another Mac or of a location that you have
+  removed, use "Restore from an Existing Backup…".
 - **Names of more than 255 bytes are shortened,** because macOS does not allow longer ones there. That is about 255 plain
-  letters, and fewer with accents or emoji. All other names are as they were.
-- **A file "._X" next to a file "X" is not shown.** macOS takes it for a part of "X".
-- **To open a file, this Mac needs as much free space as the file has, and 4 GB more.**
+  letters, and fewer with accents or emoji. All other names are as they were. "Restore…" does not shorten them.
+- **A file "._X" next to a file "X" is not shown.** macOS takes it for a part of "X". "Restore…" has it.
+- **To open a file, this Mac needs as much free space as the file has, and 4 GB more.** "Restore…" does not need the
+  4 GB.
 - **New backups appear after up to 6 minutes.**
 - **What is missing in an incomplete backup** is only known in detail for the last backup. For older ones, the text file
   "About this backup" only says that something may be missing.
-- **It cannot be ejected while a program has something from it open.** If you quit Backfetch anyway, or log out, that
+- **If stored data is damaged,** Backfetch says so when you browse, but not in which files. Those give an error when you
+  open them.
+- **It cannot be ejected while a program has something from it open** or still waits for it. If you quit Backfetch anyway, or log out, that
   program can no longer read it. The backups are not changed.
 - **It was not tested with a real server or in every program.**
 

@@ -27,10 +27,22 @@ public struct Connection: Sendable {
     /// The repository of a finished setup, opened and compared with the one that setup created.
     /// Nil if the backup disk is not connected.
     public func repository(for configuration: Configuration) throws -> Repository? {
+        try repository(for: configuration, unlike: nil)
+    }
+
+    /// The same, but also nil if neither the place nor the keys have changed since `old`. Then nothing is contacted.
+    func repository(
+        for configuration: Configuration, unlike old: Repository?
+    ) throws -> Repository? {
         guard let key = try secrets.secret(for: SecretName.recoveryKey) else {
             throw MissingSecret.recoveryKey
         }
         guard let runner = try runner(for: configuration.destination, password: key) else {
+            return nil
+        }
+        if let old = old?.restic, old.repository == runner.repository,
+            old.password == runner.password, old.environment == runner.environment
+        {
             return nil
         }
         let repository = Repository(restic: runner)

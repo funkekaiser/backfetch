@@ -101,6 +101,7 @@ struct SourceCards: View {
                     SourceLine(destination: destination)
                 }
                 .buttonStyle(CardButton())
+                .disabled(destination.switching == .removal)
             }
         }
     }

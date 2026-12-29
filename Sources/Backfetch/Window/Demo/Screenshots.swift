@@ -349,6 +349,12 @@
                 try await save(
                     .failed(.init("\(MissingSecret.recoveryKey)", needsKeys: true)), "no-key")
                 try await save(.someAreDamaged, "damaged")
+                try await save(
+                    .failed(
+                        .init(
+                            "\(UnreadableBackups(others: [])) The repair guide says what you can still try.",
+                            needsRepair: true)), "all-damaged")
+                try await save(.noBackups, "no-backups")
             }
 
             for isInUse in [false, true] {
@@ -362,6 +368,29 @@
                 try await save(
                     MenuView(app: app, open: { _ in }, showSheet: {}, quit: {}),
                     isInUse ? "menu-quit-in-use" : "menu-quit-browsing", into: folder)
+                guard let first = app.destinations.first else { continue }
+                if isInUse {
+                    await app.remove(first)
+                    let model = SettingsModel(backend: app.backend, mac: mac)
+                    await model.load()
+                    let choice = DestinationChoice()
+                    choice.update(app)
+                    try await window(
+                        SettingsView(model: model, app: app, choice: choice, add: {}),
+                        .settings, "settings-remove-in-use", into: folder)
+                } else {
+                    try await save(
+                        RemoveDestinationView(app: app, destination: first, close: {}),
+                        "settings-remove-browsing", into: folder)
+                    await backend.set(ejectDelay: .seconds(600))
+                    let quitting = Task { await app.prepareToQuit() }
+                    while !app.isEjecting { await Task.yield() }
+                    try await save(
+                        MenuView(app: app, open: { _ in }, showSheet: {}, quit: {}),
+                        "menu-quit-ejecting", into: folder)
+                    quitting.cancel()
+                    _ = await quitting.value
+                }
             }
         }
 

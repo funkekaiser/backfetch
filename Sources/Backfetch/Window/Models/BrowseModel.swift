@@ -13,7 +13,9 @@ final class BrowseModel {
         /// The volume is not there yet.
         case connecting
         case failed(BrowseProblem)
-        /// They are in Finder, except for damaged ones.
+        /// There is nothing to show yet, and nothing is wrong.
+        case noBackups
+        /// They are in Finder, but some are missing there or cannot be read.
         case someAreDamaged
         /// They are in Finder, so there is no need for a window.
         case done
@@ -46,15 +48,17 @@ final class BrowseModel {
     }
 
     func choose(_ destination: DestinationModel) {
-        guard work != .connecting else { return }
+        // One that is being removed was ejected already.
+        guard work != .connecting, destination.switching != .removal else { return }
         self.destination = destination
-        if let folder = volumes[destination.id]?.folder {
-            mac.openInFinder(folder)
-            work = .done
-            return
-        }
+        if let volume = volumes[destination.id], volume.folder != nil { return show(volume) }
         work = .connecting
         connecting = Task { await connect(destination) }
+    }
+
+    private func show(_ volume: any MountedBackups) {
+        if let folder = volume.folder { mac.openInFinder(folder) }
+        work = volume.areSomeDamaged ? .someAreDamaged : .done
     }
 
     private func connect(_ destination: DestinationModel) async {
@@ -63,10 +67,13 @@ final class BrowseModel {
             // The user has not waited for it.
             if Task.isCancelled { return try await volume.stop() }
             volumes[destination.id] = volume
-            if let folder = volume.folder { mac.openInFinder(folder) }
-            work = volume.areSomeUnreadable ? .someAreDamaged : .done
+            show(volume)
         } catch {
             if Task.isCancelled { return }
+            if error is NoBackupsYet {
+                work = .noBackups
+                return
+            }
             work = .failed(
                 (error as? BrowseProblem) ?? BrowseProblem(mac.words(for: error)))
         }
@@ -82,8 +89,15 @@ final class BrowseModel {
 
     // MARK: Ejecting
 
-    /// Whether any backups are in Finder at the moment.
-    var hasVolumes: Bool { volumes.values.contains { $0.folder != nil } }
+    /// What Finder calls the volumes that are there at the moment.
+    var volumeNames: [String] {
+        volumes.values.compactMap { $0.folder?.lastPathComponent }.sorted()
+    }
+
+    var hasVolumes: Bool { !volumeNames.isEmpty }
+
+    /// Whether the backups of this destination are in Finder at the moment.
+    func isShowing(_ id: UUID) -> Bool { volumes[id]?.folder != nil }
 
     /// Before a destination is removed. Throws ``BackupsInUse``.
     func eject(_ id: UUID) async throws {

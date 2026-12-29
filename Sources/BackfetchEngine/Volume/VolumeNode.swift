@@ -80,6 +80,12 @@ final class VolumeNode: @unchecked Sendable {
         return failure.error
     }
 
+    /// Also in all folders below it.
+    func forgetFailures() {
+        failure = nil
+        for child in children { child.forgetFailures() }
+    }
+
     /// Replaces the whole list.
     func setChildren(_ children: [VolumeNode]) {
         self.children = children

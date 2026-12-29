@@ -47,7 +47,7 @@ final class VolumeContents: @unchecked Sendable {
 
     /// For what is just being fetched. Outside of the home folder, so it is in no backup.
     private let folder: URL
-    private let repository: Repository
+    private let repository: VolumeRepository
     private let jobs: VolumeJobs
     /// In seconds. How long nothing may arrive.
     private let patience: TimeInterval
@@ -57,7 +57,7 @@ final class VolumeContents: @unchecked Sendable {
     private var stored: [(node: VolumeNode, lastRead: SuspendingClock.Instant)] = []
 
     init(
-        folder: URL, repository: Repository, jobs: VolumeJobs, patience: TimeInterval = 120,
+        folder: URL, repository: VolumeRepository, jobs: VolumeJobs, patience: TimeInterval = 120,
         freeSpace: @escaping @Sendable () -> Int64
     ) {
         self.folder = folder
@@ -222,12 +222,9 @@ final class VolumeContents: @unchecked Sendable {
         _ node: VolumeNode, path: String, snapshotID: String, into name: URL, _ file: FileHandle,
         _ download: Download
     ) {
-        var repository = repository
-        let shouldStop = repository.shouldStop
         let progress = Mutex((size: Int64(0), time: SuspendingClock.now))
         let isFull = Mutex(false)
-        repository.shouldStop = { [freeSpace, patience] in
-            if let reason = shouldStop() { return reason }
+        let shouldStop: @Sendable () -> String? = { [freeSpace, patience] in
             if download.isAbandoned { return "nobody reads it any more" }
             // Others can fill the disk meanwhile.
             if freeSpace() < 0 {
@@ -244,9 +241,16 @@ final class VolumeContents: @unchecked Sendable {
         jobs.add(isForContents: true) { [repository] in
             let isRight: Bool
             do {
-                let (exit, lines) = try repository.output(
-                    ["dump", "--no-lock", "--target", name.path, "--", snapshotID, path])
-                try Repository.throwIfFailed(exit, lines)
+                try repository.use { repository in
+                    var repository = repository
+                    repository.shouldStop = { [old = repository.shouldStop] in
+                        old() ?? shouldStop()
+                    }
+                    progress.withLock { $0.time = .now }
+                    let (exit, lines) = try repository.output(
+                        ["dump", "--no-lock", "--target", name.path, "--", snapshotID, path])
+                    try Repository.throwIfFailed(exit, lines)
+                }
                 isRight = Self.size(of: file) == node.entry.size
             } catch {
                 isRight = false
@@ -270,9 +274,11 @@ final class VolumeContents: @unchecked Sendable {
             let files: [FileHandle?]
             var isAnswering = true
             do {
-                try repository.restoreContents(
-                    paths, from: snapshotID, into: target, temporaryFolder: folder,
-                    timeLimit: timeLimit)
+                try repository.use {
+                    try $0.restoreContents(
+                        paths, from: snapshotID, into: target, temporaryFolder: folder,
+                        timeLimit: timeLimit)
+                }
                 files = nodes.map { Self.restored($0, in: target) }
             } catch {
                 // Some of them can be right, but not even their size would say which.

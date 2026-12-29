@@ -168,7 +168,7 @@ struct VolumeTests {
             executable: URL(filePath: "/nowhere"), repository: "", password: "",
             cacheDirectory: URL(filePath: "/nowhere"))
         let tree = VolumeTree(
-            moments: [], repository: Repository(restic: runner), jobs: jobs,
+            snapshots: [], repository: VolumeRepository(Repository(restic: runner)), jobs: jobs,
             listLimit: .seconds(300))
         func child(_ name: String) -> VolumeNode {
             VolumeNode(
@@ -415,9 +415,11 @@ struct VolumeTests {
         let server = try VolumeServer(
             jobs: jobs,
             tree: VolumeTree(
-                moments: [], repository: backups.repository, jobs: jobs, listLimit: .seconds(300)),
+                snapshots: [], repository: VolumeRepository(backups.repository), jobs: jobs,
+                listLimit: .seconds(300)),
             contents: VolumeContents(
-                folder: backups.scratch.url, repository: backups.repository, jobs: jobs,
+                folder: backups.scratch.url, repository: VolumeRepository(backups.repository),
+                jobs: jobs,
                 freeSpace: { 0 }))
         server.start {}
         defer { server.disconnect() }
@@ -723,9 +725,120 @@ struct VolumeTests {
         #expect(try backups.leftovers() == [])
     }
 
+    /// As with a server that no longer answers. macOS itself would wait until the read ends, which can take minutes.
+    @Test func ejectingGivesUpWhileAReadHangs() async throws {
+        var backups = try MadeUpBackups()
+        try backups.scratch.writeRandomFile("home/Documents/large", megabytes: 3)
+        try backups.backUp()
+        backups.runner = try backups.steppingIn(
+            #"case "$*" in *" dump "*) touch "$folder/hangs"; exec sleep 600 ;; esac"#)
+        let volume = backups.volume(patience: 300)
+        let folder = try await volume.start()
+        let large = try MadeUpBackups.newest(in: folder)
+            .appending(path: "Home Folder/Documents/large")
+        async let result = onOwnThread { _ in (try? readFile(large)) == nil }
+        let hangs = backups.scratch.url.appending(path: "hangs").path
+        try await wait { FileManager.default.fileExists(atPath: hangs) }
+        for _ in 1...2 {
+            let start = ContinuousClock.now
+            await #expect(throws: BackupsInUse.self) { try await volume.eject() }
+            #expect(start.duration(to: .now) < .seconds(100))
+            #expect(volume.folder == folder)
+        }
+        // Nothing has changed for all others.
+        let small = large.deletingLastPathComponent().appending(path: "a.txt")
+        #expect(try readFile(small) == Data("hello".utf8))
+        try await volume.stop()
+        #expect(try await result)
+        #expect(volume.folder == nil && !NFSMount.isMounted(folder))
+        #expect(try backups.leftovers() == [])
+    }
+
+    /// Without a word, the user would take the others for all there are.
+    @Test func aBackupThatBecomesUnreadableDoesNotDisappear() async throws {
+        let backups = try MadeUpBackups()
+        let ids = try ["2026-12-01 12:00:00", "2026-12-02 12:00:00"].map { try backups.backUp($0) }
+        let days = ["2026-12-01", "2026-12-02"]
+        try await backups.withVolume(backups.volume(listLimit: .zero)) { volume, folder in
+            #expect(try MadeUpBackups.names(in: folder) == days && !volume.areSomeDamaged)
+            for id in ids.reversed() {
+                let file = backups.scratch.url.appending(path: "repo/snapshots/\(id)")
+                try FileManager.default.removeItem(at: file)
+                try Data("damaged".utf8).write(to: file)
+                try? FileManager.default.removeItem(at: backups.runner.cacheDirectory)
+                try await wait(seconds: 150) {
+                    _ = try MadeUpBackups.names(in: folder)
+                    return volume.areSomeDamaged
+                }
+                // Longer than macOS remembers a list.
+                let end = ContinuousClock.now + .seconds(id == ids[0] ? 65 : 0)
+                while ContinuousClock.now < end {
+                    #expect(try MadeUpBackups.names(in: folder) == days)
+                    try await Task.sleep(for: .seconds(1))
+                }
+            }
+            // One that was removed on purpose does.
+            try FileManager.default.removeItem(
+                at: backups.scratch.url.appending(path: "repo/snapshots/\(ids[0])"))
+            try await wait(seconds: 150) { try MadeUpBackups.names(in: folder) == [days[1]] }
+        }
+    }
+
+    /// macOS can connect the same disk as "T7 1" the next time.
+    @Test func goesOnIfTheDiskIsAtAnotherPlace() async throws {
+        let backups = try MadeUpBackups()
+        try backups.scratch.writeRandomFile("home/Documents/large", megabytes: 3)
+        try backups.write("deep", to: "Documents/Folder/b.txt")
+        try backups.backUp()
+        let new = backups.scratch.url.appending(path: "repo 1")
+        let volume = backups.volume(renew: { old in
+            if old.restic.repository == new.path { return nil }
+            var repository = old
+            repository.restic.repository = new.path
+            return repository
+        })
+        for name in ["large", "a.txt", "Folder/b.txt"] {
+            try await backups.withVolume(volume) { _, folder in
+                let documents = try MadeUpBackups.newest(in: folder)
+                    .appending(path: "Home Folder/Documents")
+                #expect(try MadeUpBackups.names(in: documents).count == 3)
+                let old = backups.scratch.url.appending(path: "repo")
+                try FileManager.default.moveItem(at: old, to: new)
+                let original = backups.home.appending(path: "Documents/\(name)")
+                #expect(
+                    try readFile(documents.appending(path: name)) == Data(contentsOf: original),
+                    "\(name)")
+                try FileManager.default.moveItem(at: new, to: old)
+            }
+        }
+    }
+
+    /// The label of a backup changes its ID. If somebody looks into it just before, that must not count for the new one.
+    @Test func aNewLabelMakesABackupReadableAtOnce() async throws {
+        let backups = try MadeUpBackups()
+        let id = try backups.backUp(label: "other")
+        let jobs = VolumeJobs(lock: NSCondition())
+        let tree = VolumeTree(
+            snapshots: try backups.repository.snapshots(),
+            repository: VolumeRepository(backups.repository), jobs: jobs, listLimit: .zero)
+        try backups.repository.label(snapshotID: id, with: "complete")
+        let time = try #require(tree.root.children.first?.children.first)
+        func hasFailed() -> Bool {
+            if case .failed = tree.load(time) { true } else { false }
+        }
+        try await wait { jobs.lock.withLock { hasFailed() } }
+        try await wait {
+            jobs.lock.withLock {
+                tree.updateListIfNeeded(isShown: true)
+                return !time.name.contains(Data("incomplete".utf8))
+            }
+        }
+        #expect(jobs.lock.withLock { !hasFailed() })
+    }
+
     @Test func withoutBackupsOrDiskThereIsAnAnswer() async throws {
         let backups = try MadeUpBackups()
-        await #expect(throws: VolumeError.noBackups) { try await backups.volume().start() }
+        await #expect(throws: NoBackupsYet()) { try await backups.volume().start() }
         #expect(!FileManager.default.fileExists(atPath: backups.volumes.path))
         try backups.backUp()
         try FileManager.default.removeItem(at: backups.scratch.url.appending(path: "repo"))

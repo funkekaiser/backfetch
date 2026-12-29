@@ -44,6 +44,7 @@ final class AppModel {
     /// Which program keeps the app from ejecting the backups before it quits.
     private(set) var ejectProblem: String?
     private(set) var isEjecting = false
+    @ObservationIgnored private var hasCancelledQuitting = false
     /// What the restore window shows. Here, because a restore goes on when that window is closed.
     let restore: RestoreChoice
     /// The backups that are shown in Finder. They stay there when its window is closed.
@@ -542,20 +543,28 @@ final class AppModel {
     func prepareToQuit() async -> Bool {
         guard !isEjecting else { return false }
         isEjecting = true
+        hasCancelledQuitting = false
         defer { isEjecting = false }
         if ejectProblem != nil {
             await browse.removeAll()
-            return true
+            return !hasCancelledQuitting
         }
         do {
             try await browse.ejectAll()
-            return true
+            return !hasCancelledQuitting
         } catch {
+            if hasCancelledQuitting { return false }
             // The menu can have been closed meanwhile.
             isAskingToQuit = true
-            ejectProblem = mac.words(for: error)
+            ejectProblem = (error as? BackupsInUse)?.event ?? mac.words(for: error)
             return false
         }
+    }
+
+    /// Works at any time, also while the backups are being ejected.
+    func cancelQuitting() {
+        hasCancelledQuitting = true
+        isAskingToQuit = false
     }
 
     /// What the menu says before it quits.
@@ -571,10 +580,13 @@ final class AppModel {
                     Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
                     again.
                     """
+        let volumes = browse.volumeNames
         return [
             restore.isRunning
                 ? "A restore is still running. If you quit now, it stays unfinished." : nil,
-            browse.hasVolumes ? "The backups that you browse in Finder are ejected." : nil,
+            volumes.isEmpty
+                ? nil
+                : "\(quoted(volumes)) \(volumes.count == 1 ? "is" : "are") ejected from Finder.",
             backups,
         ].compactMap { $0 }.joined(separator: " ")
     }

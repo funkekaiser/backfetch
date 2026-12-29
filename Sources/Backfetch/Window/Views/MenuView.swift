@@ -174,6 +174,7 @@ struct MenuView: View {
                     Button("Browse Backups in Finder\(app.hasSeveral ? "…" : "")") {
                         open(.browse)
                     }
+                    .disabled(app.only?.switching == .removal)
                 }
                 if app.canOpenRestore { Button("Restore…") { open(.restore) } }
                 if let page = newVersion?.page {
@@ -205,7 +206,7 @@ struct MenuView: View {
             if let problem = app.ejectProblem {
                 ProblemText(problem)
                 Text(
-                    "If you quit anyway, it can no longer read that. Your backups stay as they are."
+                    "Close it there first, or the program can no longer read it. Your backups stay as they are."
                 )
                 .textStyle(.body)
             } else {
@@ -213,21 +214,23 @@ struct MenuView: View {
             }
             HStack(spacing: 10) {
                 Button {
-                    app.isAskingToQuit = false
+                    app.cancelQuitting()
                 } label: {
                     Text("Cancel").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
-                if app.ejectProblem == nil {
-                    Button(action: quit) { Text("Quit").frame(maxWidth: .infinity) }
-                        .isDefaultButton()
-                } else {
-                    // Not with the Return key, which was perhaps meant for the button before.
-                    Button(action: quit) { Text("Quit Anyway").frame(maxWidth: .infinity) }
-                        .buttonStyle(.primary)
+                Group {
+                    if app.ejectProblem == nil {
+                        Button(action: quit) { Text("Quit").frame(maxWidth: .infinity) }
+                            .isDefaultButton()
+                    } else {
+                        // Not with the Return key, which was perhaps meant for the button before.
+                        Button(action: quit) { Text("Quit Anyway").frame(maxWidth: .infinity) }
+                            .buttonStyle(.primary)
+                    }
                 }
+                .disabled(app.isEjecting)
             }
-            .disabled(app.isEjecting)
             .padding(.top, 6)
             if app.isEjecting {
                 HStack(spacing: 10) {

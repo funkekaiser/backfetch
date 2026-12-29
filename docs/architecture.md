@@ -233,7 +233,9 @@ for or to say. If the user cancels, a volume that still comes is removed at once
 `BrowseProblem.details`.
 
 Finder can eject the volume at any time, and then its `folder` is nil. `eject()` asks macOS as Finder does, tries for
-some seconds because Finder may still be loading a preview, and then throws `BackupsInUse` with the name of the program.
+5 seconds because Finder may still be loading a preview, and then throws `BackupsInUse` with the name of the program, if
+macOS gives one. While a program waits for restic, it does not even ask: macOS would wait as long as that program, and
+nobody else could use this volume or eject another one meanwhile. If macOS itself does not answer, it gives up after 30.
 Only `stop()` forces it, for "Quit Anyway" and at logout.
 
 The engine behind it is `BackupVolume`, with a repository and the name of its place. macOS can mount a folder
@@ -243,6 +245,8 @@ from an NFS server without an extension or an administrator, so a small one runs
   `AboutBackup` writes the text file that says what is wrong with a backup.
 - `VolumeServer` answers macOS, `VolumeTree` has the lists of folders, and `VolumeContents` the contents of files.
   All of them share one lock. What needs restic waits without it, and the call is answered later.
+- `VolumeRepository` is the way to the backups. If restic fails, it looks whether the disk is at another place or the keys
+  have changed, and then tries once more with these.
 - `VolumeJobs` runs at most three processes of restic, without a lock on the repository, so that backups and clean-ups
   never wait. Lists come from `restic cat tree`, whose format is internal to restic: `TreeEntry` refuses what it does
   not know, and a test with a real backup fails if it changes.

@@ -41,7 +41,8 @@ each time, and in that your files. You can open them and copy them out, but not 
 name of its time says so, and a text file next to your folders says what is known to be missing. So far, this was only
 tested with generated files, not with a real server, and not in every program.
 
-"Restore…" puts files into a new folder for you. In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder shows it as it was in older backups.
+"Restore…" puts files into a new folder for you. In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or
+folder shows it as it was in older backups.
 
 ## Where you can back up to
 

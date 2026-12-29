@@ -80,9 +80,9 @@ struct BrowseTests {
         let old = TestVolume()
         await backend.set(.success(old))
         try await browse(app)
-        #expect(app.browse.hasVolumes && app.quitText.contains("are ejected"))
-        try old.eject()
-        #expect(!app.browse.hasVolumes && !app.quitText.contains("are ejected"))
+        #expect(app.browse.hasVolumes && app.quitText.contains("” is ejected from Finder."))
+        try old.ejectNow()
+        #expect(!app.browse.hasVolumes && !app.quitText.contains("ejected"))
         let new = TestVolume()
         await backend.set(.success(new))
         try await browse(app)
@@ -119,10 +119,18 @@ struct BrowseTests {
         try await wait { app.browse.work == .done }
     }
 
+    /// Nothing is wrong then.
+    @Test func beforeTheFirstBackupThereIsNoProblem() async throws {
+        let (app, backend) = try await app(1)
+        await backend.set(.failure(NoBackupsYet()))
+        try await browse(app)
+        #expect(app.browse.work == .noBackups && mac.openedInFinder.isEmpty)
+    }
+
     /// Without a word, the user would take the others for all there are.
     @Test func damagedBackupsAreNotLeftOutInSilence() async throws {
         let (app, backend) = try await app(1)
-        await backend.set(.success(TestVolume(areSomeUnreadable: true)))
+        await backend.set(.success(TestVolume(areSomeDamaged: true)))
         try await browse(app)
         #expect(app.browse.work == .someAreDamaged && mac.openedInFinder.count == 1)
     }
@@ -130,7 +138,7 @@ struct BrowseTests {
     /// The window closes itself, but not while it has something to say.
     @Test func theWindowClosesOnceTheBackupsAreInFinder() async throws {
         for (volume, closes) in [
-            (TestVolume(), true), (TestVolume(areSomeUnreadable: true), false),
+            (TestVolume(), true), (TestVolume(areSomeDamaged: true), false),
         ] {
             let (app, backend) = try await app(1)
             await backend.set(.success(volume))
@@ -179,6 +187,31 @@ struct BrowseTests {
         #expect(volume.folder == nil && !volume.isForced && app.destinations.count == 1)
     }
 
+    /// Or its volume would stay although the location is gone.
+    @Test func aLocationThatIsBeingRemovedCannotBeOpened() async throws {
+        let (app, backend) = try await app(2)
+        await backend.set(isRemovingForever: true)
+        let destination = app.destinations[0]
+        let removal = Task { await app.remove(destination) }
+        try await wait { await backend.calls == [.remove(destination.id)] }
+        app.browse.choose(destination)
+        #expect(app.browse.work == .choosing)
+        await backend.set(isRemovingForever: false)
+        await removal.value
+        #expect(app.destinations.count == 1 && !app.browse.hasVolumes)
+        #expect(await backend.calls == [.remove(destination.id)])
+    }
+
+    /// The volume can become damaged, or be opened with damaged backups, long before the next click.
+    @Test func anOpenVolumeStillSaysThatBackupsAreDamaged() async throws {
+        let (app, backend) = try await app(1)
+        await backend.set(.success(TestVolume(areSomeDamaged: true)))
+        try await browse(app)
+        app.browse.close()
+        app.browse.open(app.destinations)
+        #expect(app.browse.work == .someAreDamaged && mac.openedInFinder.count == 2)
+    }
+
     @Test func quittingEjectsAllAndNeverForcesItInSilence() async throws {
         let (app, backend) = try await app(2)
         #expect(await app.prepareToQuit())
@@ -204,6 +237,28 @@ struct BrowseTests {
         #expect(volumes.allSatisfy { $0.folder == nil } && volumes[1].isForced)
     }
 
+    @Test func quittingCanBeCancelledWhileEjecting() async throws {
+        for isInUse in [false, true] {
+            let (app, backend) = try await app(1)
+            let volume = TestVolume()
+            await backend.set(.success(volume))
+            try await browse(app)
+            volume.set(isBusy: true)
+            volume.set(isInUse: isInUse)
+            app.isAskingToQuit = true
+            let quitting = Task { await app.prepareToQuit() }
+            try await wait { app.isEjecting }
+            app.cancelQuitting()
+            #expect(!app.isAskingToQuit)
+            volume.set(isBusy: false)
+            #expect(await !quitting.value)
+            // It does not ask again by itself.
+            #expect(!app.isAskingToQuit && app.ejectProblem == nil && !app.isEjecting)
+            volume.set(isInUse: false)
+            #expect(await app.prepareToQuit())
+        }
+    }
+
     // MARK: With everything real
 
     /// The app with real backups to two locations. The volume is hidden from Finder. GitHub's Macs may not mount one.
@@ -213,7 +268,10 @@ struct BrowseTests {
         _ = try program.addDestination(named: "Second")
         #expect(try program.runJob(1).code == 0)
         var backend = try program.backend()
-        backend.volumes = program.folder.appending(path: "volumes")
+        // The volume leaves 4 GB free, and the disk in memory for the tests has little more than that.
+        backend.volumes = FileManager.default.temporaryDirectory
+            .appending(path: "backfetch-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: backend.volumes) }
         backend.hidesVolumes = true
         let app = AppModel(backend: backend, mac: mac)
         await app.refresh()
@@ -236,6 +294,6 @@ struct BrowseTests {
         try await browse(app)
         app.browse.choose(try #require(app.destinations.first))
         try await wait { app.browse.work != .connecting }
-        #expect(app.browse.work == .failed(BrowseProblem("\(VolumeError.noBackups)")))
+        #expect(app.browse.work == .noBackups)
     }
 }

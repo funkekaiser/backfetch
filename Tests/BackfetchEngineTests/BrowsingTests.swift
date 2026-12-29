@@ -9,6 +9,8 @@ import Testing
 struct BrowsingTests {
     private let test: BackupJobTests
     private let backend: LiveBackend
+    /// The volume leaves 4 GB free, and the disk in memory for the tests has little more than that.
+    private let roomy: Scratch
     private var destination: any DestinationBackend { backend.destination(test.id) }
 
     init() throws {
@@ -21,7 +23,8 @@ struct BrowsingTests {
                 folder: test.scratch.url.appending(path: "LaunchAgents"),
                 launchctl: try test.scratch.fakeRestic("exit 0").executable),
             home: test.source, confirmOwner: {})
-        backend.volumes = test.scratch.url.appending(path: "volumes")
+        roomy = try Scratch(isOnStartupDisk: true)
+        backend.volumes = roomy.url.appending(path: "volumes")
         backend.hidesVolumes = true
         self.backend = backend
     }
@@ -49,7 +52,7 @@ struct BrowsingTests {
             try await destination.mountBackups()
         }
         let folder = try #require(volume.folder)
-        #expect(folder.lastPathComponent == "Backups on \(name)" && !volume.areSomeUnreadable)
+        #expect(folder.lastPathComponent == "Backups on \(name)" && !volume.areSomeDamaged)
         let time = try MadeUpBackups.newest(in: folder)
         #expect(try MadeUpBackups.names(in: time) == ["Home Folder"])
         #expect(
@@ -90,6 +93,50 @@ struct BrowsingTests {
         #expect(problem.needsKeys && problem.details == nil)
     }
 
+    /// Such as a new login, or a disk that macOS has connected at another place. The volume goes on with what is right now.
+    @Test func anOpenVolumeTakesOverNewKeys() async throws {
+        let repository = try test.setUp()
+        _ = try test.job.run()
+        let volume = try await destination.mountBackups()
+        let folder = try #require(volume.folder)
+        let time = try MadeUpBackups.newest(in: folder)
+        let file = test.scratch.url.appending(path: "new-key")
+        try Data("new password".utf8).write(to: file)
+        let (exit, lines) = try repository.output(
+            ["key", "passwd", "--new-password-file", file.path])
+        try Repository.throwIfFailed(exit, lines)
+        try test.secrets.remove(SecretName.recoveryKey)
+        try test.secrets.add("new password", for: SecretName.recoveryKey)
+        #expect(
+            try readFile(time.appending(path: "Home Folder/one.txt")) == Data("one".utf8))
+        try await volume.stop()
+    }
+
+    /// Finder only says that a file cannot be read. Backfetch knows why.
+    @Test func saysThatDataIsDamaged() async throws {
+        try test.setUp()
+        try test.scratch.write(String(repeating: "content ", count: 10_000), to: "source/two.txt")
+        _ = try test.job.run()
+        for pack in try test.scratch.dataFiles().keys {
+            try FileManager.default.removeItem(
+                atPath: test.scratch.path(of: "repo/data/" + pack))
+        }
+        try test.makeTidyUpDue()
+        #expect(try test.job.run().damage != nil)
+        let volume = try await destination.mountBackups()
+        #expect(volume.areSomeDamaged)
+        let folder = try #require(volume.folder)
+        let day = try MadeUpBackups.newest(in: folder).deletingLastPathComponent()
+        let texts = try MadeUpBackups.names(in: day).map { time in
+            let file = day.appending(path: "\(time)/\(AboutBackup.fileName)")
+            return (try? readFile(file)).map { String(decoding: $0, as: UTF8.self) }
+        }
+        // What the check says about the last backup is known. For the first, it would be a guess.
+        #expect(texts.count == 2 && texts.compactMap(\.self).count == 1)
+        #expect(texts.compactMap(\.self).first?.contains("damaged") == true)
+        try await volume.stop()
+    }
+
     @Test func aMissingLoginLeadsToTheSettings() throws {
         let problem = try #require(
             LiveDestination.browseProblem(MissingSecret.storageLogin) as? BrowseProblem)
@@ -109,6 +156,9 @@ struct BrowsingTests {
             #expect(!problem.description.contains("odd"))
             #expect(problem.description.localizedCaseInsensitiveContains("try again"))
         }
+        // Trying again does not help with this.
+        let damage = LiveDestination.browseProblem(UnreadableBackups(others: []))
+        #expect((damage as? BrowseProblem)?.needsRepair == true)
         let other = LiveDestination.browseProblem(DestinationNotConnected())
         #expect(other as? DestinationNotConnected == DestinationNotConnected())
     }
@@ -116,7 +166,7 @@ struct BrowsingTests {
     @Test func withoutBackupsOrRepositoryItSaysSo() async throws {
         try test.setUp()
         let none = try await problem()
-        #expect(none as? VolumeError == .noBackups)
+        #expect(none is NoBackupsYet)
         let repository = test.scratch.url.appending(path: "repo")
         try FileManager.default.removeItem(at: repository)
         guard case RepositoryError.restic(.noRepository, _) = try await problem() else {

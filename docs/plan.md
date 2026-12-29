@@ -201,12 +201,18 @@ settings controls.
   - If something in a time is incomplete, missing or older than that time, the text file "About this backup" next to the
     folders says so. It names what is missing as far as Backfetch still knows it, and never guesses. If there is nothing to
     say, there is no such file. Nothing is ever added to the backed-up folders.
+  - If a check has found damaged data, the last backup has such a text file too, although it is not called incomplete. For
+    older ones it would be a guess. Whoever browses is told as well, with the link to the repair guide, also if some
+    backups cannot be read at all. One that becomes unreadable while the volume is open stays in it and gives errors: it
+    must not disappear without a word.
+  - An open volume goes on if macOS connects the disk at another place, or if the user enters a new login or key.
   - With one destination it opens at once. With several, the user chooses, as for restoring. If it is open already, it
     only comes to the front. It also works during a backup and while Backfetch is turned off.
   - New backups appear by themselves within about 6 minutes.
   - It goes when the user ejects it, removes the destination or quits the app. If a program still has something open,
-    nothing is forced: the app names the program, and the destination is not removed. For quitting there is also "Quit
-    Anyway". At logout it always goes, because the other programs end too.
+    nothing is forced: after about 5 seconds, or 30 if macOS does not answer, the app says so and names the program if it knows it, and the destination is
+    not removed. "Cancel" works meanwhile. For quitting there is also "Quit Anyway". A destination that is being removed
+    cannot be opened. At logout it always goes, because the other programs end too.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
   backups to the old repository and never removes locks of another Mac. Any one recovery sheet is enough. Afterwards
   the window says that nothing is backed up yet, and that each destination has to be added again.
@@ -285,7 +291,7 @@ Besides those in [limits.md](limits.md):
   instead. Names of more than 255 bytes are shortened, and
   those of more than 253 bytes lose their attributes. Copies have the usual permissions, and hard links become separate
   files. Dates before 1970 are shown as 1970, and those after February 2106 as that. `cp -Rp` in Terminal also copies
-  the "._" files with the attributes, Finder does not. The restore window has none of these limits except restic's.
+  the "._" files with the attributes, Finder does not. Restoring has none of these limits except restic's.
 - To read a file on the volume, this Mac needs as much free space as the file has, and 4 GB more.
 - While a program reads from the volume, Finder cannot eject it, like any other disk.
 - The list of missed files is only kept for the last backup. For older incomplete ones, "About this backup" says that

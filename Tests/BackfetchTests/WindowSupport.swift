@@ -148,8 +148,12 @@ actor TestBackend: Backend, StoredBackups {
         if let damagedSettings { throw damagedSettings }
         if let sharedProblem { throw sharedProblem }
     }
-    func remove(_ id: UUID) throws {
+    private var isRemovingForever = false
+    func set(isRemovingForever: Bool) { self.isRemovingForever = isRemovingForever }
+    func remove(_ id: UUID) async throws {
         try note(.remove(id), for: id)
+        // Like a running backup that takes its time to stop.
+        while isRemovingForever { try await Task.sleep(for: .milliseconds(5)) }
         configuration?.remove(id)
     }
 
@@ -305,15 +309,22 @@ struct TestDestination: DestinationBackend {
 final class TestVolume: MountedBackups {
     private let state = Mutex<(isThere: Bool, isInUse: Bool, isForced: Bool)>((true, false, false))
     private let place = URL(filePath: "/Volumes/Backups on \(UUID().uuidString)")
-    let areSomeUnreadable: Bool
+    let areSomeDamaged: Bool
 
-    init(areSomeUnreadable: Bool = false) { self.areSomeUnreadable = areSomeUnreadable }
+    init(areSomeDamaged: Bool = false) { self.areSomeDamaged = areSomeDamaged }
 
     var folder: URL? { state.withLock { $0.isThere } ? place : nil }
     /// Whether it was removed without asking whether a program uses it.
     var isForced: Bool { state.withLock { $0.isForced } }
     func set(isInUse: Bool) { state.withLock { $0.isInUse = isInUse } }
-    func eject() throws {
+    /// Like macOS while a program reads from it.
+    private let isBusy = Mutex(false)
+    func set(isBusy: Bool) { self.isBusy.withLock { $0 = isBusy } }
+    func eject() async throws {
+        while isBusy.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+        try ejectNow()
+    }
+    func ejectNow() throws {
         try state.withLock {
             if $0.isInUse { throw BackupsInUse(volume: "Backups on Disk", program: "Preview") }
             $0.isThere = false

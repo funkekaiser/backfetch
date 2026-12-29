@@ -116,13 +116,19 @@ public struct LiveDestination: DestinationBackend {
     public func mountBackups() async throws -> any MountedBackups {
         let name = try current().1.name
         do {
-            let repository = try await backups().withRepository { $0 }
+            let backups = try backups()
+            let repository = try await backups.withRepository { $0 }
             let volume = BackupVolume(
                 repository: repository, place: name, parent: backend.volumes,
                 isHidden: backend.hidesVolumes,
-                lastAttempt: { [store] in
-                    // Without it, only the list of missed files is not known.
-                    (try? store.read(Status.self, from: FileName.status))?.lastAttempt
+                renew: { old in
+                    var connection = backups.connection
+                    connection.shouldStop = old.shouldStop
+                    return try connection.repository(for: backups.settings(), unlike: old)
+                },
+                status: { [store] in
+                    // Without it, only less can be said about what is missing.
+                    try? store.read(Status.self, from: FileName.status)
                 })
             try await volume.start()
             return volume
@@ -152,6 +158,9 @@ public struct LiveDestination: DestinationBackend {
         case RepositoryError.unexpectedOutput(let output):
             return BrowseProblem(
                 "Backfetch could not read the list of backups. Try again.", details: output)
+        case let damage as UnreadableBackups:
+            return BrowseProblem(
+                "\(damage) The repair guide says what you can still try.", needsRepair: true)
         case VolumeError.notMounted(let reason):
             return notShown(reason)
         case let failure as POSIXFailure:

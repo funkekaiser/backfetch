@@ -7,43 +7,65 @@ public struct AboutBackup: Equatable, Sendable {
     /// The name of the file.
     public static let fileName = "About this backup.txt"
 
+    /// What is wrong.
+    enum Problem {
+        /// It was labelled as incomplete.
+        case incomplete
+        /// It has no label, because it was never finished.
+        case unfinished
+        /// It was labelled as complete, but then the check has found damage.
+        case damaged
+    }
+
+    var problem: Problem
     /// The full path of the home folder in the backup.
     var home: String
-    /// Whether the backup was labelled as incomplete. Otherwise it has no label, because it was never finished.
-    var isLabelled: Bool
     /// What was missed. Empty if that is not known (any more).
     var missed: [MissedItem]
+    /// Whether there was a later attempt, so that the list of missed files is gone.
+    var isListGone: Bool
 
-    /// Nil if the backup is complete.
+    /// Nil if nothing is wrong with the backup, as far as it is known.
     ///
     /// - Parameter lastAttempt: from the ``Status``, which has a list of missed files only for the last backup.
     init?(_ snapshot: Snapshot, lastAttempt: Status.Attempt?) {
-        if snapshot.isComplete { return nil }
-        home = snapshot.paths.first ?? "/"
-        isLabelled = snapshot.tags.contains(Retention.incomplete)
-        missed = []
+        let age = lastAttempt?.start.timeIntervalSince(snapshot.time)
+        var known: [MissedItem]?
         // restic only keeps the full seconds.
-        if let lastAttempt, abs(lastAttempt.start.timeIntervalSince(snapshot.time)) < 1,
-            case .incomplete(let missed) = lastAttempt.outcome
-        {
-            self.missed = missed
+        if let age, abs(age) < 1, case .incomplete(let missed) = lastAttempt?.outcome {
+            known = missed
         }
+        if snapshot.isComplete {
+            // Only damage changes the result after the label, and then nobody knows which files it is about.
+            guard known == [] else { return nil }
+            problem = .damaged
+        } else {
+            problem = snapshot.tags.contains(Retention.incomplete) ? .incomplete : .unfinished
+        }
+        home = snapshot.paths.first ?? "/"
+        missed = known ?? []
+        isListGone = age.map { $0 >= 1 } ?? false
     }
 
     /// The contents of the file.
     ///
     /// - Parameter absent: the names of the folders that should be next to it, but are not in the backup.
     public func text(absent: [String]) -> String {
+        if problem == .damaged {
+            return
+                "Some data in this backup location is damaged, so some files of this backup may not open. Look in another one too.\n"
+        }
         var parts = [
-            isLabelled || !missed.isEmpty
+            problem == .incomplete || !missed.isEmpty
                 ? "This backup is incomplete. Something you look for may be missing here but be in another one."
                 : "This backup was not finished properly, so something may be missing. Look in another one too."
         ]
         parts += absent.map { "It has no “\($0)”." }
         if missed.isEmpty {
             parts.append(
-                "Backfetch does not know what exactly is missing. It only keeps that list until the next backup."
-            )
+                "Backfetch does not know what exactly is missing."
+                    + (problem == .incomplete && isListGone
+                        ? " It only keeps that list until the next backup." : ""))
         } else {
             parts.append("Not backed up properly:")
             parts += missed.map { "\(name(of: $0.path))\n\(shown($0.explanation, home: home))" }

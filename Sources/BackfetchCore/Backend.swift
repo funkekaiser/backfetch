@@ -180,7 +180,7 @@ public protocol DestinationBackend: StoredBackups {
     /// Shows all backups there as a read-only volume, for Finder. It goes when this app ends, at the latest.
     ///
     /// Changes nothing in the backups and needs no lock, so it works during a backup and while Backfetch is turned off.
-    /// Throws ``BrowseProblem`` if there is more to say than the message.
+    /// Throws ``NoBackupsYet``, or ``BrowseProblem`` if there is more to say than the message.
     func mountBackups() async throws -> any MountedBackups
 }
 
@@ -188,9 +188,10 @@ public protocol DestinationBackend: StoredBackups {
 public protocol MountedBackups: AnyObject, Sendable {
     /// Where it is. Nil once it is gone, for example because the user has ejected it in Finder.
     var folder: URL? { get }
-    /// Whether some backups are damaged and not in it.
-    var areSomeUnreadable: Bool { get }
-    /// Removes it like Finder does. Throws ``BackupsInUse`` if a program has something open. Fine if it is gone.
+    /// Whether some backups are known to be damaged: they are not in it, or some of their files cannot be opened.
+    var areSomeDamaged: Bool { get }
+    /// Removes it like Finder does. Throws ``BackupsInUse`` if a program still has something open after some seconds.
+    /// Fine if it is gone.
     func eject() async throws
     /// Removes it, also while a program has something open.
     func stop() async throws
@@ -209,10 +210,23 @@ public struct BackupsInUse: Error, Equatable, CustomStringConvertible {
         self.program = program
     }
 
+    /// What happened, without what to do.
+    public var event: String {
+        "\(program.map { "“\($0)”" } ?? "Another program") still has something from “\(volume)” open."
+    }
+
+    /// For the user.
+    public var description: String { "\(event) Close it there, then try again." }
+}
+
+/// There is nothing to browse, because no backup was finished yet. Nothing is wrong.
+public struct NoBackupsYet: Error, Equatable, CustomStringConvertible {
+    /// Creates the error.
+    public init() {}
+
     /// For the user.
     public var description: String {
-        "\(program.map { "“\($0)”" } ?? "Another program") still has something from “\(volume)” open. Close it there, "
-            + "then try again."
+        "There are no backups in this location yet. Try again once the first one is finished."
     }
 }
 
@@ -224,12 +238,18 @@ public struct BrowseProblem: Error, Equatable, CustomStringConvertible {
     public var details: String?
     /// Whether the recovery key or the login has to be entered again.
     public var needsKeys: Bool
+    /// Whether only the guide for damaged backups helps.
+    public var needsRepair: Bool
 
     /// Creates the error.
-    public init(_ description: String, details: String? = nil, needsKeys: Bool = false) {
+    public init(
+        _ description: String, details: String? = nil, needsKeys: Bool = false,
+        needsRepair: Bool = false
+    ) {
         self.description = description
         self.details = details
         self.needsKeys = needsKeys
+        self.needsRepair = needsRepair
     }
 }
 

@@ -21,6 +21,8 @@
         /// Whether a program uses the backups that are shown in Finder.
         private var areVolumesInUse = false
         func set(areVolumesInUse: Bool) { self.areVolumesInUse = areVolumesInUse }
+        private var ejectDelay = Duration.zero
+        func set(ejectDelay: Duration) { self.ejectDelay = ejectDelay }
         /// How long the slow calls take.
         let delay: Duration
         /// What macOS says about the folders.
@@ -196,7 +198,8 @@
 
         func removeOldVolumes() {}
 
-        fileprivate func eject() throws {
+        fileprivate func eject() async throws {
+            try await Task.sleep(for: ejectDelay)
             if areVolumesInUse {
                 throw BackupsInUse(volume: "Backups on Backup Disk", program: "Preview")
             }
@@ -229,7 +232,7 @@
         func mountBackups() async throws -> any MountedBackups {
             try await Task.sleep(for: backend.delay)
             if backups.part == .diskMissing { throw DestinationNotConnected() }
-            return DemoVolume(backend: backend, areSomeUnreadable: backups.part == .damaged)
+            return DemoVolume(backend: backend, areSomeDamaged: backups.part == .damaged)
         }
 
         func snapshots() async throws -> [Snapshot] { try await backups.snapshots() }
@@ -254,11 +257,11 @@
     /// Nothing is really there.
     final class DemoVolume: MountedBackups {
         let folder: URL? = URL(filePath: "/Volumes/Backups on Backup Disk")
-        let areSomeUnreadable: Bool
+        let areSomeDamaged: Bool
         private let backend: DemoBackend
-        init(backend: DemoBackend, areSomeUnreadable: Bool) {
+        init(backend: DemoBackend, areSomeDamaged: Bool) {
             self.backend = backend
-            self.areSomeUnreadable = areSomeUnreadable
+            self.areSomeDamaged = areSomeDamaged
         }
         func eject() async throws { try await backend.eject() }
         func stop() {}

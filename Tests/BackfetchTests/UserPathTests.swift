@@ -10,16 +10,14 @@ import Testing
 @MainActor
 struct UserPathTests {
     private let program: RealProgram
-    private let backend: BridgedBackend
-    private let live: LiveBackend
+    private let backend: LiveBackend
     private let mac: TestMac
     private let app: AppModel
     private var home: URL { program.folder.appending(path: "home") }
 
     init() async throws {
         program = try RealProgram(isSetUp: false)
-        live = try program.backend()
-        backend = try program.place()
+        backend = try program.backend()
         mac = TestMac(home: program.folder.appending(path: "home").path)
         app = AppModel(backend: backend, mac: mac)
         // Takes seconds, and the other tests need this thread too.
@@ -33,7 +31,11 @@ struct UserPathTests {
     /// From the first page to the end. Returns the recovery key, as on the printed sheet.
     private func setUp(folderName: String = "Backfetch") async throws -> RecoveryKey {
         let setup = SetupModel(
-            backend: backend, mac: mac, onFinish: { await app.setupFinished(jobProblem: $0) })
+            backend: backend, mac: mac,
+            onFinish: {
+                await app.added($0.id, jobProblem: $0.jobProblem)
+                app.stopWatching()
+            })
         setup.pickFolder()
         setup.folderName = folderName
         for _ in 0..<2 { await setup.next() }
@@ -57,7 +59,7 @@ struct UserPathTests {
     private func backUp() async throws {
         let last = try program.status()?.lastAttempt?.start
         await app.backUpNow()
-        #expect(app.problem == nil)
+        #expect(app.one.problem == nil)
         try await program.wait { try program.status()?.lastAttempt?.start != last }
         try await waitForJob()
     }
@@ -80,9 +82,9 @@ struct UserPathTests {
         #expect(app.title == "Backed up" && mac.notices.isEmpty)
         chmod(refused, 0)
         try await backUp()
-        #expect(app.title == "Needs your attention" && app.hasMissedFiles)
+        #expect(app.title == "Needs your attention" && app.one.hasMissedFiles)
         #expect(mac.notices.map(\.title) == ["Your backup is incomplete"])
-        guard case .incomplete(let missed) = app.state.status?.lastAttempt?.outcome else {
+        guard case .incomplete(let missed) = app.one.state.status?.lastAttempt?.outcome else {
             Issue.record("\(app.text)")
             return
         }
@@ -107,7 +109,7 @@ struct UserPathTests {
         }
         await app.refresh()
         #expect(app.title == "Backing up" && !app.text.contains("Backing up"))
-        await app.stop()
+        await app.one.stop()
         try await waitForJob()
         #expect(app.canBackUp && app.title == "Stopped" && !app.needsAttention)
         #expect(mac.notices.isEmpty)
@@ -121,20 +123,24 @@ struct UserPathTests {
         try program.detachDisk()
         try await backUp()
         #expect(app.title == "Waiting for the backup disk" && !app.needsAttention)
-        await app.restore.load()
-        #expect(app.restore.problem == DestinationNotConnected().description)
-        #expect(app.restore.snapshots == nil)
-        app.restoreWindowClosed()
+        app.restore.open(app.destinations)
+        let missing = try #require(app.restore.model)
+        await missing.load()
+        #expect(missing.problem == DestinationNotConnected().description)
+        #expect(missing.snapshots == nil)
+        app.restore.close()
 
         try program.attachDisk()
         // As launchd does then. The last backup is only seconds old, and nobody has asked for another one.
-        try live.launchJobs.start(program.id())
+        try backend.launchJobs.start(program.id())
         try await waitForJob()
         #expect(app.title == "Backed up")
         try await backUp()
         #expect(app.title == "Backed up")
-        await app.restore.load()
-        #expect(app.restore.snapshots?.count == 3 && app.restore.problem == nil)
+        app.restore.open(app.destinations)
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        #expect(restore.snapshots?.count == 3 && restore.problem == nil)
 
         let folder = program.disk.appending(path: "Backfetch")
         try FileManager.default.moveItem(at: folder, to: program.disk.appending(path: "old"))
@@ -157,22 +163,22 @@ struct UserPathTests {
         await app.backUpNow()
         try await program.wait { (try? program.status()?.lastAttempt) != nil }
         try await waitForJob()
-        #expect(app.title == "Backed up" && app.problem == nil && !app.needsAttention)
+        #expect(app.title == "Backed up" && app.one.problem == nil && !app.needsAttention)
     }
 
     /// As after an update, when macOS no longer lets the app read it.
     @Test func theKeyIsLostAndEnteredAgain() async throws {
         let key = try await setUp()
-        try live.secrets.remove(SecretName.recoveryKey)
+        try backend.secrets.remove(SecretName.recoveryKey)
         try await backUp()
         #expect(app.needsAttention && app.text.contains("Enter the recovery key again"))
         let settings = SettingsModel(backend: backend, mac: mac)
         await settings.load()
-        settings.isEnteringKeys = true
+        settings.isEnteringKey = true
         settings.typedKey = key.text
         let last = try program.status()?.lastAttempt?.start
-        await settings.saveKeys(for: app)
-        #expect(settings.problem == nil && app.problem == nil)
+        await settings.saveKey(for: app)
+        #expect(settings.problem == nil && app.one.problem == nil)
         // Nobody has asked for it.
         try await program.wait { try program.status()?.lastAttempt?.start != last }
         try await waitForJob()
@@ -181,29 +187,29 @@ struct UserPathTests {
 
     @Test func theAppWasMoved() async throws {
         _ = try await setUp()
-        var moved = live
+        var moved = backend
         let place = program.folder.appending(path: "Applications/Backfetch.app")
         try FileManager.default.createDirectory(
             at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.moveItem(
             at: program.folder.appending(path: "Backfetch.app"), to: place)
         // Still open, from the old place.
-        await app.repairJob()
-        #expect(app.jobProblem == LaunchProblem.moved.description && app.needsAttention)
+        await app.repairJobs()
+        #expect(app.text.hasPrefix(LaunchProblem.moved.description) && app.needsAttention)
         #expect(mac.notices.count == 1)
 
         moved.launchJobs.program = place.appending(path: "Contents/MacOS/Backfetch")
         var uptime: TimeInterval = 0
         let app = AppModel(
-            backend: BridgedBackend(backend: moved, place: .first), mac: mac, uptime: { uptime })
-        let plist = try live.launchJobs.folder.appending(
+            backend: moved, mac: mac, uptime: { uptime })
+        let plist = try backend.launchJobs.folder.appending(
             path: "app.backfetch.job.\(program.id().uuidString).plist")
         func isRepaired() throws -> Bool {
             try String(contentsOf: plist, encoding: .utf8).contains(place.path)
         }
         // Opened again while a backup runs, which must not be ended.
         try await BackupLock.held(in: program.store()) {
-            await app.repairJob()
+            await app.repairJobs()
             let isDone = try isRepaired()
             #expect(!isDone)
         }
@@ -215,71 +221,108 @@ struct UserPathTests {
         }
         app.stopWatching()
         #expect(try isRepaired())
-        #expect(app.jobProblem == nil && !app.needsAttention)
+        #expect(!app.needsAttention)
     }
 
-    @Test func aSecondPlaceIsAddedAndRemovedAgain() async throws {
-        let key = try await setUp()
-        try await Task.detached { [program] in try program.createSecondDisk() }.value
-        let backend = try program.place(.second)
-        let second = AppModel(place: .second, backend: backend, mac: mac)
-        let places = Places(first: app, second: second)
-        await places.refresh()
-        #expect(places.listed.count == 1)
-
+    /// Adds another disk as the windows do. Returns the setup, at its end.
+    private func add(_ disk: URL, folderName: String, key: RecoveryKey) async throws -> SetupModel {
         let setup = SetupModel(
-            place: .second, backend: backend, first: self.backend, mac: mac,
-            onFinish: { await second.setupFinished(jobProblem: $0) })
+            backend: backend, mac: mac, current: app.settings,
+            onFinish: {
+                await app.added($0.id, jobProblem: $0.jobProblem)
+                app.stopWatching()
+            })
+        mac.folder = disk
         setup.pickFolder()
-        setup.folderName = "Other"
+        setup.folderName = folderName
         await setup.next()
-        // The disk of the first place.
-        #expect(setup.step == .destination && setup.problem != nil)
-        mac.folder = program.secondDisk
-        setup.pickFolder()
-        await setup.next()
-        #expect(setup.step == .sheet && setup.sheet?.key == key, "\(setup.problem ?? "")")
+        guard setup.step == .sheet else { return setup }
+        #expect(setup.sheet?.key == key)
         #expect(setup.steps == [.destination, .sheet, .check, .done])
         await setup.next()
         let groups = key.text.split(separator: "-").map(String.init)
         for number in setup.groups { setup.typed[number] = groups[number - 1] }
         await setup.next()
         #expect(setup.step == .done && setup.problem == nil, "\(setup.problem ?? "")")
-        try await program.waitForJob(1)
-        second.stopWatching()
-        await places.refresh()
-        #expect(places.listed.map(\.name) == ["Test", "Second"])
-        #expect(places.listed.map(\.title) == ["Backed up", "Backed up"])
+        return setup
+    }
 
-        // One disk away does not concern the other.
+    @Test func destinationsAreAddedAndEveryOneCanBeRemoved() async throws {
+        let key = try await setUp()
+        try await Task.detached { [program] in
+            for number in 2...3 { try program.createDisk(number) }
+        }.value
+        // The disk that is in the list already.
+        let refused = try await add(program.disk, folderName: "Other", key: key)
+        #expect(refused.step == .destination && refused.problem != nil)
+        for number in 2...3 {
+            _ = try await add(program.disk(number), folderName: "Other", key: key)
+            try await program.waitForJob(number - 1)
+        }
+        await app.refresh()
+        #expect(app.destinations.map(\.name) == ["Test", "Disk 2", "Disk 3"])
+        #expect(app.title == "Backed up" && app.destinations.allSatisfy(\.isBackedUp))
+
+        // One disk away does not concern the others, and one click backs up to all.
         try program.detachDisk()
-        try await backUp()
-        await places.refresh()
-        #expect(places.listed.map(\.title) == ["Waiting for the backup disk", "Backed up"])
+        let before = try (0..<3).map { try program.status($0)?.lastAttempt?.start }
+        await app.backUpNow()
+        try await program.wait {
+            try (0..<3).allSatisfy {
+                try program.status($0)?.lastAttempt?.start != before[$0]
+            }
+        }
+        for index in 0..<3 { try await program.waitForJob(index) }
+        await app.refresh()
+        #expect(app.title == "Waiting for “Test”" && !app.needsAttention)
+        #expect(app.destinations.map(\.isBackedUp) == [false, true, true])
         try program.attachDisk()
 
-        let id = try program.id(1).uuidString
-        await second.remove()
-        #expect(second.problem == nil && places.listed.count == 1 && app.name == nil)
-        let plist = live.launchJobs.folder.appending(path: "app.backfetch.job.\(id).plist")
-        #expect(!FileManager.default.fileExists(atPath: plist.path))
-        try await backUp()
-        #expect(app.title == "Backed up" && mac.notices.isEmpty)
+        // Each has its own backups, also the third one.
+        app.restore.open(app.destinations)
+        #expect(app.restore.model == nil)
+        app.restore.choose(app.destinations[2])
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        #expect(restore.snapshots?.count == 2 && restore.problem == nil)
+        app.restore.close()
+
+        // The oldest first, then all others.
+        for name in ["Test", "Disk 2", "Disk 3"] {
+            let removed = app.one
+            #expect(removed.name == name)
+            await app.remove(removed)
+            #expect(removed.problem == nil && !app.destinations.contains { $0 === removed })
+            let plist = backend.launchJobs.folder.appending(
+                path: "app.backfetch.job.\(removed.id.uuidString).plist")
+            #expect(!FileManager.default.fileExists(atPath: plist.path))
+        }
+        #expect(app.isEmpty && !app.needsSetup && mac.notices.isEmpty)
         // What was stored there stays, and the sheet still opens it.
-        let old = program.secondDisk.appending(path: "Other")
-        #expect(try await self.backend.openExisting(.folder(old), key: key).snapshots().count == 1)
+        for old in [
+            program.disk.appending(path: "Backfetch"), program.disk(2).appending(path: "Other"),
+            program.disk(3).appending(path: "Other"),
+        ] {
+            #expect(
+                try await !backend.openExisting(.folder(old), key: key).snapshots().isEmpty)
+        }
+
+        // Again with the same key and without the questions about the files, in a new folder.
+        _ = try await add(program.disk, folderName: "Again", key: key)
+        try await waitForJob()
+        #expect(app.title == "Backed up" && app.one.name == "Test")
     }
 
     @Test func damagedSettingsAreReplacedAndTheOldBackupsAreRestored() async throws {
         let key = try await setUp()
         try Data("damaged".utf8).write(
             to: program.root.folder.appending(path: FileName.config))
-        await app.repairJob()
+        await app.repairJobs()
         #expect(app.needsSetup && app.needsAttention)
         #expect(app.text == DamagedSettings().description && mac.notices.count == 1)
 
         let old = program.disk.appending(path: "Backfetch", directoryHint: .isDirectory)
-        let setup = SetupModel(backend: backend, mac: mac, onOpen: { app.showInRestore($0) })
+        let setup = SetupModel(backend: backend, mac: mac, onOpen: { app.restore.open($0) })
         setup.chooseExisting(true)
         setup.pickFolder()
         setup.typedKey = key.text
@@ -294,24 +337,26 @@ struct UserPathTests {
         setup.typedKey = key.text
         await setup.next()
         #expect(setup.problem == nil)
-        await app.restore.load()
-        let snapshot = try #require(app.restore.snapshot)
-        #expect(app.restore.name(of: app.restore.folder) == "Home folder")
-        await app.restore.restore(app.restore.toRestore, from: snapshot, into: program.folder)
-        guard case .done(.complete, let restored) = app.restore.work else {
-            Issue.record("\(app.restore.work)")
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        #expect(app.setupReminder?.contains("add each of them again") == true)
+        let snapshot = try #require(restore.snapshot)
+        #expect(restore.name(of: restore.folder) == "Home folder")
+        await restore.restore(restore.toRestore, from: snapshot, into: program.folder)
+        guard case .done(.complete, let restored) = restore.work else {
+            Issue.record("\(restore.work)")
             return
         }
         #expect(
             FileManager.default.contentsEqual(
                 atPath: home.path, andPath: restored.path + home.path))
-        app.restoreWindowClosed()
+        app.restore.close()
 
         // The old ones stay, and the new ones go next to them.
         mac.folder = program.disk
         _ = try await setUp(folderName: "New")
         #expect(app.title == "Backed up" && !app.needsAttention && !app.needsSetup)
-        #expect(try await backend.snapshots().count == 1)
+        #expect(try await app.one.backend.snapshots().count == 1)
         #expect(try await backend.openExisting(.folder(old), key: key).snapshots().count == 1)
     }
 }

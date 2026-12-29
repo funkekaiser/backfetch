@@ -454,9 +454,9 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
         case .restic(.stopped, _):
             "The operation was stopped before it finished."
         case .restic(.other(let code), let reason):
-            "The backup destination reported a problem: \(reason ?? "restic exit code \(code)")"
+            "The backup location reported a problem: \(reason ?? "restic exit code \(code)")"
         case .noAnswer(let reason):
-            "The backup destination did not answer in time."
+            "The backup location did not answer in time."
                 + (reason.map { " Last problem: \($0)" } ?? "")
         case .alreadyExists:
             "There is already a backup in this folder. It was not changed. Enter another folder for the new "

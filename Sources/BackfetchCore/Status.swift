@@ -216,7 +216,7 @@ extension Status {
         var sentences: [String] = []
         if damage != nil {
             sentences.append(Self.damageWarning)
-            sentences.append("You can add another destination for new backups in Settings.")
+            sentences.append("You can add another backup location in Settings.")
         }
         sentences.append(lastAttempt.map { Self.text(for: $0, now: now) } ?? "No backup yet.")
         // Without the disk, that would not be said any more.
@@ -237,6 +237,12 @@ extension Status {
         }
         if let tidyUp = tidyUpSummary(now: now) { sentences.append(tidyUp) }
         return sentences.joined(separator: " ")
+    }
+
+    /// When the last complete backup was, in few words, for a list.
+    public func lastCompleteText(now: Date) -> String {
+        guard let lastComplete else { return "No complete backup yet" }
+        return "Last complete backup: \(Self.age(of: lastComplete, now: now))"
     }
 
     /// The part of the ``summary(now:)`` about the ``tidyUpProblem``, if there is one.

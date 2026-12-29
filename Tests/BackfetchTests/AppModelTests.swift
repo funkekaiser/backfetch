@@ -53,7 +53,7 @@ struct AppModelTests {
         await backend.failToRead()
         let model = AppModel(backend: backend, mac: mac)
         await model.refresh()
-        #expect(model.state == .unreadable("It did not work."))
+        #expect(model.one.state == .unreadable("It did not work."))
         #expect(model.needsAttention && model.canBackUp)
         #expect(mac.notices.map(\.text) == [model.text] && !model.text.contains("did not work"))
         // The technical reason is only for whoever is asked for help.
@@ -64,7 +64,7 @@ struct AppModelTests {
     @Test func damagedSettingsLeadToSetup() async {
         await backend.damageSettings()
         let model = AppModel(backend: backend, mac: mac)
-        await model.repairJob()
+        await model.repairJobs()
         #expect(model.needsSetup && model.needsAttention && !model.canBackUp)
         #expect(model.text == DamagedSettings().description)
         #expect(mac.notices.count == 1)
@@ -75,7 +75,7 @@ struct AppModelTests {
         await backend.set(jobProblem: TestBackend.Failure())
         let model = await model(.idle(.after((now, .complete(vanished: [])))))
         #expect(!model.needsAttention)
-        await model.repairJob()
+        await model.repairJobs()
         #expect(model.needsAttention && model.dog == .needsAttention)
         #expect(model.title == "Needs your attention")
         #expect(model.text.hasPrefix("It did not work. The last backup was complete"))
@@ -86,11 +86,11 @@ struct AppModelTests {
         #expect(model.needsAttention && mac.notices.count == 1)
         await backend.set(jobProblem: nil)
         await model.backUpNow()
-        #expect(model.jobProblem == nil)
+        #expect(model.one.jobProblem == nil)
     }
 
     @Test func turningOffAndOnAgainIsNoAlarm() async throws {
-        await backend.set(try DemoData.configuration())
+        await backend.set(try .madeUp(DemoData.destinations(1)))
         let old = (now - 9 * 86_400, Status.Outcome.complete(vanished: []))
         let model = await model(.running(nil, .after(old)))
         #expect(model.canTurnOff && !model.isTurnedOff)
@@ -126,22 +126,22 @@ struct AppModelTests {
 
     /// The hourly repair tries again, and until then it is not hidden.
     @Test func turningOffThatDoesNotWorkIsSaid() async throws {
-        await backend.set(try DemoData.configuration())
+        await backend.set(try .madeUp(DemoData.destinations(1)))
         let status = Status.after((now - 60, .complete(vanished: [])))
         let model = await model(.idle(status))
         await backend.set(isFailing: true)
         await model.turnOff()
         // Not even saved.
-        #expect(model.problem == "It did not work." && model.jobProblem == nil)
+        #expect(model.problem == "It did not work." && !model.needsAttention)
         await backend.set(isFailing: false)
         await backend.set(jobProblem: TestBackend.Failure())
         await backend.set(.turnedOff(status))
         await model.turnOff()
-        #expect(model.problem == nil && model.jobProblem == "It did not work.")
+        #expect(model.problem == nil && model.canCopy)
         #expect(model.needsAttention && model.dog == .needsAttention)
         #expect(mac.notices.map(\.text) == ["It did not work."])
         await backend.set(jobProblem: nil)
-        await model.repairJob()
+        await model.repairJobs()
         #expect(!model.needsAttention && model.title == "Turned off")
     }
 
@@ -173,15 +173,15 @@ struct AppModelTests {
         #expect(model.title == "Starting" && !model.canBackUp)
         time += 31
         await model.refresh()
-        #expect(model.problem != nil && model.canBackUp)
+        #expect(model.one.problem != nil && model.canBackUp)
 
         await model.backUpNow()
-        #expect(model.problem == nil)
+        #expect(model.one.problem == nil)
         await backend.set(.running(nil, status))
         await model.refresh()
-        #expect(model.title == "Backing up" && model.problem == nil && model.canStop)
-        await model.stop()
-        #expect(model.title == "Stopping" && !model.canStop)
+        #expect(model.title == "Backing up" && model.one.problem == nil && model.one.canStop)
+        await model.one.stop()
+        #expect(model.title == "Stopping" && !model.one.canStop)
         #expect(!model.needsAttention)
         await backend.set(.idle(status))
         await model.refresh()
@@ -199,14 +199,14 @@ struct AppModelTests {
         // But if it does not start, there is one.
         time += 31
         await model.refresh()
-        #expect(model.problem != nil && model.needsAttention && model.dog == .needsAttention)
+        #expect(model.one.problem != nil && model.needsAttention && model.dog == .needsAttention)
     }
 
     @Test func aBackupThatTheUserStopsIsNoAlarm() async {
         let complete = (now - 7200, Status.Outcome.complete(vanished: []))
         let failed = (now - 60, Status.Outcome.failed(reason: "It was stopped."))
         let model = await model(.running(nil, .after(complete)))
-        await model.stop()
+        await model.one.stop()
         await backend.set(.idle(.after(complete, failed)))
         await model.refresh()
         #expect(model.title == "Stopped" && !model.needsAttention && model.dog == .asleep)
@@ -221,7 +221,7 @@ struct AppModelTests {
         var status = Status.after((now - 7200, .complete(vanished: [])))
         status.damage = "Data is gone."
         let model = await model(.running(nil, status))
-        await model.stop()
+        await model.one.stop()
         status.record(.init(start: now - 60, end: now, outcome: .failed(reason: "It was stopped.")))
         await backend.set(.idle(status))
         await model.refresh()
@@ -230,7 +230,7 @@ struct AppModelTests {
         // Too old is a problem too.
         let old = (now - 80 * 3600, Status.Outcome.complete(vanished: []))
         let late = await self.model(.running(nil, .after(old)))
-        await late.stop()
+        await late.one.stop()
         await backend.set(.idle(.after(old, (now - 60, .failed(reason: "It was stopped.")))))
         await late.refresh()
         #expect(late.needsAttention && late.title == "Needs your attention")
@@ -239,7 +239,7 @@ struct AppModelTests {
     /// Whoever stops it knows that there is none yet. It is still said.
     @Test func stoppingTheVeryFirstBackupIsNoAlarm() async {
         let model = await model(.running(nil, Status()))
-        await model.stop()
+        await model.one.stop()
         let stopped = Status.after((now - 60, .failed(reason: "It was stopped.")))
         await backend.set(.idle(stopped))
         await model.refresh()
@@ -265,7 +265,7 @@ struct AppModelTests {
         #expect(model.needsAttention && model.dog == .needsAttention && mac.notices.count == 1)
         #expect(model.text.hasPrefix("No backup has started for hours."))
         // Repairing the job is not enough.
-        await model.repairJob()
+        await model.repairJobs()
         #expect(model.needsAttention)
         // Any new attempt is a sign.
         await backend.set(.idle(.after((now, .complete(vanished: [])))))
@@ -328,12 +328,12 @@ struct AppModelTests {
             await backend.set(.idle(status))
             await model.refresh()
             await wait(hours: hours)
-            #expect(model.jobProblem == nil && model.needsAttention)
+            #expect(model.one.jobProblem == nil && model.needsAttention)
         }
         // Now, after one and after two days. It is overdue after three.
         #expect(mac.notices.count == 3)
         await wait(hours: 3)
-        #expect(model.jobProblem != nil)
+        #expect(model.one.jobProblem != nil)
     }
 
     @Test func aProblemThatCameUpWhileTheMenuWasClosedIsShownWhenItOpens() async {
@@ -347,10 +347,10 @@ struct AppModelTests {
         time += 31
         await model.refresh()
         model.menuChanged(isOpen: true)
-        #expect(model.problem != nil)
+        #expect(model.one.problem != nil)
         // Seen once is enough.
         model.menuChanged(isOpen: false)
-        #expect(model.problem == nil)
+        #expect(model.one.problem == nil)
     }
 
     @Test func aProblemIsNotifiedAsSoonAsNotificationsAreOn() async {
@@ -368,13 +368,13 @@ struct AppModelTests {
         let missed = Status.Outcome.incomplete(missed: [.init(path: "/a", reason: "b")])
         var status = Status.after((now, missed))
         // restic can also report a problem without naming a file.
-        #expect(await !model(.idle(status)).missedFilesText.contains("Everything else"))
+        #expect(await !model(.idle(status)).one.missedFilesText.contains("Everything else"))
         status.damage = "Data is gone."
         let damaged = await model(.idle(status))
-        #expect(damaged.missedFilesText.contains("Your backups are damaged."))
-        #expect(!damaged.missedFilesText.contains("Data is gone."))
+        #expect(damaged.one.missedFilesText.contains("Your backups are damaged."))
+        #expect(!damaged.one.missedFilesText.contains("Data is gone."))
         // The menu only has the most important, and what is copied has everything.
-        #expect(damaged.isDamaged && damaged.needsAttention)
+        #expect(damaged.one.isDamaged && damaged.needsAttention)
         #expect(
             damaged.text
                 == "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
@@ -401,23 +401,22 @@ struct AppModelTests {
         let model = await model(.notSetUp)
         #expect(!model.canOpenRestore)
         let place = URL(filePath: "/Users/anna/Desktop", directoryHint: .isDirectory)
-        let slow = DemoBackend(scene: .complete, delay: .milliseconds(100))
-        model.showInRestore(slow)
-        let restore = model.restore
+        model.restore.open(DemoBackups(delay: .milliseconds(100)))
+        let restore = try #require(model.restore.model)
         await restore.load()
         let work = Task {
             await restore.restore(["/a"], from: try #require(restore.snapshot), into: place)
         }
         while !restore.isRunning { await Task.yield() }
-        model.restoreWindowClosed()
-        model.showInRestore(backend)
-        #expect(model.restore === restore && model.canOpenRestore)
+        model.restore.close()
+        model.restore.open(backend)
+        #expect(model.restore.model === restore && model.canOpenRestore)
         #expect(model.quitText.contains("restore is still running"))
         try await work.value
         #expect(model.canOpenRestore)
         // Now the result was on the screen, and the key of the other backups must go.
-        model.restoreWindowClosed()
-        #expect(model.restore !== restore && !model.canOpenRestore)
+        model.restore.close()
+        #expect(model.restore.model == nil && !model.canOpenRestore)
     }
 
     @Test func showsPathsAsPeopleKnowThem() async {
@@ -432,7 +431,7 @@ struct AppModelTests {
         let model = await model(.idle(.after((now, .complete(vanished: [])))))
         await backend.set(isFailing: true)
         await model.backUpNow()
-        #expect(model.problem == "It did not work." && model.title == "Backed up")
+        #expect(model.one.problem == "It did not work." && model.title == "Backed up")
     }
 
     @Test func errorsOfMacOSAreShownInItsWords() {

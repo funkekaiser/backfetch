@@ -2,30 +2,28 @@ import BackfetchCore
 import SwiftUI
 
 /// The windows that can be opened from the menu.
-enum AppWindow: Hashable, CaseIterable {
+enum AppWindow: Hashable {
     case setup
-    case details
+    /// What the last backup to this destination missed.
+    case details(UUID)
     case restore
     case settings
 }
 
 /// What appears below the dog in the menu bar.
 struct MenuView: View {
-    var places: Places
-    var open: (AppWindow, Place) -> Void
+    var app: AppModel
+    var open: (AppWindow) -> Void
+    /// Shows the only recovery sheet.
     var showSheet: () -> Void
     var quit: () -> Void
     var newVersion: NewVersion?
     /// So that all of it is on the screen.
     var maxHeight = Double.infinity
 
-    /// For what exists only once.
-    private var first: AppModel { places.first }
-    private var hasTwo: Bool { places.listed.count > 1 }
-
     var body: some View {
         Group {
-            if first.isAskingToQuit {
+            if app.isAskingToQuit {
                 question
             } else {
                 AboveFixed(maxHeight: maxHeight) {
@@ -48,82 +46,159 @@ struct MenuView: View {
         .onPaper()
     }
 
-    private var isSetUp: Bool { !first.needsSetup }
-
-    /// How things are in each place. With long messages, this can be higher than the screen.
+    /// How things are. With long messages, this can be higher than the screen.
     private var status: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(places.listed, id: \.place) { model in
-                PlaceStatus(model: model, setUp: { open(.setup, model.place) })
-                if hasTwo {
-                    let rows = ProblemRows(model: model, open: open)
-                    if rows.isNeeded { rows.padding([.horizontal, .bottom], 8) }
+            header
+            VStack(alignment: .leading, spacing: 12) {
+                if let problem = app.problem { ProblemText(problem) }
+                if let problem = app.only?.problem { ProblemText(problem) }
+                mainButton
+            }
+            .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
+            if app.hasSeveral {
+                Lined(inset: 20) {
+                    ForEach(app.destinations) { DestinationRow(destination: $0, open: open) }
                 }
+                .padding(.bottom, 6)
             }
         }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                DogPicture(pose: DogShow.still(for: app.dog), width: 50, color: Palette.fur)
+                    .frame(height: 32)
+                    .opacity(app.isDimmed ? 0.5 : 1)
+                Balanced { Text(app.title).textStyle(.menuTitle) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                if app.needsAttention {
+                    WarningSign(size: 18).accessibilityLabel("Something needs your attention")
+                }
+            }
+            Text(app.text).textStyle(.body)
+            if let progress = app.progress {
+                ProgressBar(done: progress, label: "Backup progress", isOnPanel: true)
+            }
+        }
+        .foregroundStyle(Palette.onPanel)
+        .padding(EdgeInsets(top: 18, leading: 20, bottom: 20, trailing: 20))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Also in the arrow at the top.
+        .background(Palette.panel, ignoresSafeAreaEdges: .all)
+    }
+
+    @ViewBuilder private var mainButton: some View {
+        if app.needsSetup {
+            Button {
+                open(.setup)
+            } label: {
+                wide("Set Up Backfetch…")
+            }.buttonStyle(.primary)
+        } else if app.isEmpty {
+            Button {
+                open(.setup)
+            } label: {
+                wide("Add Backup Location…")
+            }.buttonStyle(.primary)
+        } else if app.isTurnedOff {
+            Button {
+                Task { await app.turnOn() }
+            } label: {
+                wide("Turn Backfetch On")
+            }
+            .buttonStyle(.primary)
+            .disabled(app.switching != nil)
+            .accessibilityHint("Starts a backup, and then one every hour.")
+        } else if let only = app.only, only.isRunning {
+            Button {
+                Task { await only.stop() }
+            } label: {
+                wide("Stop")
+            }
+            .buttonStyle(.secondary)
+            .disabled(!only.canStop)
+            .accessibilityHint(StopHint.text)
+        } else {
+            Button {
+                Task { await app.backUpNow() }
+            } label: {
+                wide("Back Up Now")
+            }
+            .buttonStyle(.primary)
+            .disabled(!app.canBackUp)
+            .accessibilityHint(
+                app.hasSeveral ? "Backs up to all locations, one after the other." : "")
+        }
+    }
+
+    private func wide(_ title: LocalizedStringKey) -> some View {
+        Text(title).frame(maxWidth: .infinity)
     }
 
     /// What is always on the screen.
-    private var rows: some View { VStack(alignment: .leading, spacing: 0) { fixed } }
-
-    @ViewBuilder private var fixed: some View {
-        if hasTwo && first.isTurnedOff {
-            TurnOnButton(model: first)
-                .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
-        }
-        if isSetUp && !first.mayNotify {
-            Button(
-                "Notifications are off, so Backfetch can only warn you here. Turn them on…",
-                action: first.mac.openNotificationSettings
-            )
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if app.hasSeveral { line }
+            if !app.needsSetup && !app.mayNotify {
+                Button(
+                    "Notifications are off, so Backfetch can only warn you here. Turn them on…",
+                    action: app.mac.openNotificationSettings
+                )
+                .buttonStyle(MenuRow())
+                .padding([.horizontal, .bottom], 8)
+                line
+            }
+            if app.asksAboutSheet {
+                SheetQuestionView(
+                    sheets: app.destinations.count,
+                    confirm: { Task { await app.confirmSheet() } },
+                    // With several, each has a button for its own there.
+                    show: app.hasSeveral ? { open(.settings) } : showSheet
+                )
+                .padding(EdgeInsets(top: 6, leading: 20, bottom: 18, trailing: 20))
+                line
+            }
+            VStack(spacing: 0) {
+                if let only = app.only, let title = only.detailsTitle {
+                    Button(title) { open(.details(only.id)) }
+                }
+                if app.canCopy {
+                    Button(app.hasCopied ? "Copied" : "Copy Message", action: app.copyMessage)
+                }
+                if app.canOpenRestore { Button("Restore…") { open(.restore) } }
+                if let page = newVersion?.page {
+                    HStack {
+                        Text("New version available").textStyle(.small)
+                            .foregroundStyle(Palette.secondaryText)
+                        Spacer()
+                        Link("Open Page", destination: page).buttonStyle(.small)
+                            .accessibilityHint(
+                                "Shows the new version on GitHub, where you can download it.")
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 3)
+                }
+                if !app.needsSetup {
+                    Button("Settings…") { open(.settings) }.keyboardShortcut(",")
+                }
+                Button("Quit Backfetch") { app.isAskingToQuit = true }.keyboardShortcut("q")
+            }
             .buttonStyle(MenuRow())
             .padding([.horizontal, .bottom], 8)
-            Line().padding(.horizontal, 20).padding(.bottom, 8)
         }
-        if first.asksAboutSheet {
-            SheetQuestionView(
-                hasTwo: hasTwo, confirm: { Task { await first.confirmSheet() } },
-                // With two, each place has a button for its own there.
-                show: hasTwo ? { open(.settings, .first) } : showSheet
-            )
-            .padding(EdgeInsets(top: 6, leading: 20, bottom: 18, trailing: 20))
-            Line().padding(.horizontal, 20).padding(.bottom, 8)
-        }
-        if hasTwo && (!isSetUp || first.mayNotify) && !first.asksAboutSheet {
-            Line().padding(.horizontal, 20).padding(.bottom, 8)
-        }
-        VStack(spacing: 0) {
-            if !hasTwo { ProblemRows(model: first, open: open) }
-            ForEach(places.restorable, id: \.place) { model in
-                Button("\(model.restoreTitle)…") { open(.restore, model.place) }
-            }
-            if let page = newVersion?.page {
-                HStack {
-                    Text("New version available").textStyle(.small)
-                        .foregroundStyle(Palette.secondaryText)
-                    Spacer()
-                    Link("Open Page", destination: page).buttonStyle(.small)
-                        .accessibilityHint(
-                            "Shows the new version on GitHub, where you can download it.")
-                }
-                .padding(.horizontal, 12).padding(.vertical, 3)
-            }
-            if isSetUp {
-                Button("Settings…") { open(.settings, .first) }.keyboardShortcut(",")
-            }
-            Button("Quit Backfetch") { first.isAskingToQuit = true }.keyboardShortcut("q")
-        }
-        .buttonStyle(MenuRow())
-        .padding([.horizontal, .bottom], 8)
     }
+
+    private var line: some View { Line().padding(.horizontal, 20).padding(.bottom, 8) }
 
     private var question: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Quit Backfetch?").textStyle(.menuTitle).accessibilityAddTraits(.isHeader)
-            Text(places.first.quitText).textStyle(.body)
+            Text(app.quitText).textStyle(.body)
             HStack(spacing: 10) {
                 Button {
-                    places.first.isAskingToQuit = false
+                    app.isAskingToQuit = false
                 } label: {
                     Text("Cancel").frame(maxWidth: .infinity)
                 }
@@ -165,128 +240,46 @@ private struct AboveFixed: Layout {
     }
 }
 
-/// How things are in one place, and the button for it.
-private struct PlaceStatus: View {
-    var model: AppModel
-    var setUp: () -> Void
-
-    var body: some View {
-        header
-        if model.name == nil || !model.isTurnedOff || model.problem != nil {
-            VStack(alignment: .leading, spacing: 12) {
-                if let problem = model.problem { ProblemText(problem) }
-                mainButton
-            }
-            .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let name = model.name { Text(name).textStyle(.smallMedium) }
-            HStack(spacing: 14) {
-                DogPicture(
-                    pose: DogShow.still(for: model.dog), width: 50, color: Palette.fur
-                )
-                .frame(height: 32)
-                .opacity(model.isTurnedOff && !model.needsAttention ? 0.5 : 1)
-                Balanced { Text(model.title).textStyle(.menuTitle) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                if model.needsAttention {
-                    WarningSign(size: 18).accessibilityLabel("Something needs your attention")
-                }
-            }
-            Text(model.text).textStyle(.body)
-            if let progress = model.progress {
-                ProgressBar(done: progress, label: "Backup progress", isOnPanel: true)
-            }
-        }
-        .foregroundStyle(Palette.onPanel)
-        .padding(EdgeInsets(top: 18, leading: 20, bottom: 20, trailing: 20))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Also in the arrow at the top.
-        .background(Palette.panel, ignoresSafeAreaEdges: .all)
-    }
-
-    @ViewBuilder private var mainButton: some View {
-        if model.needsSetup {
-            if model.place == .first {
-                Button(action: setUp) {
-                    Text("Set Up Backfetch…")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.primary)
-            }
-        } else if model.isTurnedOff {
-            // With two places, there is one button for both.
-            if model.name == nil { TurnOnButton(model: model) }
-        } else if case .known(.running) = model.state {
-            Button {
-                Task { await model.stop() }
-            } label: {
-                Text("Stop").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.secondary)
-            .disabled(!model.canStop)
-            .accessibilityLabel(label("Stop"))
-            .accessibilityHint("Stops this backup. Backups that are stored already stay.")
-        } else {
-            Button {
-                Task { await model.backUpNow() }
-            } label: {
-                Text("Back Up Now").frame(maxWidth: .infinity)
-            }
-            // At most one button leads on.
-            .buttonStyle(PillButton(kind: model.name == nil ? .primary : .secondary))
-            .disabled(!model.canBackUp)
-            .accessibilityLabel(label("Back Up Now"))
-        }
-    }
-
-    /// Says for which place a button is, if there are two.
-    private func label(_ title: String) -> String {
-        [title, model.name].compactMap { $0 }.joined(separator: ": ")
-    }
+private enum StopHint {
+    static let text =
+        "Stops this backup. Backups that are stored already stay."
 }
 
-private struct TurnOnButton: View {
-    var model: AppModel
+/// One of several destinations: its state, and only as much more as is needed.
+private struct DestinationRow: View {
+    var destination: DestinationModel
+    var open: (AppWindow) -> Void
 
     var body: some View {
-        Button {
-            Task { await model.turnOn() }
-        } label: {
-            Text("Turn Backfetch On").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.primary)
-        .disabled(model.switching != nil)
-        .accessibilityHint("Starts a backup, and then one every hour.")
-    }
-}
-
-/// What can be done about a problem with one place.
-private struct ProblemRows: View {
-    var model: AppModel
-    var open: (AppWindow, Place) -> Void
-
-    private var canCopy: Bool {
-        model.needsAttention && !model.needsSetup || model.problem != nil
-    }
-    var isNeeded: Bool { model.isDamaged || model.hasMissedFiles || canCopy }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if model.isDamaged {
-                Button("Show Details…") { open(.details, model.place) }
-            } else if model.hasMissedFiles {
-                Button("Show Missed Files…") { open(.details, model.place) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(destination.name).textStyle(.strong).lineLimit(1).truncationMode(.middle)
+                        .help(destination.name)
+                    // What is wrong stands below.
+                    if !destination.needsAttention || destination.isRunning {
+                        Text(destination.stateTitle).textStyle(.small)
+                            .foregroundStyle(Palette.secondaryText)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                if destination.isRunning {
+                    Button("Stop") { Task { await destination.stop() } }
+                        .buttonStyle(.small).fixedSize()
+                        .disabled(!destination.canStop)
+                        .accessibilityLabel("Stop: \(destination.name)")
+                        .accessibilityHint(StopHint.text)
+                }
             }
-            if canCopy {
-                Button(model.hasCopied ? "Copied" : "Copy Message", action: model.copyMessage)
+            if destination.needsAttention { ProblemText(destination.text) }
+            if let problem = destination.problem { ProblemText(problem) }
+            if let title = destination.detailsTitle {
+                Button(title) { open(.details(destination.id)) }.buttonStyle(.small)
+                    .accessibilityLabel("\(title) \(destination.name)")
             }
         }
-        .buttonStyle(MenuRow())
+        .padding(.horizontal, 20).padding(.vertical, 8)
     }
 }
 

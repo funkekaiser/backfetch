@@ -5,13 +5,14 @@ import Observation
 /// Asks once a year whether the recovery sheet is still there.
 @MainActor @Observable
 final class SheetQuestion {
-    /// - Parameter hasTwo: whether there are two places, each with a sheet of its own.
-    static func title(hasTwo: Bool) -> String {
-        hasTwo
-            ? "Do you still have both recovery sheets?" : "Do you still have your recovery sheet?"
+    /// - Parameter sheets: how many there are, one for each destination.
+    static func title(sheets: Int) -> String {
+        sheets > 1
+            ? "Do you still have all \(sheets) recovery sheets?"
+            : "Do you still have your recovery sheet?"
     }
-    static func text(hasTwo: Bool) -> String {
-        hasTwo
+    static func text(sheets: Int) -> String {
+        sheets > 1
             ? """
             If this Mac is lost, you cannot get your files back without them. Keep them somewhere other than on \
             this Mac.
@@ -25,18 +26,18 @@ final class SheetQuestion {
     /// Whether the user has to answer.
     private(set) var isDue = false
 
-    @ObservationIgnored private let backend: any PlaceBackend
+    @ObservationIgnored private let backend: any Backend
     @ObservationIgnored private let mac: any Mac
     @ObservationIgnored private let clock: () -> Date
 
-    init(backend: any PlaceBackend, mac: any Mac, clock: @escaping () -> Date) {
+    init(backend: any Backend, mac: any Mac, clock: @escaping () -> Date) {
         self.backend = backend
         self.mac = mac
         self.clock = clock
     }
 
     /// Looks whether it is time, and notifies once. Only call it while nothing is wrong with the backups.
-    func look(mayNotify: Bool, hasTwo: Bool = false) async {
+    func look(mayNotify: Bool, sheets: Int) async {
         // No date, or one that cannot be read, only means that the year begins now.
         guard let reminder = try? await backend.sheetReminder() else {
             isDue = false
@@ -51,8 +52,8 @@ final class SheetQuestion {
         } catch { return }
         await mac.notify(
             Notice(
-                title: Self.title(hasTwo: hasTwo),
-                text: "\(Self.text(hasTwo: hasTwo)) You can answer in the Backfetch menu.",
+                title: Self.title(sheets: sheets),
+                text: "\(Self.text(sheets: sheets)) You can answer in the Backfetch menu.",
                 isReminder: true))
     }
 

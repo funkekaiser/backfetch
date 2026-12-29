@@ -18,20 +18,46 @@
         case backupsOff = "backups-off"
         case turnedOff = "turned-off"
         case sheetReminder = "sheet-reminder"
-        case twoPlaces = "two-places"
-        /// The first backup to the second place, which can take days.
-        case twoPlacesFirst = "two-places-first"
-        case twoPlacesFailed = "two-places-failed"
+        /// All have been removed.
+        case empty
+        case two
+        /// The first backup to the second one, which can take days.
+        case twoFirst = "two-first"
+        case five
+        case fiveRunning = "five-running"
+        case fiveProblem = "five-problem"
+        case fiveProblems = "five-problems"
+        case fiveTurnedOff = "five-turned-off"
 
-        /// The same for the second place.
-        var inSecondPlace: DemoScene {
+        /// What each of the destinations shows.
+        var parts: [DemoPart] {
             switch self {
-            case .twoPlaces: .complete
-            case .twoPlacesFirst: .firstBackup
-            case .twoPlacesFailed: .incomplete
-            default: .notSetUp
+            case .notSetUp, .damagedSettings, .empty: []
+            case .firstBackup: [.firstBackup]
+            case .running: [.running]
+            case .checking: [.checking]
+            case .incomplete: [.incomplete]
+            case .failed: [.failed]
+            case .diskMissing: [.diskMissing]
+            case .damaged: [.damaged]
+            case .unreadable: [.unreadable]
+            case .complete, .backupsOff, .turnedOff, .sheetReminder: [.complete]
+            case .two: [.complete, .complete]
+            case .twoFirst: [.complete, .firstBackup]
+            case .five, .fiveTurnedOff: Array(repeating: .complete, count: 5)
+            case .fiveRunning: [.complete, .running, .waiting, .diskMissing, .complete]
+            case .fiveProblem: [.complete, .complete, .incomplete, .complete, .complete]
+            case .fiveProblems: [.failed, .running, .incomplete, .damaged, .unreadable]
             }
         }
+
+        var isTurnedOff: Bool { self == .turnedOff || self == .fiveTurnedOff }
+    }
+
+    /// What one destination can show.
+    enum DemoPart {
+        case firstBackup, complete, running, waiting, checking, incomplete, failed, diskMissing
+        case damaged, unreadable
     }
 
     /// Everything that demo mode makes up.
@@ -56,30 +82,51 @@
             return key
         }
 
-        static func destination() throws -> Destination {
-            .folder(try .init(volume: volume, path: "Backfetch"))
+        static func disk(path: String = "Backfetch") throws -> SavedDestination {
+            SavedDestination(
+                destination: .folder(try .init(volume: volume, path: path)),
+                repositoryID: "demo", diskName: "Backup Disk")
         }
 
-        static func configuration() throws -> PlaceSettings {
+        static func server(sizeLimit: Int64? = 200_000_000_000) throws -> SavedDestination {
+            SavedDestination(
+                destination: .sftp(
+                    try .init(
+                        user: "anna", host: "backup.example.com", port: 22, path: "backups/mac",
+                        hostKey: hostKey())), repositoryID: "demo", sizeLimit: sizeLimit)
+        }
+
+        static func cloud() throws -> SavedDestination {
+            SavedDestination(
+                destination: .s3(
+                    try .init(
+                        endpoint: "https://s3.eu-central-1.example.com", bucket: "anna-backup",
+                        prefix: "a/rather/long/path/to/the/backups/of/this/mac",
+                        region: "eu-central-1")), repositoryID: "demo",
+                sizeLimit: 500_000_000_000)
+        }
+
+        /// Up to five.
+        static func destinations(_ count: Int) throws -> [SavedDestination] {
+            let all = [
+                try disk(), try server(), try cloud(),
+                SavedDestination(
+                    destination: .folder(try .init(volume: UUID(), path: "Backfetch")),
+                    repositoryID: "demo", diskName: "T7"),
+                SavedDestination(
+                    destination: .folder(try .init(volume: UUID(), path: "Backfetch")),
+                    repositoryID: "demo",
+                    diskName: "The large old disk from the office with a long name"),
+            ]
+            return Array(all.prefix(count))
+        }
+
+        static func selection() throws -> Selection {
             var selection = Selection()
             for name in ["Downloads", "Movies/Raw footage"] {
                 try selection.leaveOut("\(home)/\(name)", home: home)
             }
-            var configuration = PlaceSettings(
-                destination: try destination(), selection: selection)
-            configuration.placeName = "Backup Disk"
-            return configuration
-        }
-
-        static func onServer(sizeLimit: Int64?) throws -> PlaceSettings {
-            var configuration = try configuration()
-            configuration.destination = .sftp(
-                try .init(
-                    user: "anna", host: "backup.example.com", port: 22, path: "backups/mac",
-                    hostKey: hostKey()))
-            configuration.sizeLimit = sizeLimit
-            configuration.placeName = nil
-            return configuration
+            return selection
         }
 
         // MARK: Status
@@ -114,32 +161,28 @@
             FragileFile.inUse("\(home)/Virtual Machines/Linux.img"),
         ]
 
-        static func situation(_ scene: DemoScene, now: Date) throws -> Situation {
-            switch scene {
-            case .notSetUp: return .notSetUp
+        static func situation(_ part: DemoPart, now: Date) throws -> Situation {
+            switch part {
             case .unreadable:
                 throw UnreadableStatus(reason: "cannot read status.json: the data is corrupted")
-            case .damagedSettings: throw DamagedSettings()
-            case .firstBackup, .running:
-                return .running(progress(0.42), before(scene, now: now))
-            case .turnedOff: return .turnedOff(before(scene, now: now))
-            case .checking: return .running(.init(phase: .checking), before(scene, now: now))
-            case .complete, .incomplete, .failed, .diskMissing, .damaged, .backupsOff,
-                .sheetReminder, .twoPlaces, .twoPlacesFirst, .twoPlacesFailed:
-                return .idle(before(scene, now: now))
+            case .firstBackup, .running: .running(progress(0.42), before(part, now: now))
+            case .waiting: .running(.init(phase: .waiting), before(part, now: now))
+            case .checking: .running(.init(phase: .checking), before(part, now: now))
+            case .complete, .incomplete, .failed, .diskMissing, .damaged:
+                .idle(before(part, now: now))
             }
         }
 
-        /// The status that is known in this scene.
-        static func before(_ scene: DemoScene, now: Date) -> Status {
+        /// The status that is known then.
+        static func before(_ part: DemoPart, now: Date) -> Status {
             var status = Status()
             func record(_ hoursAgo: Double, _ outcome: Status.Outcome) {
                 let start = now - hoursAgo * 3600
                 status.record(.init(start: start, end: start + 300, outcome: outcome))
             }
-            if scene == .firstBackup || scene == .notSetUp { return status }
-            record(scene == .diskMissing ? 26 : 2, .complete(vanished: []))
-            switch scene {
+            if part == .firstBackup { return status }
+            record(part == .diskMissing ? 26 : 2, .complete(vanished: []))
+            switch part {
             case .incomplete: record(0.4, .incomplete(missed: missed))
             case .failed:
                 record(
@@ -152,10 +195,7 @@
             case .damaged:
                 status.damage = "pack df8db4c5: does not exist"
                 record(0.4, .incomplete(missed: Array(missed.prefix(1))))
-            case .notSetUp, .firstBackup, .complete, .running, .checking, .unreadable,
-                .damagedSettings, .backupsOff, .turnedOff, .sheetReminder, .twoPlaces,
-                .twoPlacesFirst, .twoPlacesFailed:
-                break
+            case .firstBackup, .complete, .running, .waiting, .checking, .unreadable: break
             }
             return status
         }

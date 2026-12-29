@@ -5,26 +5,28 @@ import Foundation
 struct Notice: Equatable {
     var title: String
     var text: String
-    /// Whether it is only a reminder. It makes no sound and does not take the place of a problem.
+    /// Whether it is only a reminder about the recovery sheets. It makes no sound and does not take the place of a
+    /// problem.
     var isReminder = false
-    /// Which place it is about.
-    var place = Place.first
+    /// The one destination it is about, or nil if it is about several or about Backfetch as a whole.
+    var destination: UUID?
 
-    /// Always the same one for the same kind, so that a new notification takes the place of the old one. One about
-    /// the other place stays.
+    /// Always the same one for the same subject, so that a new notification takes the place of the old one. One about
+    /// another destination stays.
     var identifier: String {
         if isReminder { return "reminder" }
-        return place == .first ? "problem" : "problem-second"
+        return ["problem", destination?.uuidString].compactMap { $0 }.joined(separator: "-")
     }
 }
 
-/// Decides when to notify: at once about a new kind of problem, then once a day until it is solved. Never about
-/// a backup that went well.
+/// Decides when to notify: at once about a new kind of problem, then once a day about all of them together until they
+/// are solved. Never about a backup that went well.
 struct NoticeSchedule {
     private static let day: TimeInterval = 24 * 60 * 60
 
     /// The kinds. Which files are missed can change every hour, and that alone is no reason to notify again.
-    private enum Problem: Hashable {
+    enum Problem: Hashable {
+        case damagedSettings
         case unreadable
         case noBackupYet
         case failed
@@ -35,43 +37,120 @@ struct NoticeSchedule {
         case jobProblem
     }
 
-    /// Everything that the user has been told about since things were last fine.
-    private var told: Set<Problem> = []
-    private var last: Date?
+    /// Something that can have problems: a destination, or Backfetch as a whole.
+    struct Subject {
+        /// Nil for Backfetch as a whole.
+        fileprivate var id: UUID?
+        /// What to call it. Nil if there is only one.
+        fileprivate var name: String?
+        /// Nil if this says nothing about whether the problems are solved.
+        fileprivate var problems: Set<Problem>?
+        fileprivate var title = "Backfetch needs your attention"
+        fileprivate var text = ""
+
+        /// A problem that concerns all destinations.
+        init(_ problem: Problem, _ text: String) {
+            problems = [problem]
+            self.text = text
+        }
+
+        /// - Parameters:
+        ///   - name: nil if there is only one.
+        ///   - state: nil if what is wrong there is no news.
+        ///   - jobProblem: why macOS may not start its backups.
+        init(
+            id: UUID, name: String? = nil, state: DestinationModel.State?,
+            jobProblem: String? = nil, now: Date
+        ) {
+            self.id = id
+            self.name = name
+            guard let state, let found = NoticeSchedule.problems(in: state) else { return }
+            problems = found.union(NoticeSchedule.tooOld(state, now: now))
+                .union(jobProblem == nil ? [] : [.jobProblem])
+            describe(state, jobProblem, now)
+        }
+
+        private mutating func describe(
+            _ state: DestinationModel.State, _ jobProblem: String?, _ now: Date
+        ) {
+            if case .known(.turnedOff) = state {
+                text = jobProblem ?? ""
+                return
+            }
+            guard let status = state.status else {
+                text = state.words(now: now)
+                return
+            }
+            switch status.lastAttempt?.outcome {
+            case .failed where status.damage == nil: title = "Your backup failed"
+            case .incomplete where status.damage == nil: title = "Your backup is incomplete"
+            default: break
+            }
+            let words = Situation.idle(status).words(now: now)
+            text = jobProblem.map { "\($0) \(words)" } ?? words
+        }
+    }
+
+    /// What the user has been told about one subject since it was last fine.
+    private struct Told {
+        var problems: Set<Problem> = []
+        var last: Date
+    }
+    private var told: [UUID?: Told] = [:]
 
     /// The notification that is due now, if any. Counts as shown.
     ///
-    /// - Parameter jobProblem: why macOS may not start the backups.
-    mutating func notice(
-        for state: AppModel.State, jobProblem: String? = nil, now: Date
-    ) -> Notice? {
-        guard let problems = Self.problems(in: state) else { return nil }
-        let all = problems.union(tooOld(state, now: now))
-            .union(jobProblem == nil ? [] : [.jobProblem])
-        guard !all.isEmpty else {
-            told = []
-            last = nil
-            return nil
+    /// - Parameter subjects: all that there are, the most important first. The others are forgotten.
+    mutating func notice(for subjects: [Subject], now: Date) -> Notice? {
+        let ids = subjects.map(\.id)
+        told = told.filter { ids.contains($0.key) }
+        var open: [Subject] = []
+        var new: [Subject] = []
+        var isReminderDue = false
+        for subject in subjects {
+            guard let problems = subject.problems else { continue }
+            if problems.isEmpty {
+                told[subject.id] = nil
+                continue
+            }
+            var before = told[subject.id] ?? Told(last: now)
+            // Directly after setup there is no backup yet, which is only a problem if it stays like that.
+            let isNew = !problems.subtracting([.noBackupYet]).isSubset(of: before.problems)
+            before.problems.formUnion(problems)
+            told[subject.id] = before
+            open.append(subject)
+            if isNew {
+                new.append(subject)
+            } else if now < before.last || now.timeIntervalSince(before.last) >= Self.day {
+                // A last time in the future means that the clock was wrong.
+                isReminderDue = true
+            }
         }
-        // Directly after setup there is no backup yet, which is only a problem if it stays like that.
-        let isNew = !all.subtracting([.noBackupYet]).isSubset(of: told)
-        told.formUnion(all)
-        guard let last else {
-            self.last = now
-            return isNew ? Self.notice(for: state, jobProblem: jobProblem, now: now) : nil
+        let named = isReminderDue ? open : new
+        for subject in named { told[subject.id]?.last = now }
+        return Self.notice(about: named)
+    }
+
+    private static func notice(about subjects: [Subject]) -> Notice? {
+        guard let first = subjects.first else { return nil }
+        if subjects.count == 1 {
+            return Notice(
+                title: first.title, text: first.name.map { "\($0): \(first.text)" } ?? first.text,
+                destination: first.id)
         }
-        // A last time in the future means that the clock was wrong.
-        guard isNew || now < last || now.timeIntervalSince(last) >= Self.day else { return nil }
-        self.last = now
-        return Self.notice(for: state, jobProblem: jobProblem, now: now)
+        // More would not fit into one.
+        let names = subjects.compactMap(\.name)
+        let list = "\(quoted(names)): the Backfetch menu says what is wrong."
+        if first.id == nil { return Notice(title: first.title, text: "\(first.text) \(list)") }
+        return Notice(title: "\(names.count) backup locations need your attention", text: list)
     }
 
     /// Nil if this says nothing about whether the problems are solved.
-    private static func problems(in state: AppModel.State) -> Set<Problem>? {
+    private static func problems(in state: DestinationModel.State) -> Set<Problem>? {
         let status: Status
         switch state {
         case .loading, .known(.stopped): return nil
-        case .unreadable, .damagedSettings: return [.unreadable]
+        case .unreadable: return [.unreadable]
         // By choice, so nothing is wrong, except if turning off did not work.
         case .known(.notSetUp), .known(.turnedOff): return []
         case .known(.running(_, let before)):
@@ -91,30 +170,18 @@ struct NoticeSchedule {
         return problems
     }
 
-    private func tooOld(_ state: AppModel.State, now: Date) -> Set<Problem> {
+    private static func tooOld(_ state: DestinationModel.State, now: Date) -> Set<Problem> {
         if case .known(.turnedOff) = state { return [] }
         guard let status = state.status, status.lastAttempt != nil,
             status.isCompleteBackupTooOld(now: now)
         else { return [] }
         return [.tooOld]
     }
+}
 
-    private static func notice(
-        for state: AppModel.State, jobProblem: String?, now: Date
-    ) -> Notice {
-        if case .known(.turnedOff) = state, let jobProblem {
-            return Notice(title: "Backfetch needs your attention", text: jobProblem)
-        }
-        guard let status = state.status else {
-            return Notice(title: "Backfetch needs your attention", text: state.words(now: now))
-        }
-        let title =
-            switch status.lastAttempt?.outcome {
-            case .failed where status.damage == nil: "Your backup failed"
-            case .incomplete where status.damage == nil: "Your backup is incomplete"
-            default: "Backfetch needs your attention"
-            }
-        let words = Situation.idle(status).words(now: now)
-        return Notice(title: title, text: jobProblem.map { "\($0) \(words)" } ?? words)
-    }
+/// Names in one sentence: “A”, “B” and “C”.
+func quoted(_ names: [String]) -> String {
+    let names = names.map { "“\($0)”" }
+    guard let last = names.last, names.count > 1 else { return names.first ?? "" }
+    return "\(names.dropLast().joined(separator: ", ")) and \(last)"
 }

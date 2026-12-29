@@ -27,7 +27,7 @@ struct TurnOffSection: View {
                             .buttonStyle(.small).disabled(!app.canTurnOff)
                     }
                 }
-                if let problem = app.problem ?? app.jobProblem {
+                if let problem = app.problem {
                     ProblemText(problem).padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }

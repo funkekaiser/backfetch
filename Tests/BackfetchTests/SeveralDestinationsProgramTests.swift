@@ -187,7 +187,7 @@ struct SeveralDestinationsProgramTests {
         #expect(late.code != 0 && late.output.contains("no longer in the list"))
         #expect(try !program.saved.folders().contains(id))
         let absent = try program.run("cli", "snapshots", "--from", names[removed])
-        #expect(absent.code != 0 && absent.output.contains("There is no backup destination"))
+        #expect(absent.code != 0 && absent.output.contains("There is no backup location"))
     }
 
     /// Whatever dies, the others neither lose anything nor wait for ever.
@@ -219,7 +219,7 @@ struct SeveralDestinationsProgramTests {
         for command in ["status", "backup", "stop", "snapshots"] {
             let result = try program.run("cli", command)
             #expect(result.code != 0)
-            #expect(result.output.contains("There is no backup destination, so nothing is"))
+            #expect(result.output.contains("There is no backup location, so nothing is"))
         }
     }
 }

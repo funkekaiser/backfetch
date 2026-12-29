@@ -16,12 +16,11 @@ should know about are in the [README](../README.md#what-it-does-not-cover).
 It is proven that restic can back up iCloud-only files. The libraries, the background job, the Terminal
 commands, setup, the windows with a demo mode, and restoring from an existing backup on a new Mac work
 together, tested with stand-ins for launchd and the Keychain, and also with the real ones and
-[made-up files](try-out.md), except for clicks in the real windows and several destinations. This document describes the goal. What is still to
+[made-up files](try-out.md), except for clicks in the real windows, and several destinations, which have only been tested with stand-ins. This document describes the goal. What is still to
 be built, in this order:
 
-1. **The windows for a list of destinations.** Core, Engine, the job and Terminal have it. The windows still show two.
-2. **Trying everything with real files, permissions and notifications,** next to an existing backup.
-3. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
+2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
@@ -178,15 +177,17 @@ settings controls.
 - **In Finder:** "Show Earlier Versions in Backfetch" in the menu of a file or folder opens the restore window. A file
   shows all its versions. A folder opens in the newest backup, and choosing an older one shows the same folder as it was
   then, with what was deleted since. Of several selected items, only the first counts. If something is not there, the
-  window says which destination was searched, and why if that is known. With several, it begins with the first and has
-  a button for each other one. It never switches by itself. If the restore window has something that cannot simply be
+  window says which destination was searched, and why if that is known. With several, the user first
+  chooses where to look, and can go back and choose another one. It never chooses or switches by itself. If the restore
+  window has something that cannot simply be
   opened again (a restore that is running or did not get everything, or backups opened with a typed recovery key), that
   window comes to the front instead and stays as it is. For a folder, it only says that the chosen backup does not
   have it: to search all of them for a folder is not built.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
-  backups to the old repository and never removes locks of another Mac.
+  backups to the old repository and never removes locks of another Mac. Any one recovery sheet is enough. Afterwards
+  the window says that nothing is backed up yet, and that each destination has to be added again.
 
-**The list of destinations** in the settings has any number of them, with + and −. All are equal: each can be removed, also
+**The list of destinations,** called "Backup locations" in the app, is in the settings and has any number of them, with + and −. All are equal: each can be removed, also
 the oldest and the last one. A second one protects against losing the Mac and the disk next to it together. Each is a
 repository of its own, backed up from the Mac and not copied, so that damage in one cannot reach another. The app never
 hides an outdated one behind a complete one.
@@ -196,15 +197,19 @@ hides an outdated one behind a complete one.
 - **All share** what is backed up, opening at login, turning off, and one recovery key with one entry in the Keychain. While
   any destination is in the list, no new key is made: if the saved one is lost, it has to be typed in again first.
 - **There is no "change".** Add the new one, wait for its first backup, and remove the old one. So there is never a time
-  without backups. After removing one, its backups and the recovery key stay.
+  without backups. After removing one, its backups and the recovery key stay. The app asks first and says so. Without any
+  destination, the menu says that nothing is backed up. One cannot be removed while files are being restored from it.
+- **Restoring** begins with the question from which destination, with the date of the last complete backup of each.
 - Setup refuses the repository and the disk of any destination in the list. The same server or provider is allowed,
   because nobody can tell what is behind it. The disk of another one is only recognised while that is mounted.
 - **Settings that cannot be read, or are gone while there is still a status,** are a problem that the app names. They never
   look like "not set up", and no job is removed for them. Setup again is the way out, or bringing the file back. The old
   backups can be opened with the recovery key. Settings of a version from before the list count as such, and its jobs
   are removed.
-- With several, the menu has a part for each, with its name, state and button. The dog shows the worst of them. A new problem
-  is said at once, with the name of its destination. The daily reminder is one for all.
+- With one, the menu is about that one. With several, it has one summary and one "Back Up Now" for all. Below that is a
+  short row for each, with its state, its problem and "Stop". It says "Backed up" only if that is true for all, and
+  otherwise names the one that is meant. The dog shows the worst of them.
+- A new problem is said at once, with the name of its destination. The daily reminder is one for all.
 - The limit of three days without a complete backup is the same for all, so a disk kept elsewhere has to come home
   that often.
 

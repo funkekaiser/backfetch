@@ -37,7 +37,7 @@ private func listed(in backend: LiveBackend) async throws -> [SavedDestination] 
 /// All have been removed.
 private struct NoDestination: Error, CustomStringConvertible {
     var description: String {
-        "There is no backup destination, so nothing is being backed up. Open Backfetch to add one."
+        "There is no backup location, so nothing is being backed up. Open Backfetch to add one."
     }
 }
 
@@ -45,7 +45,7 @@ private struct NoDestination: Error, CustomStringConvertible {
 struct DestinationOption: ParsableArguments {
     @Option(
         name: .customLong("from"),
-        help: "The backup destination, by its name in Backfetch. Only needed if there are several.")
+        help: "The backup location, by its name in Backfetch. Only needed if there are several.")
     var name: String?
 
     func destination() async throws -> LiveDestination {
@@ -61,13 +61,13 @@ struct DestinationOption: ParsableArguments {
         guard let name else {
             guard let only = destinations.first, destinations.count == 1 else {
                 throw ValidationError(
-                    "There are several backup destinations. Choose one with --from:\n\(names)")
+                    "There are several backup locations. Choose one with --from:\n\(names)")
             }
             return only
         }
         guard let found = destinations.first(where: { $0.name.lowercased() == name.lowercased() })
         else {
-            throw ValidationError("There is no backup destination “\(name)”, only:\n\(names)")
+            throw ValidationError("There is no backup location “\(name)”, only:\n\(names)")
         }
         return found
     }

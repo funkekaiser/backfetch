@@ -34,7 +34,8 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] A deleted file: its folder, then an older backup.
 - [ ] Something on another disk, in a folder that is left out, and a new file: the window says so and names the place.
 - [ ] Several selected items: the first one is shown.
-- [ ] With several destinations: the button for each other one. With the disk of the first one disconnected too.
+- [ ] With several backup locations: the window asks where to look, and "Choose Another…" goes back. With one disk
+      disconnected too.
 - [ ] While a restore is running: its window comes to the front, and the restore goes on. The same with backups opened
       with a typed recovery key, and while the panel for the new folder is open.
 - [ ] With two copies of the app on the Mac, and on macOS 15, 26 and 27.
@@ -42,7 +43,8 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 ## Before the beta
 
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.
-- [ ] Two backup places at once with real iCloud files.
+- [ ] Three backup locations at once with real iCloud files: one runs, the others wait, and all become complete.
+- [ ] Adding, selecting and removing locations with real clicks, and the menu with five of them on a small screen.
 - [ ] A new Mac or a new user account: restore with only the recovery sheet.
 - [ ] A backup of at least 100 GB: how long the check, the estimate and the clean-up take.
 - [ ] A Mac with 8 GB of memory, and one with an Intel processor.

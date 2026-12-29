@@ -5,7 +5,7 @@ import Foundation
 
 struct BackupCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "backup", abstract: "Start a backup to every destination now.",
+        commandName: "backup", abstract: "Start a backup to every location now.",
         discussion: "It runs in the background. See how it is going with “backfetch status”.")
 
     func run() async throws { try await forEachDestination(run) }

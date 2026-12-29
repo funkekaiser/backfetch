@@ -313,7 +313,7 @@ public struct UnknownDestination: Error, Equatable, CustomStringConvertible {
 
     /// For the user.
     public var description: String {
-        "This backup destination is no longer in the list, so nothing is being backed up there."
+        "This backup location is no longer in the list, so nothing is being backed up there."
     }
 }
 

@@ -36,7 +36,7 @@ Download it with a browser, because macOS checks only downloaded apps in full, a
       and only in iCloud again afterwards.
 - [ ] **Three destinations:** back up to all, with new files that are only in iCloud, large ones too. One runs and the
       others wait for their turn. All become complete, and the next ones download nothing. Unplug one disk: the others go
-      on. Remove the oldest destination: its job is gone, and its backups are still there.
+      on, and the menu says which one it waits for. Remove the oldest: its job is gone, and its backups are still there.
 - [ ] **Clicking through:** every window and menu item, light and dark, once with the keyboard only. Stop a
       backup, pull the disk out during one, turn "Open at login" off and on.
 - [ ] **A big backup:** at least 100 GB and 200,000 generated files. A second one is quick, and the check and

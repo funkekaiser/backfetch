@@ -88,17 +88,17 @@ struct RealProgramTests {
         try program.createDisk()
         #expect(try program.run("cli", "status").output.contains("not set up"))
 
-        let live = try program.backend()
-        let backend = try program.place()
+        let backend = try program.backend()
         let mac = TestMac(home: home.path)
         mac.folder = program.disk
         let app = AppModel(backend: backend, mac: mac)
-        await app.repairJob()
-        #expect(app.needsSetup && app.jobProblem == nil)
-        #expect(!FileManager.default.fileExists(atPath: live.launchJobs.folder.path))
+        await app.repairJobs()
+        #expect(app.needsSetup && !app.needsAttention)
+        #expect(!FileManager.default.fileExists(atPath: backend.launchJobs.folder.path))
 
         let setup = SetupModel(
-            backend: backend, mac: mac, onFinish: { await app.setupFinished(jobProblem: $0) })
+            backend: backend, mac: mac,
+            onFinish: { await app.added($0.id, jobProblem: $0.jobProblem) })
         setup.pickFolder()
         for _ in 0..<2 { await setup.next() }
         await setup.askForFolders()
@@ -113,12 +113,13 @@ struct RealProgramTests {
         // Nobody asked for the first backup.
         try await program.waitForJob()
         #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
-        #expect(try await backend.situation() == .idle(#require(try program.status())))
+        #expect(try await app.one.backend.situation() == .idle(#require(try program.status())))
         #expect(try program.run("cli", "status").output.contains("was complete"))
-        await app.repairJob()
+        await app.repairJobs()
         #expect(app.title == "Backed up" && !app.needsAttention && mac.notices.isEmpty)
 
-        let restore = app.restore
+        app.restore.open(app.destinations)
+        let restore = try #require(app.restore.model)
         await restore.load()
         #expect(restore.snapshots?.map(\.isComplete) == [true])
         #expect(restore.trail == [home.path] && restore.items?.count == 3)
@@ -147,13 +148,14 @@ struct RealProgramTests {
         #expect(app.problem == nil)
         try await program.wait { try program.status()?.lastSnapshot != first }
         try await program.waitForJob()
-        let newest = try #require(try await backend.snapshots().first)
+        let newest = try #require(try await app.one.backend.snapshots().first)
         #expect(
-            try await backend.files(in: newest.id, folder: "\(home.path)/Library/Mail").count == 1)
-        await app.repairJob()
-        #expect(app.jobProblem == nil)
+            try await app.one.backend.files(in: newest.id, folder: "\(home.path)/Library/Mail")
+                .count == 1)
+        await app.repairJobs()
+        #expect(app.one.jobProblem == nil)
         #expect(
-            try FileManager.default.contentsOfDirectory(atPath: live.launchJobs.folder.path)
+            try FileManager.default.contentsOfDirectory(atPath: backend.launchJobs.folder.path)
                 == ["app.backfetch.job.\(program.id().uuidString).plist"])
     }
 

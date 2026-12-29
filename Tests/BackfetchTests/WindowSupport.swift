@@ -3,8 +3,9 @@ import Foundation
 
 @testable import Backfetch
 
-/// A backend that notes the calls and does what the test says.
-actor TestBackend: PlaceBackend {
+/// A backend that notes the calls and does what the test says. Unless told otherwise, it has one destination as soon
+/// as it is set up. It is also used as the backups of one.
+actor TestBackend: Backend, StoredBackups {
     struct Failure: Error, CustomStringConvertible {
         var description = "It did not work."
     }
@@ -13,31 +14,44 @@ actor TestBackend: PlaceBackend {
         case backUpNow
         case stop
         case repair
+        case repairSharedParts
         case turnOff
         case turnOn
         case prepare(NewDestination)
         case askForFolders
-        case recoverySheet(forSetup: Bool)
+        case newRecoverySheet
+        case recoverySheet
         case filesSize(Selection)
         case finishSetup([Int: String], Selection, sizeLimit: Int64?)
         case setSizeLimit(Int64)
         case change(Selection)
-        case enterKeysAgain(S3Keys?)
+        case enterKeysAgain(RecoveryKey?, S3Keys?)
         case openExisting(NewDestination)
         case restore([String], String, URL)
         case setOpensAtLogin(Bool)
-        case removeSecondPlace
+        case remove(UUID)
     }
 
-    private(set) var calls: [Call] = []
+    /// Everything but the hourly repair of the jobs, which tests of it find in ``allCalls``.
+    var calls: [Call] { allCalls.map(\.call).filter { $0 != .repair && $0 != .repairSharedParts } }
+    /// With the destination that it was for, if it was for one.
+    private(set) var allCalls: [(call: Call, id: UUID?)] = []
     private var damagedSettings: DamagedSettings?
+    private var cannotReadSettings = false
     private var hasDamagedBackup = false
-    var state: Result<Situation, Failure> = .success(.notSetUp)
+    /// How things are at each destination that has no state of its own.
+    private var state: Result<Situation, Failure> = .success(.notSetUp)
+    private var states: [UUID: Result<Situation, Failure>] = [:]
     var access: [FolderAccess] = []
-    var configuration: PlaceSettings?
+    var configuration: BackupSettings?
     var restoreResult: Result<RestoreResult, Failure> = .success(.complete)
     var isFailing = false
-    var jobProblem: (any Error)?
+    /// The destinations for which every call fails.
+    private var failing: Set<UUID> = []
+    /// Why macOS does not start the backups, for all of them.
+    private var jobProblem: (any Error)?
+    private var jobProblems: [UUID: any Error] = [:]
+    private var sharedProblem: (any Error)?
     /// Whether macOS asks about a folder and nobody answers.
     var isWaitingForAnswer = false
     /// How many bytes the files take up, or nil if that cannot be found out.
@@ -55,49 +69,87 @@ actor TestBackend: PlaceBackend {
     private var hasNoDisk = false
     private var isRestoringForEver = false
 
+    init() {}
+
+    /// Has the first ones of the made-up destinations.
+    init(destinations count: Int) throws {
+        configuration = try .madeUp(DemoData.destinations(count))
+    }
+
     func set(missingFolder path: String, in snapshot: String) { missingFolder = (path, snapshot) }
     func set(hasNoDisk: Bool) { self.hasNoDisk = hasNoDisk }
     func set(isRestoringForEver: Bool) { self.isRestoringForEver = isRestoringForEver }
     func set(_ reminder: SheetReminder?) { self.reminder = reminder }
     func set(cannotSaveReminder: Bool) { self.cannotSaveReminder = cannotSaveReminder }
     func set(_ situation: Situation) { state = .success(situation) }
+    func set(_ situation: Situation, for id: UUID) { states[id] = .success(situation) }
     func failToRead() { state = .failure(Failure()) }
+    func set(cannotReadSettings: Bool) { self.cannotReadSettings = cannotReadSettings }
     func set(access: [FolderAccess]) { self.access = access }
     func set(isFailing: Bool) { self.isFailing = isFailing }
+    func set(failing: Set<UUID>) { self.failing = failing }
     func set(jobProblem: (any Error)?) { self.jobProblem = jobProblem }
+    func set(jobProblem: (any Error)?, for id: UUID) { jobProblems[id] = jobProblem }
+    func set(sharedProblem: (any Error)?) { self.sharedProblem = sharedProblem }
     func set(isWaitingForAnswer: Bool) { self.isWaitingForAnswer = isWaitingForAnswer }
     func set(filesSize: Int64?) { self.filesSize = filesSize }
     func set(isMeasuringForEver: Bool) { self.isMeasuringForEver = isMeasuringForEver }
     func set(isWaitingForOwner: Bool) { self.isWaitingForOwner = isWaitingForOwner }
     func damageSettings() { damagedSettings = DamagedSettings() }
     func damageABackup() { hasDamagedBackup = true }
-    func set(_ configuration: PlaceSettings) { self.configuration = configuration }
+    func set(_ configuration: BackupSettings?) { self.configuration = configuration }
     func set(_ result: Result<RestoreResult, Failure>) { restoreResult = result }
+    func calls(for id: UUID) -> [Call] { allCalls.filter { $0.id == id }.map(\.call) }
 
-    private func note(_ call: Call) throws {
-        calls.append(call)
+    func note(_ call: Call, for id: UUID? = nil) throws {
+        allCalls.append((call, id))
         if isFailing { throw Failure() }
+        if let id, failing.contains(id) { throw Failure() }
     }
 
-    func situation() throws -> Situation {
+    // MARK: Settings
+
+    func settings() throws -> BackupSettings? {
         if let damagedSettings { throw damagedSettings }
-        return try state.get()
+        if cannotReadSettings { throw Failure() }
+        if configuration == nil {
+            if case .success(.notSetUp) = state { return nil }
+            configuration = try .madeUp(DemoData.destinations(1))
+        }
+        return configuration
     }
-    func backUpNow() throws { try note(.backUpNow) }
-    func stop() throws { try note(.stop) }
-    func repairBackgroundJob() throws {
-        try note(.repair)
-        if let damagedSettings { throw damagedSettings }
-        if let jobProblem { throw jobProblem }
+    func destination(_ id: UUID) -> any DestinationBackend {
+        TestDestination(id: id, backend: self)
+    }
+    func change(_ selection: Selection) throws {
+        try note(.change(selection))
+        configuration?.selection = selection
+    }
+    func setOpensAtLogin(_ isOn: Bool) throws {
+        try note(.setOpensAtLogin(isOn))
+        configuration?.opensAtLogin = isOn
     }
     func turnOff() throws { try turn(off: true) }
     func turnOn() throws { try turn(off: false) }
     /// With a `jobProblem`, the choice is saved, but launchd refuses.
     private func turn(off isOff: Bool) throws {
         try note(isOff ? .turnOff : .turnOn)
+        _ = try settings()
         configuration?.isTurnedOff = isOff ? true : nil
         if let jobProblem { throw jobProblem }
     }
+    func repairSharedParts() throws {
+        try note(.repairSharedParts)
+        if let damagedSettings { throw damagedSettings }
+        if let sharedProblem { throw sharedProblem }
+    }
+    func remove(_ id: UUID) throws {
+        try note(.remove(id), for: id)
+        configuration?.remove(id)
+    }
+
+    // MARK: Setup
+
     func sshKeys(host: String, port: Int) throws -> SSHKeys {
         SSHKeys(ours: "ssh-ed25519 ours", server: try DemoData.hostKey())
     }
@@ -107,8 +159,11 @@ actor TestBackend: PlaceBackend {
         if isWaitingForAnswer { try await Task.sleep(for: .seconds(600)) }
         return access
     }
-    func recoverySheet(forSetup: Bool) async throws -> RecoverySheet {
-        try note(.recoverySheet(forSetup: forSetup))
+    func newRecoverySheet() async throws -> RecoverySheet {
+        try note(.newRecoverySheet)
+        return try await sheet()
+    }
+    fileprivate func sheet() async throws -> RecoverySheet {
         if isWaitingForOwner { try await Task.sleep(for: .seconds(600)) }
         return RecoverySheet(folder: "/Volumes/Disk/Backup", key: key)
     }
@@ -123,37 +178,39 @@ actor TestBackend: PlaceBackend {
         if cannotSaveReminder { throw Failure() }
         self.reminder = reminder
     }
-    func finishSetup(keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?) throws {
+    func finishSetup(
+        keyGroups: [Int: String], selection: Selection, sizeLimit: Int64?
+    ) throws -> UUID {
         try note(.finishSetup(keyGroups, selection, sizeLimit: sizeLimit))
         try key.confirm(keyGroups)
-        if let jobProblem { throw HourlyBackupsOff(reason: "\(jobProblem)", destination: UUID()) }
-    }
-    func enterKeysAgain(_ key: RecoveryKey, s3Keys: S3Keys?) throws {
-        try note(.enterKeysAgain(s3Keys))
-    }
-    func settings() -> PlaceSettings? { configuration }
-    func change(_ selection: Selection) throws {
-        try note(.change(selection))
-        configuration?.selection = selection
-    }
-    func setSizeLimit(_ bytes: Int64) throws {
-        try note(.setSizeLimit(bytes))
-        configuration?.sizeLimit = bytes
+        let id = UUID()
+        if let jobProblem { throw HourlyBackupsOff(reason: "\(jobProblem)", destination: id) }
+        return id
     }
     func openExisting(_ place: NewDestination, key: RecoveryKey) throws -> any StoredBackups {
         try note(.openExisting(place))
         guard key == self.key else { throw Failure() }
         return self
     }
-    func setOpensAtLogin(_ isOn: Bool) throws {
-        try note(.setOpensAtLogin(isOn))
-        configuration?.opensAtLogin = isOn
+
+    // MARK: One destination
+
+    fileprivate func situation(of id: UUID) throws -> Situation {
+        if let damagedSettings { throw damagedSettings }
+        return try (states[id] ?? state).get()
     }
-    func removeSecondPlace() throws {
-        try note(.removeSecondPlace)
-        configuration = nil
-        state = .success(.notSetUp)
+    fileprivate func repairJob(of id: UUID) throws {
+        try note(.repair, for: id)
+        if let damagedSettings { throw damagedSettings }
+        if let problem = jobProblems[id] ?? jobProblem { throw problem }
     }
+    fileprivate func setSizeLimit(_ bytes: Int64, of id: UUID) throws {
+        try note(.setSizeLimit(bytes), for: id)
+        configuration?.setSizeLimit(bytes, of: id)
+    }
+
+    // MARK: Backups to restore from
+
     func snapshots() throws -> [Snapshot] {
         if hasNoDisk { throw DestinationNotConnected() }
         let snapshots = DemoData.snapshots(now: Date())
@@ -180,6 +237,64 @@ actor TestBackend: PlaceBackend {
         if isRestoringForEver { try await Task.sleep(for: .seconds(600)) }
         try note(.restore(paths, snapshotID, folder))
         return try restoreResult.get()
+    }
+}
+
+/// One destination of a ``TestBackend``.
+struct TestDestination: DestinationBackend {
+    let id: UUID
+    let backend: TestBackend
+
+    func situation() async throws -> Situation { try await backend.situation(of: id) }
+    func backUpNow() async throws { try await backend.note(.backUpNow, for: id) }
+    func stop() async throws { try await backend.note(.stop, for: id) }
+    func repairBackgroundJob() async throws { try await backend.repairJob(of: id) }
+    func setSizeLimit(_ bytes: Int64) async throws {
+        try await backend.setSizeLimit(bytes, of: id)
+    }
+    func recoverySheet() async throws -> RecoverySheet {
+        try await backend.note(.recoverySheet, for: id)
+        return try await backend.sheet()
+    }
+    func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws {
+        try await backend.note(.enterKeysAgain(key, s3Keys), for: id)
+    }
+    func snapshots() async throws -> [Snapshot] { try await backend.snapshots() }
+    func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem] {
+        try await backend.files(in: snapshotID, folder: folder)
+    }
+    func versions(
+        of path: String, in snapshots: [Snapshot],
+        onProgress: @escaping @Sendable (SearchProgress) -> Void
+    ) async throws -> FileVersions {
+        try await backend.versions(of: path, in: snapshots, onProgress: onProgress)
+    }
+    func restore(
+        _ paths: [String], from snapshotID: String, into folder: URL,
+        onProgress: @escaping @Sendable (RestoreProgress) -> Void
+    ) async throws -> RestoreResult {
+        try await backend.restore(paths, from: snapshotID, into: folder, onProgress: onProgress)
+    }
+}
+
+extension BackupSettings {
+    /// With these destinations, and with something left out.
+    static func madeUp(_ destinations: [SavedDestination]) throws -> BackupSettings {
+        var settings = BackupSettings(host: "test", selection: try DemoData.selection())
+        for destination in destinations { settings.add(destination) }
+        return settings
+    }
+}
+
+extension AppModel {
+    /// For tests with one destination.
+    var one: DestinationModel { destinations[0] }
+
+    /// Ends the setup of the only destination.
+    func setupFinished(jobProblem: String?) async {
+        await refresh()
+        await added(one.id, jobProblem: jobProblem)
+        stopWatching()
     }
 }
 

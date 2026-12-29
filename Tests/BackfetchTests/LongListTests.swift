@@ -11,7 +11,7 @@ struct LongListTests {
     private let backend = TestBackend()
     private let mac = TestMac()
 
-    private func model(missed count: Int) async throws -> (AppModel, [MissedItem]) {
+    private func model(missed count: Int) async throws -> (DestinationModel, [MissedItem]) {
         let missed = (0..<count).map { index in
             MissedItem(
                 path:
@@ -19,10 +19,9 @@ struct LongListTests {
                 reason: index % 3 == 0 ? "open: operation not permitted" : "no answer \(index)")
         }
         await backend.set(.idle(.after((.now, .incomplete(missed: missed)))))
-        await backend.set(try DemoData.configuration())
         let model = AppModel(backend: backend, mac: mac)
         await model.refresh()
-        return (model, missed)
+        return (model.one, missed)
     }
 
     /// All of this takes a few tenths of a second. If SwiftUI makes all rows and not only the visible ones, it is

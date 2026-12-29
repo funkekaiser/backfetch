@@ -142,7 +142,7 @@ struct SituationTests {
     private static let damage =
         "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
     private static let damageDetails =
-        damage + " You can add another destination for new backups in Settings. "
+        damage + " You can add another backup location in Settings. "
 
     /// Damage alone would sound as if new backups were still being made.
     @Test func damageDoesNotHideThatThereAreNoNewBackups() {

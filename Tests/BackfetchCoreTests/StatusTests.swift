@@ -125,7 +125,7 @@ struct StatusTests {
         #expect(
             status.summary(now: now) == """
                 Your backups are damaged. Some files may not be restorable. Old backups are being kept. \
-                You can add another destination for new backups in Settings. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
+                You can add another backup location in Settings. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
                 “/3” and 2 more. There is no complete backup yet. Old backups are not being removed: no \
                 space. The next try is in 24 hours at the earliest.
                 """)

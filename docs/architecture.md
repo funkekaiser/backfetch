@@ -83,11 +83,14 @@ destination separately, so that a problem with one does not keep the others from
 there. `turn.lock` in our folder lets one backup at a time work. The job takes the first, gives up at once if its disk is not
 connected, and then waits for the second one. It tries twice a second, because waiting inside the system could not be stopped.
 
-The windows still know two places, a first and a second one. `PlacesBridge.swift` shows them the first two destinations of the
-list, and goes away together with that. There is one `AppModel` for each place, also while there is no second one. `Places` holds both and decides
-what the menu bar shows for them together. What exists once belongs to the first: turning off, quitting, the yearly
-question, and the window for restoring from existing backups. If the menu would be higher than the screen, the part about
-the places scrolls, and the rows below it stay.
+**The models of the windows:** there is one `AppModel` for what exists once: the settings, the list, turning off, the summary for the
+menu and the dog, notifications, and the yearly question. It holds a `DestinationModel` for each entry in the list, with
+the state, the problem and the buttons of that one. A model stays the same object as long as its entry is in the list, so what the
+user has just asked for is not forgotten. If the settings cannot be read for a moment, the list on the screen stays. `RestoreChoice` belongs to the restore window: nothing is
+chosen in it until there is only one destination or the user has clicked on one. `NoticeSchedule` gets the problems of
+all destinations at once and returns at most one notification.
+
+If the menu would be higher than the screen, the part about the destinations scrolls, and the rows below it stay.
 
 **The bundle:** `make app` builds `build/Backfetch.app` with restic in `Contents/Helpers` and the `backfetch` script
 in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (`LSUIElement`), and `packaging/`

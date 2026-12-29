@@ -1,40 +1,138 @@
 import BackfetchCore
 import SwiftUI
 
-/// A place whose backups can have the same item.
-struct OtherPlace {
-    var name: String
-    var open: () -> Void
+/// Whose backups the restore window shows.
+struct RestoreSource {
+    /// Nil for other backups than those of this Mac.
+    var name: String?
+    /// Goes back to the question from which destination to restore. Nil if there is nothing to choose.
+    var chooseAnother: (@MainActor () -> Void)?
+
+    /// The name, if it is needed to tell several apart.
+    var shownName: String? { chooseAnother == nil ? nil : name }
 }
 
-/// One button for each other place.
-struct OtherPlaces: View {
-    var places: [OtherPlace]
+/// The button that goes back to the question from which destination to restore.
+struct ChooseAnotherButton: View {
+    var source: RestoreSource
 
     var body: some View {
-        ForEach(places.indices, id: \.self) { index in
-            Button("Look in “\(places[index].name)”", action: places[index].open)
-                .buttonStyle(.small).help(places[index].name)
+        if let choose = source.chooseAnother {
+            Button("Choose Another…", action: choose).buttonStyle(.small)
+                .accessibilityLabel("Choose another backup location")
         }
+    }
+}
+
+/// The content of the restore window: the question from which destination, if there are several, or the backups.
+struct RestoreWindow: View {
+    var app: AppModel
+
+    private var choice: RestoreChoice { app.restore }
+
+    var body: some View {
+        if let model = choice.model {
+            RestoreView(model: model, source: source, reminder: app.setupReminder)
+                // Another one begins afresh.
+                .id(ObjectIdentifier(model))
+        } else {
+            question
+                .frame(
+                    minWidth: 760, idealWidth: 820, maxWidth: .infinity, minHeight: 480,
+                    idealHeight: 580, maxHeight: .infinity
+                )
+                // If only one is left, there is nothing to choose any more.
+                .onChange(of: app.destinations.map(\.id)) { choice.open(app.destinations) }
+        }
+    }
+
+    private var source: RestoreSource {
+        var source = RestoreSource(name: choice.source?.name)
+        if app.hasSeveral && !choice.isForOthers {
+            source.chooseAnother = { choice.chooseAgain() }
+        }
+        return source
+    }
+
+    private var question: some View {
+        PanelWindow(
+            title: AppWindow.restore.title,
+            heading: choice.item == nil
+                ? "Where do you want to restore from?" : "Where should Backfetch look?",
+            content: {
+                if let item = choice.item {
+                    Text(
+                        "Backfetch looks for earlier versions of “\((item.path as NSString).lastPathComponent)” in the location that you choose. If it is not there, you can choose another one."
+                    )
+                    .textStyle(.body)
+                } else {
+                    Text("Each location has backups of its own.").textStyle(.body)
+                }
+                if app.destinations.isEmpty {
+                    ProblemText("There is no backup location to restore from.")
+                }
+                VStack(spacing: 8) {
+                    ForEach(app.destinations) { destination in
+                        Button {
+                            choice.choose(destination)
+                        } label: {
+                            RestoreSourceLine(destination: destination)
+                        }
+                        .buttonStyle(CardButton())
+                    }
+                }
+            }, footer: { EmptyView() })
+    }
+}
+
+/// A destination to restore from, with the date of the last complete backup.
+private struct RestoreSourceLine: View {
+    var destination: DestinationModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            DestinationSymbol(destination: destination.saved.destination)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(destination.name).textStyle(.strong).lineLimit(1).truncationMode(.middle)
+                Text(date).textStyle(.small).foregroundStyle(Palette.secondaryText)
+                if let problem = destination.problemTitle {
+                    HStack(spacing: 6) {
+                        WarningSign(size: 12).accessibilityHidden(true)
+                        Text(problem).textStyle(.small)
+                    }
+                    .foregroundStyle(Palette.warning)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.border).accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var date: String {
+        guard let status = destination.state.status else {
+            return "Last complete backup: not known"
+        }
+        guard let last = status.lastComplete else { return "No complete backup yet" }
+        return
+            "Last complete backup: \(last.formatted(date: .abbreviated, time: .shortened))"
     }
 }
 
 /// The restore window: backups on the left, what is in one on the right.
 struct RestoreView: View {
     @Bindable var model: RestoreModel
-    /// The name of the place, if there are two.
-    var name: String?
-    /// The name of the place, also if there is only one. Nil for other backups than those of this Mac.
-    var place: String?
-    var others: [OtherPlace] = []
+    var source = RestoreSource()
+    /// What else to do after a restore, if this Mac is not being backed up.
+    var reminder: String?
 
     var body: some View {
         Group {
             switch model.work {
             case .none:
                 if let versions = model.versions {
-                    VersionsView(
-                        model: versions, restore: model, name: name, place: place, others: others)
+                    VersionsView(model: versions, restore: model, source: source)
                 } else {
                     browser
                 }
@@ -55,10 +153,10 @@ struct RestoreView: View {
 
     private var browser: some View {
         SideListWindow(title: AppWindow.restore.title) {
-            if name != nil {
+            if let name = source.shownName {
                 VStack(alignment: .leading, spacing: 8) {
-                    PlaceNote("From", name)
-                    OtherPlaces(places: others)
+                    NameNote("From", name)
+                    ChooseAnotherButton(source: source)
                 }
                 .padding(.horizontal, 20).padding(.bottom, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,7 +175,7 @@ struct RestoreView: View {
                         waiting("Reading the list of backups")
                     } else {
                         Text(
-                            place.map { "There are no backups on “\($0)” yet." }
+                            source.name.map { "There are no backups on “\($0)” yet." }
                                 ?? "There are no backups yet."
                         )
                         .textStyle(.body)
@@ -134,7 +232,7 @@ struct RestoreView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 heading
-                if model.isItemOutside { ProblemText(model.outsideText(place: place)) }
+                if model.isItemOutside { ProblemText(model.outsideText(source: source.name)) }
                 if model.item?.isFolder == true, model.items != nil, !model.isItemOutside {
                     Text("Looking for something you deleted? Choose an older backup.")
                         .textStyle(.small).foregroundStyle(Palette.secondaryText)
@@ -228,7 +326,7 @@ struct RestoreView: View {
                 .accessibilityLabel("Files in this backup")
             }
         } else if model.isFolderMissing {
-            Text(model.missingFolderText(place: place)).textStyle(.body)
+            Text(model.missingFolderText(source: source.name)).textStyle(.body)
                 .padding(.horizontal, 28)
         } else if let problem = model.problem {
             VStack(alignment: .leading, spacing: 18) {
@@ -282,7 +380,7 @@ struct RestoreView: View {
         PanelWindow(
             title: AppWindow.restore.title, heading: heading, dogHasFile: dogHasFile, top: 80,
             content: {
-                PlaceNote("From", name)
+                NameNote("From", source.shownName)
                 content()
             }, footer: { EmptyView() })
     }
@@ -380,7 +478,8 @@ struct RestoreView: View {
         model.versions == nil ? "Back to the Backups" : "Back to the Versions"
     }
 
-    private func resultButtons(_ folder: URL) -> some View {
+    @ViewBuilder private func resultButtons(_ folder: URL) -> some View {
+        if let reminder { Text(reminder).textStyle(.body) }
         HStack(spacing: 10) {
             Button("Show in Finder") { model.showInFinder(folder) }.buttonStyle(.primary)
             Button(backTitle, action: model.closeResult).buttonStyle(.secondary)

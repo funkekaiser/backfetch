@@ -34,6 +34,12 @@ public enum Situation: Equatable, Sendable {
         }
     }
 
+    /// How far the running backup is. Nil if none is running, or if it waits for its turn.
+    public var progressWords: String? {
+        guard case .running(let progress, _) = self, !isWaiting else { return nil }
+        return Self.words(for: progress)
+    }
+
     /// The states of the dog in the menu bar.
     public enum Dog: Equatable, Sendable, CaseIterable {
         /// Nothing is wrong.
@@ -164,5 +170,20 @@ extension Status {
     public func hasLastingProblem(now: Date) -> Bool {
         damage != nil || isTidyUpFailing
             || (lastComplete != nil && isCompleteBackupTooOld(now: now))
+    }
+
+    /// The most important problem in very few words, for a list. Nil if nothing ``needsAttention(now:)``.
+    public func problemTitle(now: Date) -> String? {
+        guard needsAttention(now: now) else { return nil }
+        if damage != nil { return "The backups are damaged" }
+        switch lastAttempt?.outcome {
+        case .failed(Self.stoppedBackup): return "The last backup was stopped"
+        case .failed: return "The last backup failed"
+        case .incomplete: return "The last backup is incomplete"
+        case .complete, .waitingForDisk, nil: break
+        }
+        if lastComplete == nil { return "No complete backup yet" }
+        if isCompleteBackupTooOld(now: now) { return "The last complete backup is too old" }
+        return "Old backups are not being removed"
     }
 }

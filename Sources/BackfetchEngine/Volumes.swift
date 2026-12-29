@@ -24,7 +24,7 @@ public enum Volumes {
         guard volume.isLocal else {
             throw VolumeProblem(
                 "This folder is on a network drive. Choose a folder on a disk that is connected to "
-                    + "this Mac, or set up the server as an SFTP destination.")
+                    + "this Mac, or set up the server with SFTP.")
         }
         guard !isForNewBackups || !volume.isReadOnly else {
             throw VolumeProblem(

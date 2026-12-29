@@ -580,14 +580,14 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
     }
 
     static let missingKey = SetupProblem(
-        "The recovery key is no longer in the keychain. Enter it again in Settings first, so that all destinations "
+        "The recovery key is no longer in the keychain. Enter it again in Settings first, so that all locations "
             + "have the same one. It is on your recovery sheet.")
 
     static func unreadableKey(_ failure: KeychainFailure) -> SetupProblem {
         SetupProblem(
             "There is a recovery key from an earlier setup, but Backfetch cannot read it "
                 + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, "
-                + "enter the key again in Settings. If you have no backup destination there, "
+                + "enter the key again in Settings. If you have no backup location there, "
                 + "open the app Keychain Access, delete the entry “Backfetch” with the account "
                 + "“\(SecretName.recoveryKey)”, and set up Backfetch again. Backups made with the old key can "
                 + "then only be opened with its recovery sheet.")

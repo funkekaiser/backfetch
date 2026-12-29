@@ -82,15 +82,18 @@ final class RealProgram: Sendable {
 
     /// Where it is mounted.
     var disk: URL { folder.appending(path: "disk", directoryHint: .isDirectory) }
-    /// The same for the disk of a second place.
-    var secondDisk: URL { folder.appending(path: "disk 2", directoryHint: .isDirectory) }
+    /// The same for further disks, from 2.
+    func disk(_ number: Int) -> URL {
+        folder.appending(path: "disk \(number)", directoryHint: .isDirectory)
+    }
     /// Such as "/dev/disk9" for each one that there is.
     private let devices = Mutex<[URL: String]>([:])
 
     /// Makes one in memory. Setup refuses a disk image that is stored on the disk of the home folder.
     func createDisk() throws { try create(disk, name: "Test") }
 
-    func createSecondDisk() throws { try create(secondDisk, name: "Second") }
+    /// Its name is "Disk 2", "Disk 3" and so on.
+    func createDisk(_ number: Int) throws { try create(disk(number), name: "Disk \(number)") }
 
     private func create(_ disk: URL, name: String) throws {
         try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
@@ -124,11 +127,6 @@ final class RealProgram: Sendable {
 
     /// What the app works with, put together as in the program itself.
     func backend() throws -> LiveBackend { try TestSurroundings(folder: folder).backend() }
-
-    /// What the windows work with for one place.
-    func place(_ place: Place = .first) throws -> BridgedBackend {
-        BridgedBackend(backend: try backend(), place: place)
-    }
 
     var saved: SavedSettings { SavedSettings(root: root) }
 

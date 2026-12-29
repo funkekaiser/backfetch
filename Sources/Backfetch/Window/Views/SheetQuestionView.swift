@@ -2,19 +2,19 @@ import SwiftUI
 
 /// The yearly question about the recovery sheet, in the menu.
 struct SheetQuestionView: View {
-    /// Whether there are two places, each with a sheet of its own.
-    var hasTwo = false
+    /// How many there are, one for each destination.
+    var sheets = 1
     var confirm: () -> Void
     var show: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(SheetQuestion.title(hasTwo: hasTwo)).textStyle(.smallTitle)
+            Text(SheetQuestion.title(sheets: sheets)).textStyle(.smallTitle)
                 .accessibilityAddTraits(.isHeader)
-            Text(SheetQuestion.text(hasTwo: hasTwo)).textStyle(.body)
+            Text(SheetQuestion.text(sheets: sheets)).textStyle(.body)
             HStack(spacing: 8) {
-                Button(hasTwo ? "I Have Them" : "I Have It", action: confirm)
-                Button(hasTwo ? "Open Settings…" : "Show It Again…", action: show)
+                Button(sheets > 1 ? "I Have Them" : "I Have It", action: confirm)
+                Button(sheets > 1 ? "Open Settings…" : "Show It Again…", action: show)
             }
             .buttonStyle(.small)
             .padding(.top, 6)

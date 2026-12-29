@@ -199,7 +199,7 @@ struct LaunchJobsTests {
         FileManager.default.fileExists(atPath: scratch.path(of: "loaded-\(label)"))
     }
 
-    /// Of a destination that was removed, and of the versions that had a first and a second place.
+    /// Of a destination that was removed, and of the versions with fixed places.
     @Test func jobsThatBelongToNoDestinationAreRemoved() throws {
         // Nothing there yet.
         try jobs.removeOthers(than: [])

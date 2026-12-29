@@ -23,7 +23,7 @@ repair, Backfetch still names each file that it cannot restore.
 ## 2. Start a new backup somewhere else, if you can
 
 A disk that has lost data once can do it again. In the settings of Backfetch, add another
-disk or server to the list of backup destinations. Once its first backup is complete, you can remove the damaged one from
+disk or server to the list of backup locations. Once its first backup is complete, you can remove the damaged one from
 the list. The old backups there stay as they are.
 
 You can stop here and keep the old backups only for restoring. The steps below are for going on with the damaged

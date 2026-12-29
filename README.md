@@ -31,15 +31,15 @@ You can leave out files and folders. Other disks and folders outside your home f
 
 ## More than one backup
 
-A disk next to the Mac can be stolen or burn together with it. So you can have several backup destinations, for example a
+A disk next to the Mac can be stolen or burn together with it. So you can have several backup locations, for example a
 disk and a server. Each gets backups of its own, straight from the Mac, so damage in one cannot reach another. Backfetch
 backs up to one after the other. During a long first backup, the others wait.
 
-**Connect a disk at least every three days.** If a destination has had no complete backup for longer than that, Backfetch
+**Connect a disk at least every three days.** If a location has had no complete backup for longer than that, Backfetch
 warns you every day.
 
-You can add and remove destinations in the settings. Each has a recovery sheet of its own, and all have the same key. If you
-remove one, the backups there stay.
+You can add and remove them in the settings, also the oldest and the last one. Each has a recovery sheet of its own, and all
+have the same key. If you remove one, the backups there stay. When you restore, you choose from which one.
 
 ## What it does not cover
 

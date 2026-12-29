@@ -174,6 +174,17 @@ struct SettingsModelTests {
         #expect(!model.isEnteringLogin && model.s3KeyID.isEmpty && model.s3Secret.isEmpty)
     }
 
+    @Test func theKeyIsCopiedAsASecret() async throws {
+        let app = try await app([DemoData.disk()])
+        let model = DestinationSettings(app.one, in: app)
+        model.copyKey()
+        #expect(mac.secrets.isEmpty)
+        await model.showSheet()
+        model.copyKey()
+        #expect(mac.secrets == [backend.key.text] && mac.copied.isEmpty)
+        #expect(model.sheet != nil)
+    }
+
     /// If macOS lets the app read neither, each alone could not be tried.
     @Test func bothLostKeysAreEnteredTogether() async throws {
         let app = try await app([DemoData.cloud()])

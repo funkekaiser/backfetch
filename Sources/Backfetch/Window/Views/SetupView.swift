@@ -621,8 +621,9 @@ struct SheetCard: View {
         }
     }
 
+    /// Not selectable: only "Copy Key" keeps it from other devices and from clipboard managers.
     private func key(_ text: String) -> some View {
-        Text(text).tracking(-0.15).textStyle(.code(15, lineHeight: 22)).textSelection(.enabled)
+        Text(text).tracking(-0.15).textStyle(.code(15, lineHeight: 22))
     }
 
     private var place: String {

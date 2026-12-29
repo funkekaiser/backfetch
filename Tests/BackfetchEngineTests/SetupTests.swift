@@ -214,14 +214,29 @@ struct SetupTests {
         try await setup.prepare(.folder(scratch.url.appending(path: "new")))
         #expect(try await setup.recoverySheet(forSetup: true).key != old)
         #expect(asked.withLock { $0 } == 0)
-        // In the settings, always.
-        _ = try await setup.recoverySheet(forSetup: false)
-        #expect(asked.withLock { $0 } == 1)
         try await setup.enterKeysAgain(old, s3Keys: nil)
         #expect(try await setup.recoverySheet(forSetup: true).key == old)
-        #expect(asked.withLock { $0 } == 2)
+        #expect(asked.withLock { $0 } == 1)
+        // In the settings, always.
         #expect(try await setup.recoverySheet(forSetup: false).key == old)
-        #expect(asked.withLock { $0 } == 3)
+        #expect(asked.withLock { $0 } == 2)
+    }
+
+    /// Whoever prints that sheet and throws the old one away could never open the old backups again.
+    @Test(arguments: [false, true])
+    func theSettingsNeverShowAKeyThatDoesNotFit(isAppRestarted: Bool) async throws {
+        try await finish()
+        let old = try fixture.savedKey
+        try fixture.secrets.remove(SecretName.recoveryKey)
+        let first = fixture.setup()
+        try await first.prepare(.folder(scratch.url.appending(path: "new")))
+        let setup = isAppRestarted ? fixture.setup() : first
+        #expect(try fixture.savedKey != old)
+        await #expect(throws: SetupProblem.savedKeyDoesNotFit) {
+            try await setup.recoverySheet(forSetup: false)
+        }
+        try await setup.enterKeysAgain(old, s3Keys: nil)
+        #expect(try await setup.recoverySheet(forSetup: false).key == old)
     }
 
     /// Either way, the place in the settings would get a key that does not open it.

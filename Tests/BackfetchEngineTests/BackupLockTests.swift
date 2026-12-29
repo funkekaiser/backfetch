@@ -85,10 +85,15 @@ struct BackupLockTests {
         try BackupLock.inTurn(in: store, onWait: onWait, shouldStop: shouldStop, body)
     }
 
-    @Test func onlyOneHasItsTurnAndAllGetOne() async throws {
+    /// A class, because Swift 6.3 does not let several tasks use local atomics.
+    private final class Counters: Sendable {
         let inside = Atomic(0)
         let most = Atomic(0)
         let turns = Atomic(0)
+    }
+
+    @Test func onlyOneHasItsTurnAndAllGetOne() async throws {
+        let counters = Counters()
         try await withThrowingTaskGroup(of: Void.self) { group in
             for _ in 0..<5 {
                 group.addTask { [store] in
@@ -96,18 +101,20 @@ struct BackupLockTests {
                         _ = try BackupLock.inTurn(
                             in: store, onWait: {}, shouldStop: { nil }
                         ) {
-                            let now = inside.add(1, ordering: .sequentiallyConsistent).newValue
-                            most.max(now, ordering: .sequentiallyConsistent)
+                            let now = counters.inside.add(1, ordering: .sequentiallyConsistent)
+                                .newValue
+                            counters.most.max(now, ordering: .sequentiallyConsistent)
                             usleep(50_000)
-                            inside.subtract(1, ordering: .sequentiallyConsistent)
-                            turns.add(1, ordering: .sequentiallyConsistent)
+                            counters.inside.subtract(1, ordering: .sequentiallyConsistent)
+                            counters.turns.add(1, ordering: .sequentiallyConsistent)
                         }
                     }
                 }
             }
             try await group.waitForAll()
         }
-        #expect(most.load(ordering: .relaxed) == 1 && turns.load(ordering: .relaxed) == 5)
+        #expect(counters.most.load(ordering: .relaxed) == 1)
+        #expect(counters.turns.load(ordering: .relaxed) == 5)
     }
 
     @Test func whoeverHasToWaitIsToldOnceAndCanBeStopped() throws {

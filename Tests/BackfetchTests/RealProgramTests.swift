@@ -45,6 +45,23 @@ struct RealProgramTests {
         #expect(absent.code != 0 && absent.output.contains("Not in this backup"))
     }
 
+    /// macOS takes "ü" stored as one letter and as two for the same name, restic does not.
+    @Test func aNameTypedDifferentlyIsExplained() async throws {
+        try program.write("text", to: "Other")
+        // Foundation would store it, and hand it over as an argument, as two.
+        let stored = try #require(fopen(program.source.path + "/\u{DC}bung", "w"))
+        fclose(stored)
+        _ = try await program.backUp()
+        let typed = program.source.path + "/U\u{308}bung"
+        let only = try program.run("cli", "restore", typed, "--into", "only")
+        #expect(only.code != 0 && only.output.contains("Not in this backup"))
+        #expect(only.output.contains("spelled exactly as in the backup"))
+        let one = try program.run(
+            "cli", "restore", typed, program.source.path + "/Other", "--into", "one")
+        #expect(one.code != 0 && one.output.contains("Missing or damaged"))
+        #expect(one.output.contains("spelled exactly as in the backup"))
+    }
+
     @Test func aRestoreNamesGapsAndDamagedBackups() async throws {
         try program.write("text", to: "readable")
         try program.write("text", to: "secret")

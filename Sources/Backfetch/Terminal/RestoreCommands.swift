@@ -35,8 +35,15 @@ struct RestoreCommand: AsyncParsableCommand {
         let snapshot = try Self.choose(backup, from: try await destination.readableSnapshots())
         print("Restoring from this backup: \(snapshot.line)")
         let target = URL(filePath: Self.fullPath(into))
-        let result = try await destination.restore(
-            paths.map(Self.fullPath), from: snapshot.id, into: target, onProgress: Self.show)
+        let asked = paths.map(Self.fullPath)
+        let result: RestoreResult
+        do {
+            result = try await destination.restore(
+                asked, from: snapshot.id, into: target, onProgress: Self.show)
+        } catch let error as RestoreError {
+            if case .notInSnapshot = error { throw PerhapsMisspelled(error: error) }
+            throw error
+        }
         let folder = shown(result.location(for: target).path, home: Live.home)
         switch result {
         case .complete:
@@ -45,13 +52,17 @@ struct RestoreCommand: AsyncParsableCommand {
                 print(
                     "But this backup may have gaps. If something is missing, look in another one.")
             }
-        case .incomplete(let missed, _):
+        case .incomplete(let missed, let reason):
             print("What there is: \(folder)")
             for item in missed {
                 print(
                     shown(
                         "Missing or damaged: \(item.path). \(item.restoreExplanation)",
                         home: Live.home))
+            }
+            // Without a reason, nothing went wrong, and these are not in the backup.
+            if reason == nil, missed.contains(where: { asked.contains($0.path) }) {
+                print(PerhapsMisspelled.advice)
             }
             if let why = result.explanation { print(shown(why.full, home: Live.home)) }
             throw ExitCode.failure
@@ -85,6 +96,16 @@ struct RestoreCommand: AsyncParsableCommand {
         guard isatty(STDERR_FILENO) == 1 else { return }
         fputs("\(progress.filesDone) of \(progress.totalFiles) files\r", stderr)
     }
+}
+
+/// macOS takes some names for the same that restic does not, such as “ü” stored as one letter and as two. In the
+/// windows, all names come from the backup.
+private struct PerhapsMisspelled: Error, CustomStringConvertible {
+    var error: RestoreError
+    var description: String { "\(error) \(Self.advice)" }
+
+    static let advice =
+        "A name has to be spelled exactly as in the backup. Two names with accents can look the same and still differ. “Restore…” in the Backfetch menu shows all names."
 }
 
 extension LiveDestination {

@@ -131,7 +131,7 @@ Built with the help of AI (Claude).
 
 ## Licence
 
-Copyright © 2026 Jonathan Funke-Kaiser. Licensed under the GNU General Public License, version 3 or
+Copyright © 2026 The Backfetch authors. Licensed under the GNU General Public License, version 3 or
 (at your option) any later version. See [LICENSE](LICENSE). It comes without any warranty.
 
 restic is a separate program under the BSD 2-clause licence. The licences of restic, of everything that it is built with,

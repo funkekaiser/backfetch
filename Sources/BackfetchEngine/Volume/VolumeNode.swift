@@ -13,8 +13,8 @@ final class VolumeNode: @unchecked Sendable {
     enum Contents {
         /// Made by us, and always complete.
         case ours
-        /// The folder of a time.
-        case entries([VolumeLayout.Entry])
+        /// The folder of a time, with what is wrong with that backup.
+        case entries([VolumeLayout.Entry], AboutBackup?)
         /// Whatever restic lists for ``VolumeNode/path``.
         case inBackup
     }
@@ -53,7 +53,7 @@ final class VolumeNode: @unchecked Sendable {
     var failure: (error: NFSError, time: SuspendingClock.Instant)?
     /// The file `._<name>` for its attributes, once somebody has asked for it.
     var attributeFile: VolumeNode?
-    /// The contents of such a file.
+    /// The contents of such a file, and of others that we make.
     var data: Data?
 
     init(

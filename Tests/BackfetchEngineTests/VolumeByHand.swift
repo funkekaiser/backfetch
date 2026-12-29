@@ -34,7 +34,7 @@ import Testing
         try backups.backUp("2026-12-29 07:00:00")
 
         let volume = BackupVolume(
-            repository: backups.repository, place: "Try-out", folder: backups.volumes,
+            repository: backups.repository, place: "Try-out", parent: backups.volumes,
             isHidden: Self.wish == "hidden")
         try backups.scratch.write("\(getpid())", to: "pid")
         let folder = try await volume.start()

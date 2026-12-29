@@ -34,7 +34,14 @@ The app offers two choices:
 
 You can leave out files and folders. Other disks and folders outside your home folder are not included.
 
-In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder shows it as it was in older backups.
+## Looking into your backups
+
+"Browse Backups in Finder" in the menu shows all backups of a location like a disk: a folder for each day, in it one for
+each time, and in that your files. You can open them and copy them out, but not change them. If a backup is incomplete, the
+name of its time says so, and a text file next to your folders says what is known to be missing. So far, this was only
+tested with generated files, not with a real server, and not in every program.
+
+"Restore…" puts files into a new folder for you. In Finder, "Show Earlier Versions in Backfetch" in the menu of a file or folder shows it as it was in older backups.
 
 ## Where you can back up to
 

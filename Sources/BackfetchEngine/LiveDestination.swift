@@ -110,6 +110,63 @@ public struct LiveDestination: DestinationBackend {
         try await backend.setup.enterKeysAgain(key, s3Keys: s3Keys, for: id)
     }
 
+    // MARK: - Browsing
+
+    /// See ``DestinationBackend/mountBackups()``.
+    public func mountBackups() async throws -> any MountedBackups {
+        let name = try current().1.name
+        do {
+            let repository = try await backups().withRepository { $0 }
+            let volume = BackupVolume(
+                repository: repository, place: name, parent: backend.volumes,
+                isHidden: backend.hidesVolumes,
+                lastAttempt: { [store] in
+                    // Without it, only the list of missed files is not known.
+                    (try? store.read(Status.self, from: FileName.status))?.lastAttempt
+                })
+            try await volume.start()
+            return volume
+        } catch {
+            throw Self.browseProblem(error)
+        }
+    }
+
+    /// With the words of restic and macOS only as details.
+    static func browseProblem(_ error: any Error) -> any Error {
+        let checkLocation =
+            "Make sure that it is switched on and connected, and that this Mac is online if it is a server. Then try again."
+        switch error {
+        case is MissingSecret, is KeychainFailure:
+            return BrowseProblem("\(error)", needsKeys: true)
+        case RepositoryError.restic(.wrongPassword, _):
+            return BrowseProblem(
+                "The recovery key that is saved on this Mac does not open these backups. Your recovery sheet has the right one. Enter it again in Settings.",
+                needsKeys: true)
+        case RepositoryError.restic(.other(let code), let reason):
+            return BrowseProblem(
+                "Backfetch could not open this backup location. \(checkLocation)",
+                details: reason ?? "restic exit code \(code)")
+        case RepositoryError.noAnswer(let reason):
+            return BrowseProblem(
+                "This backup location did not answer in time. \(checkLocation)", details: reason)
+        case RepositoryError.unexpectedOutput(let output):
+            return BrowseProblem(
+                "Backfetch could not read the list of backups. Try again.", details: output)
+        case VolumeError.notMounted(let reason):
+            return notShown(reason)
+        case let failure as POSIXFailure:
+            return notShown("\(failure)")
+        default:
+            return error
+        }
+    }
+
+    private static func notShown(_ reason: String) -> BrowseProblem {
+        BrowseProblem(
+            "macOS could not show your backups in Finder. Try again. If that does not help, use “Restore…” in the menu.",
+            details: reason)
+    }
+
     // MARK: - Restoring
 
     /// See ``StoredBackups/snapshots()``.

@@ -18,6 +18,9 @@
         private var reminder: SheetReminder?
         private let key = RecoveryKey.random()
         private let clock: @Sendable () -> Date
+        /// Whether a program uses the backups that are shown in Finder.
+        private var areVolumesInUse = false
+        func set(areVolumesInUse: Bool) { self.areVolumesInUse = areVolumesInUse }
         /// How long the slow calls take.
         let delay: Duration
         /// What macOS says about the folders.
@@ -191,6 +194,14 @@
             parts[id] = nil
         }
 
+        func removeOldVolumes() {}
+
+        fileprivate func eject() throws {
+            if areVolumesInUse {
+                throw BackupsInUse(volume: "Backups on Backup Disk", program: "Preview")
+            }
+        }
+
         func openExisting(
             _ place: NewDestination, key: RecoveryKey
         ) async throws -> any StoredBackups {
@@ -215,6 +226,12 @@
             try await Task.sleep(for: backend.delay)
         }
 
+        func mountBackups() async throws -> any MountedBackups {
+            try await Task.sleep(for: backend.delay)
+            if backups.part == .diskMissing { throw DestinationNotConnected() }
+            return DemoVolume(backend: backend, areSomeUnreadable: backups.part == .damaged)
+        }
+
         func snapshots() async throws -> [Snapshot] { try await backups.snapshots() }
         func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem] {
             try await backups.files(in: snapshotID, folder: folder)
@@ -232,6 +249,19 @@
             try await backups.restore(
                 paths, from: snapshotID, into: folder, onProgress: onProgress)
         }
+    }
+
+    /// Nothing is really there.
+    final class DemoVolume: MountedBackups {
+        let folder: URL? = URL(filePath: "/Volumes/Backups on Backup Disk")
+        let areSomeUnreadable: Bool
+        private let backend: DemoBackend
+        init(backend: DemoBackend, areSomeUnreadable: Bool) {
+            self.backend = backend
+            self.areSomeUnreadable = areSomeUnreadable
+        }
+        func eject() async throws { try await backend.eject() }
+        func stop() {}
     }
 
     /// Made-up backups to restore from.

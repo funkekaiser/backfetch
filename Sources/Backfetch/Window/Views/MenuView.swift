@@ -6,6 +6,7 @@ enum AppWindow: Hashable {
     case setup
     /// What the last backup to this destination missed.
     case details(UUID)
+    case browse
     case restore
     case settings
 }
@@ -168,6 +169,12 @@ struct MenuView: View {
                 if app.canCopy {
                     Button(app.hasCopied ? "Copied" : "Copy Message", action: app.copyMessage)
                 }
+                if !app.destinations.isEmpty {
+                    // With several, there is a question first.
+                    Button("Browse Backups in Finder\(app.hasSeveral ? "…" : "")") {
+                        open(.browse)
+                    }
+                }
                 if app.canOpenRestore { Button("Restore…") { open(.restore) } }
                 if let page = newVersion?.page {
                     HStack {
@@ -195,7 +202,15 @@ struct MenuView: View {
     private var question: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Quit Backfetch?").textStyle(.menuTitle).accessibilityAddTraits(.isHeader)
-            Text(app.quitText).textStyle(.body)
+            if let problem = app.ejectProblem {
+                ProblemText(problem)
+                Text(
+                    "If you quit anyway, it can no longer read that. Your backups stay as they are."
+                )
+                .textStyle(.body)
+            } else {
+                Text(app.quitText).textStyle(.body)
+            }
             HStack(spacing: 10) {
                 Button {
                     app.isAskingToQuit = false
@@ -203,10 +218,24 @@ struct MenuView: View {
                     Text("Cancel").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
-                Button(action: quit) { Text("Quit").frame(maxWidth: .infinity) }
-                    .isDefaultButton()
+                if app.ejectProblem == nil {
+                    Button(action: quit) { Text("Quit").frame(maxWidth: .infinity) }
+                        .isDefaultButton()
+                } else {
+                    // Not with the Return key, which was perhaps meant for the button before.
+                    Button(action: quit) { Text("Quit Anyway").frame(maxWidth: .infinity) }
+                        .buttonStyle(.primary)
+                }
             }
+            .disabled(app.isEjecting)
             .padding(.top, 6)
+            if app.isEjecting {
+                HStack(spacing: 10) {
+                    Spinner().accessibilityHidden(true)
+                    Text("Ejecting your backups").textStyle(.small)
+                        .foregroundStyle(Palette.secondaryText)
+                }
+            }
         }
         .padding(20)
     }

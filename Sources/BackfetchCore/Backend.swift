@@ -118,6 +118,10 @@ public protocol Backend: Sendable {
 
     // MARK: Other backups
 
+    /// Removes the volumes and files that ``DestinationBackend/mountBackups()`` has left after a crash. The app calls this
+    /// when it opens. What does not work is tried again the next time.
+    func removeOldVolumes() async
+
     /// Opens the backups of another Mac, or of a destination that is no longer in the list, to restore from them.
     ///
     /// Works before and without setup. Writes nothing there, not even a lock, and removes nothing. Saves no
@@ -172,6 +176,61 @@ public protocol DestinationBackend: StoredBackups {
     ///   - key: the recovery key, which is the same for all destinations. Nil if the saved one still works.
     ///   - s3Keys: the login of this destination, only for S3 storage. Nil if the saved one still works.
     func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws
+
+    /// Shows all backups there as a read-only volume, for Finder. It goes when this app ends, at the latest.
+    ///
+    /// Changes nothing in the backups and needs no lock, so it works during a backup and while Backfetch is turned off.
+    /// Throws ``BrowseProblem`` if there is more to say than the message.
+    func mountBackups() async throws -> any MountedBackups
+}
+
+/// All backups of one destination as a volume on this Mac. New backups appear in it by themselves.
+public protocol MountedBackups: AnyObject, Sendable {
+    /// Where it is. Nil once it is gone, for example because the user has ejected it in Finder.
+    var folder: URL? { get }
+    /// Whether some backups are damaged and not in it.
+    var areSomeUnreadable: Bool { get }
+    /// Removes it like Finder does. Throws ``BackupsInUse`` if a program has something open. Fine if it is gone.
+    func eject() async throws
+    /// Removes it, also while a program has something open.
+    func stop() async throws
+}
+
+/// A program still uses the volume with the backups.
+public struct BackupsInUse: Error, Equatable, CustomStringConvertible {
+    /// The name of the volume.
+    public var volume: String
+    /// The app, if it is one that the user knows.
+    public var program: String?
+
+    /// Creates the error.
+    public init(volume: String, program: String?) {
+        self.volume = volume
+        self.program = program
+    }
+
+    /// For the user.
+    public var description: String {
+        "\(program.map { "“\($0)”" } ?? "Another program") still has something from “\(volume)” open. Close it there, "
+            + "then try again."
+    }
+}
+
+/// Why the backups cannot be shown in Finder.
+public struct BrowseProblem: Error, Equatable, CustomStringConvertible {
+    /// For the user: what happened, and what to do.
+    public var description: String
+    /// The words of restic or macOS, only for whoever wants to see them.
+    public var details: String?
+    /// Whether the recovery key or the login has to be entered again.
+    public var needsKeys: Bool
+
+    /// Creates the error.
+    public init(_ description: String, details: String? = nil, needsKeys: Bool = false) {
+        self.description = description
+        self.details = details
+        self.needsKeys = needsKeys
+    }
 }
 
 /// Backups that can be looked at and restored: the ones of this Mac, or others that were opened with their key.

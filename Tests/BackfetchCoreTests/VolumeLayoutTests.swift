@@ -41,6 +41,9 @@ import Testing
             snapshot("1", "2026-12-29T12:00:00Z", tags: ["other"]),
         ])
         #expect(found.map(\.time) == ["14.00 (incomplete)", "15.00 (incomplete)"])
+        // Only the time says so. What was backed up has the same name in every backup.
+        #expect(found.allSatisfy { $0.entries.map(\.name) == ["Home Folder", "iCloud Drive"] })
+        #expect(found.allSatisfy { $0.about != nil })
     }
 
     /// One would hide the other.

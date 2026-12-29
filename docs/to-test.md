@@ -43,6 +43,22 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
       "Done" work with the keyboard too, and the links open.
 
+## "Browse Backups in Finder"
+
+- [ ] With real clicks: the window says that it is opening, closes itself, and Finder's window is in front. A second click
+      only brings that window to the front.
+- [ ] Icons, columns, Quick Look, search, sorting by date and tags in Finder. Copying a folder out, and a large film.
+- [ ] Opening files in Preview, TextEdit, Pages, Photos and a video player.
+- [ ] "About this backup" of a real incomplete backup, opened in TextEdit and with Quick Look.
+- [ ] Ejecting in the sidebar of Finder, then opening again. The same while a file is open in Preview.
+- [ ] Quitting and removing a location while a file is open: the app names the right program. "Quit Anyway" works.
+- [ ] Logging out, restarting and shutting down while the volume is there: nothing holds it up.
+- [ ] A disk that is asleep, a disk that is pulled out while the volume is there, and sleep of the Mac.
+- [ ] A real server and real S3 storage: how long it takes to open, "Cancel", and a lost connection.
+- [ ] A new backup appears without opening it again.
+- [ ] After "Force Quit" during browsing, the next start removes what is left.
+- [ ] On macOS 15, 26 and 27.
+
 ## Before the beta
 
 - [ ] Record what the finished app sends during a setup, a backup and a restore, with a server and with S3: only what

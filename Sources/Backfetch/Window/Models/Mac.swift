@@ -17,6 +17,8 @@ protocol Mac: AnyObject {
     func pickItems(message: String, button: String) -> [URL]
     /// Shows files and folders in Finder.
     func showInFinder(_ urls: [URL])
+    /// Opens a window in Finder with what is in this folder. If there is one, it comes to the front.
+    func openInFinder(_ folder: URL)
     /// Opens the page for Full Disk Access in System Settings.
     func openFullDiskAccess()
     /// Opens the page for notifications in System Settings.

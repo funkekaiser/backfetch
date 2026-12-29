@@ -47,11 +47,13 @@ struct MadeUpBackups {
     func volume(
         place: String = "T7", listLimit: Duration = .seconds(300),
         patience: TimeInterval = 120,
-        freeSpace: @escaping @Sendable () -> Int64 = { 1_000_000_000 }
+        freeSpace: @escaping @Sendable () -> Int64 = { 1_000_000_000 },
+        lastAttempt: @escaping @Sendable () -> Status.Attempt? = { nil }
     ) -> BackupVolume {
         BackupVolume(
-            repository: repository, place: place, folder: volumes, isHidden: true,
-            listLimit: listLimit, patience: patience, freeSpace: freeSpace)
+            repository: repository, place: place, parent: volumes, isHidden: true,
+            listLimit: listLimit, patience: patience, freeSpace: freeSpace,
+            lastAttempt: lastAttempt)
     }
 
     /// Only the server, without mounting it.
@@ -161,6 +163,7 @@ enum VolumeSupport {
         var result = false
         do {
             let backups = try MadeUpBackups()
+            try backups.backUp()
             let volume = backups.volume()
             try await volume.start()
             try await volume.stop()

@@ -1,6 +1,7 @@
 #if DEBUG
     import AppKit
     import BackfetchCore
+    import BackfetchEngine
     import SwiftUI
 
     /// Draws every window and menu with made-up data, in light and dark mode, without showing any of them.
@@ -11,6 +12,7 @@
             try await setup(into: folder)
             try await settings(into: folder)
             try await several(into: folder)
+            try await browse(into: folder)
             try await restore(into: folder)
             try await versions(into: folder)
             try await fromFinder(into: folder)
@@ -320,6 +322,47 @@
             try await window(RestoreWindow(app: one), .restore, "restore-one", into: folder)
             one.restore.chooseAgain()
             try await window(RestoreWindow(app: one), .restore, "restore-one-choose", into: folder)
+        }
+
+        /// "Browse Backups in Finder", and quitting while the backups are there.
+        private static func browse(into folder: URL) async throws {
+            let mac = DemoMac()
+            for (count, scene) in [("one", DemoScene.complete), ("several", .five)] {
+                let app = await model(try DemoBackend(scene: scene, delay: .zero))
+                func save(_ work: BrowseModel.Work, _ name: String, details: Bool = false)
+                    async throws
+                {
+                    let browse = BrowseModel(
+                        mac: mac, work: work,
+                        destination: work == .choosing ? nil : app.destinations.first)
+                    try await window(
+                        BrowseWindow(app: app, model: browse, showsDetails: details), .browse,
+                        "browse-\(count)-\(name)", into: folder)
+                }
+                let noAnswer = BrowseProblem(
+                    "This backup location did not answer in time. Make sure that it is switched on and connected, and that this Mac is online if it is a server. Then try again.",
+                    details: "ssh: connect to host backup.example.com port 22: Operation timed out")
+                if count == "several" { try await save(.choosing, "choose") }
+                try await save(.connecting, "opening")
+                try await save(.failed(noAnswer), "failed")
+                try await save(.failed(noAnswer), "failed-details", details: true)
+                try await save(
+                    .failed(.init("\(MissingSecret.recoveryKey)", needsKeys: true)), "no-key")
+                try await save(.someAreDamaged, "damaged")
+            }
+
+            for isInUse in [false, true] {
+                let backend = try DemoBackend(scene: .complete, delay: .zero)
+                let app = await model(backend)
+                app.browse.open(app.destinations)
+                while app.browse.work == .connecting { await Task.yield() }
+                app.isAskingToQuit = true
+                await backend.set(areVolumesInUse: isInUse)
+                if isInUse { _ = await app.prepareToQuit() }
+                try await save(
+                    MenuView(app: app, open: { _ in }, showSheet: {}, quit: {}),
+                    isInUse ? "menu-quit-in-use" : "menu-quit-browsing", into: folder)
+            }
         }
 
         private static func settings(into folder: URL) async throws {

@@ -1,6 +1,9 @@
 import Foundation
 
 /// What the folders of the volume with all backups are called: day, then time, then what was backed up.
+///
+/// Only the folders of days and times get names from us, and only that of a time can say more, such as "(incomplete)".
+/// What is in them keeps its name.
 public enum VolumeLayout {
     /// Something that was backed up, in the folder of a time.
     public struct Entry: Equatable, Sendable {
@@ -26,10 +29,18 @@ public enum VolumeLayout {
         public var date: Date
         /// What it shows.
         public var entries: [Entry]
+        /// What is wrong with the backup. Nil if nothing is.
+        public var about: AboutBackup?
     }
 
+    static let homeFolder = "Home Folder"
+
     /// The folders for these snapshots, oldest first. Those that are not backups of Backfetch are left out.
-    public static func moments(for snapshots: [Snapshot], timeZone: TimeZone) -> [Moment] {
+    ///
+    /// - Parameter lastAttempt: what the ``Status`` knows about the last backup.
+    public static func moments(
+        for snapshots: [Snapshot], lastAttempt: Status.Attempt? = nil, timeZone: TimeZone
+    ) -> [Moment] {
         var names: Set<String> = []
         return snapshots.filter { $0.isOurs && !$0.paths.isEmpty }
             .sorted { ($0.time, $0.id) < ($1.time, $1.id) }
@@ -50,7 +61,8 @@ public enum VolumeLayout {
                 return Moment(
                     id: snapshot.original ?? snapshot.id, day: day,
                     time: snapshot.isComplete ? time : "\(time) (incomplete)", date: snapshot.time,
-                    entries: entries(of: snapshot))
+                    entries: entries(of: snapshot),
+                    about: AboutBackup(snapshot, lastAttempt: lastAttempt))
             }
     }
 
@@ -59,7 +71,7 @@ public enum VolumeLayout {
         snapshot.paths.enumerated().flatMap { index, path in
             let suffix = index == 0 ? "" : " (\(index + 1))"
             return [
-                Entry(name: "Home Folder\(suffix)", snapshotID: snapshot.id, folder: path),
+                Entry(name: "\(homeFolder)\(suffix)", snapshotID: snapshot.id, folder: path),
                 Entry(
                     name: "iCloud Drive\(suffix)", snapshotID: snapshot.id,
                     folder: "\(path)/Library/Mobile Documents/com~apple~CloudDocs",

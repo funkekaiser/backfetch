@@ -56,6 +56,8 @@ final class RealMac: NSObject, Mac {
 
     func showInFinder(_ urls: [URL]) { NSWorkspace.shared.activateFileViewerSelecting(urls) }
 
+    func openInFinder(_ folder: URL) { NSWorkspace.shared.open(folder) }
+
     // MARK: System Settings
 
     func openFullDiskAccess() {

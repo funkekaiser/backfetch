@@ -19,13 +19,10 @@ together, tested with stand-ins for launchd and the Keychain, and also with the 
 [made-up files](try-out.md), except for clicks in the real windows, and several destinations, which have only been tested with stand-ins. This document describes the goal. What is still to
 be built, in this order:
 
-1. **The menu item for the volume with all backups,** and trying it in Finder. With it, the app has to call
-   `BackupVolume.removeLeftovers()` when it starts: after a crash, a few files from the backups can still be in the
-   temporary folder, readable only by the user.
-2. **Trying everything with real files, permissions and notifications,** next to an existing backup.
-3. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
+1. **Trying everything with real files, permissions and notifications,** next to an existing backup.
+2. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but
    signing and notarising have not been tried yet.
-4. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
+3. **Network shares (SMB) as a place for backups.** After the beta. Setup refuses them until it is tested what happens
    when a share disappears during a backup, and how the Mac connects to it again.
 
 **Not planned:** usage data, several backup plans, pausing, other engines, other folders or disks as sources for one of the destinations, Windows, Linux, or the Mac App
@@ -195,12 +192,21 @@ settings controls.
   opened again (a restore that is running or did not get everything, or backups opened with a typed recovery key), that
   window comes to the front instead and stays as it is. For a folder, it only says that the chosen backup does not
   have it: to search all of them for a folder is not built.
-- **All backups as a volume in Finder:** the engine for it is built, the menu item is not. "Backups on T7" is a read-only
-  volume with a folder for each day, in it one for each time, and in that "Home Folder" and "iCloud Drive". These always
-  come in this order, because later there can be more of them with backups of their own, such as iCloud Photos. A time
-  then shows the newest backup of each up to that time, and the name says so if it is from another day. An incomplete
-  backup has "(incomplete)" in the name of its time. New backups appear by themselves. The volume goes when it is
-  ejected or the app ends.
+- **All backups in Finder:** "Browse Backups in Finder" is the main way to look into backups. It shows a read-only volume,
+  "Backups on T7", with always the same levels: a folder for each day, in it one for each time, in that "Home Folder" and
+  "iCloud Drive", and in those the files. Later there can be more next to them with backups of their own, such as an
+  archive. A time then shows the newest backup of each up to that time.
+  - **Names of backed-up files and folders are never changed,** nor those of "Home Folder" and the others next to it. Only
+    the folder of a time can say more, for example "13.00 (incomplete)".
+  - If something in a time is incomplete, missing or older than that time, the text file "About this backup" next to the
+    folders says so. It names what is missing as far as Backfetch still knows it, and never guesses. If there is nothing to
+    say, there is no such file. Nothing is ever added to the backed-up folders.
+  - With one destination it opens at once. With several, the user chooses, as for restoring. If it is open already, it
+    only comes to the front. It also works during a backup and while Backfetch is turned off.
+  - New backups appear by themselves within about 6 minutes.
+  - It goes when the user ejects it, removes the destination or quits the app. If a program still has something open,
+    nothing is forced: the app names the program, and the destination is not removed. For quitting there is also "Quit
+    Anyway". At logout it always goes, because the other programs end too.
 - **On a new Mac:** choose the place, type the recovery key, restore into a new folder. This never writes
   backups to the old repository and never removes locks of another Mac. Any one recovery sheet is enough. Afterwards
   the window says that nothing is backed up yet, and that each destination has to be added again.
@@ -282,8 +288,10 @@ Besides those in [limits.md](limits.md):
   the "._" files with the attributes, Finder does not. The restore window has none of these limits except restic's.
 - To read a file on the volume, this Mac needs as much free space as the file has, and 4 GB more.
 - While a program reads from the volume, Finder cannot eject it, like any other disk.
+- The list of missed files is only kept for the last backup. For older incomplete ones, "About this backup" says that
+  it is not known any more.
 
-**Not tested yet:** the volume with the backups in real Finder windows, several destinations with real iCloud files, the memory on a Mac with 8 GB (one first backup of
+**Not tested yet:** the volume with the backups in real Finder windows, in other programs and with a real server, several destinations with real iCloud files, the memory on a Mac with 8 GB (one first backup of
 3 GB took up to 1 GB), a download that fails or hangs, reading the files of "My files" without Full Disk Access
 (opening the folders works), a power cut, real SFTP servers and S3 providers, and how long the estimate, the
 check and `prune` take with a large backup.

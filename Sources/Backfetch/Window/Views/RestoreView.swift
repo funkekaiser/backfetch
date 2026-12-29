@@ -76,16 +76,7 @@ struct RestoreWindow: View {
                 if app.destinations.isEmpty {
                     ProblemText("There is no backup location to restore from.")
                 }
-                VStack(spacing: 8) {
-                    ForEach(app.destinations) { destination in
-                        Button {
-                            choice.choose(destination)
-                        } label: {
-                            RestoreSourceLine(destination: destination)
-                        }
-                        .buttonStyle(CardButton())
-                    }
-                }
+                SourceCards(destinations: app.destinations, choose: choice.choose)
             },
             footer: {
                 // For example from a location that was removed.
@@ -96,8 +87,27 @@ struct RestoreWindow: View {
     }
 }
 
-/// A destination to restore from, with the date of the last complete backup.
-private struct RestoreSourceLine: View {
+/// The choice from which destination to restore, or whose backups to browse.
+struct SourceCards: View {
+    var destinations: [DestinationModel]
+    var choose: @MainActor (DestinationModel) -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(destinations) { destination in
+                Button {
+                    choose(destination)
+                } label: {
+                    SourceLine(destination: destination)
+                }
+                .buttonStyle(CardButton())
+            }
+        }
+    }
+}
+
+/// A destination with the date of the last complete backup.
+private struct SourceLine: View {
     var destination: DestinationModel
 
     var body: some View {

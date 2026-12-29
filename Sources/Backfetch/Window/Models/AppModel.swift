@@ -38,9 +38,16 @@ final class AppModel {
     /// False if macOS does not show our notifications.
     private(set) var mayNotify = true
     /// Whether the menu asks if it should really quit.
-    var isAskingToQuit = false
+    var isAskingToQuit = false {
+        didSet { if !isAskingToQuit { ejectProblem = nil } }
+    }
+    /// Which program keeps the app from ejecting the backups before it quits.
+    private(set) var ejectProblem: String?
+    private(set) var isEjecting = false
     /// What the restore window shows. Here, because a restore goes on when that window is closed.
     let restore: RestoreChoice
+    /// The backups that are shown in Finder. They stay there when its window is closed.
+    let browse: BrowseModel
     private let sheetQuestion: SheetQuestion
 
     @ObservationIgnored let backend: any Backend
@@ -62,6 +69,7 @@ final class AppModel {
         self.clock = clock
         self.uptime = uptime
         restore = RestoreChoice(mac: mac)
+        browse = BrowseModel(mac: mac)
         sheetQuestion = SheetQuestion(backend: backend, mac: mac, clock: clock)
         now = clock()
     }
@@ -266,6 +274,8 @@ final class AppModel {
         let before = destination.begin(.removal)
         var problem: String?
         do {
+            // First, so that nothing has changed yet if a program still uses them.
+            try await browse.eject(destination.id)
             try await backend.remove(destination.id)
         } catch {
             problem = mac.words(for: error)
@@ -525,6 +535,29 @@ final class AppModel {
         hasCopied = true
     }
 
+    // MARK: Quitting
+
+    /// Ejects the backups that are shown in Finder. Returns whether the app can quit now. If a program still uses them, it
+    /// says so the first time and asks again, and the second time removes them all the same.
+    func prepareToQuit() async -> Bool {
+        guard !isEjecting else { return false }
+        isEjecting = true
+        defer { isEjecting = false }
+        if ejectProblem != nil {
+            await browse.removeAll()
+            return true
+        }
+        do {
+            try await browse.ejectAll()
+            return true
+        } catch {
+            // The menu can have been closed meanwhile.
+            isAskingToQuit = true
+            ejectProblem = mac.words(for: error)
+            return false
+        }
+    }
+
     /// What the menu says before it quits.
     var quitText: String {
         let backups =
@@ -538,8 +571,11 @@ final class AppModel {
                     Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
                     again.
                     """
-        return restore.isRunning
-            ? "A restore is still running. If you quit now, it stays unfinished. \(backups)"
-            : backups
+        return [
+            restore.isRunning
+                ? "A restore is still running. If you quit now, it stays unfinished." : nil,
+            browse.hasVolumes ? "The backups that you browse in Finder are ejected." : nil,
+            backups,
+        ].compactMap { $0 }.joined(separator: " ")
     }
 }

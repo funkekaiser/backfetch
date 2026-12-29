@@ -227,10 +227,20 @@ decided by the folders that the backups name themselves, not by the settings.
 
 ## All backups as a volume
 
-`BackupVolume` gets a repository and the name of its place, and has `start`, `stop` and `state`. macOS can mount a folder
+"Browse Backups in Finder" belongs to `BrowseModel`. It gets a `MountedBackups` from `DestinationBackend.mountBackups()`,
+keeps it until it is ejected, and opens it in Finder. Its window is only there while there is something to choose, to wait
+for or to say. If the user cancels, a volume that still comes is removed at once. The words of restic and macOS are only in
+`BrowseProblem.details`.
+
+Finder can eject the volume at any time, and then its `folder` is nil. `eject()` asks macOS as Finder does, tries for
+some seconds because Finder may still be loading a preview, and then throws `BackupsInUse` with the name of the program.
+Only `stop()` forces it, for "Quit Anyway" and at logout.
+
+The engine behind it is `BackupVolume`, with a repository and the name of its place. macOS can mount a folder
 from an NFS server without an extension or an administrator, so a small one runs inside the app, in `Volume/`:
 
 - `VolumeLayout` in Core decides which folders there are, and from which snapshot and folder each gets its contents.
+  `AboutBackup` writes the text file that says what is wrong with a backup.
 - `VolumeServer` answers macOS, `VolumeTree` has the lists of folders, and `VolumeContents` the contents of files.
   All of them share one lock. What needs restic waits without it, and the call is answered later.
 - `VolumeJobs` runs at most three processes of restic, without a lock on the repository, so that backups and clean-ups
@@ -245,7 +255,7 @@ from an NFS server without an extension or an administrator, so a small one runs
 
 Known limit: if the app crashes, the port is free, and macOS tries to reach the server for some seconds more. Another
 program of the same user could answer instead and keep the volume, with contents of its own. It learns nothing from the
-backups that way. The app's next start removes such a volume.
+backups that way. The app's next start removes such a volume, with `Backend.removeOldVolumes()`.
 
 `scripts/try-volume.sh` shows made-up backups in Finder.
 
@@ -335,6 +345,8 @@ backups that way. The app's next start removes such a volume.
 | When restic has failed, the volume gives that error for 45 seconds before it tries again | after "try later", macOS asks again only after up to 30 seconds. An error that was forgotten by then would never reach the program, which would wait for ever |
 | The volume leaves 4 GB free, twice as much as a backup | a backup that downloads files stops when space is short, and must not be stopped by somebody who looks at old files |
 | At most 100 files of the volume are open or being fetched | a program may have 256. When they ran out, reads waited for ever, and the volume could not be ejected |
+| What is wrong with a backup is in a text file and not in the names of folders | names of backed-up files and folders are never changed, so that they can be compared, searched and copied back |
+| That text file begins with a byte order mark | without it, a program can take the letters for those of another encoding |
 | The colour of a tag is added to a file or folder that has only its name | on a network volume, Finder seems to draw only the colour |
 
 Add a row when a choice would otherwise puzzle the next reader, and for every library.

@@ -71,6 +71,7 @@
             [URL(filePath: "\(home)/Projects", directoryHint: .isDirectory)]
         }
         func showInFinder(_ urls: [URL]) {}
+        func openInFinder(_ folder: URL) {}
         func openFullDiskAccess() {}
         func openNotificationSettings() {}
         func print(_ sheet: RecoverySheet) -> Bool { true }

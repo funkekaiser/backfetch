@@ -496,7 +496,7 @@ public final class Setup: Sendable {
 
     private func savedKey() throws -> RecoveryKey {
         guard let text = try secrets.secret(for: SecretName.recoveryKey) else {
-            throw MissingSecret(name: "recovery key")
+            throw MissingSecret.recoveryKey
         }
         return try RecoveryKey(typed: text)
     }

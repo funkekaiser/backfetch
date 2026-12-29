@@ -16,6 +16,8 @@ final class VolumeTree: @unchecked Sendable {
 
     private let repository: Repository
     private let jobs: VolumeJobs
+    /// See ``BackupVolume``.
+    private let lastAttempt: @Sendable () -> Status.Attempt?
     /// How old the list of backups may become. It is read again when somebody looks at the volume.
     private let listLimit: Duration
     /// In seconds. A server can be slow, but a program that waits for a folder should not wait for ever.
@@ -30,12 +32,14 @@ final class VolumeTree: @unchecked Sendable {
 
     init(
         moments: [VolumeLayout.Moment], repository: Repository, jobs: VolumeJobs,
-        listLimit: Duration, folderLimit: TimeInterval = 60
+        listLimit: Duration, folderLimit: TimeInterval = 60,
+        lastAttempt: @escaping @Sendable () -> Status.Attempt? = { nil }
     ) {
         self.repository = repository
         self.jobs = jobs
         self.listLimit = listLimit
         self.folderLimit = folderLimit
+        self.lastAttempt = lastAttempt
         root = VolumeNode(id: 0, name: Data(), parent: nil, entry: .ours(.folder, modified: .now))
         nodes = [root]
         show(moments)
@@ -53,7 +57,7 @@ final class VolumeTree: @unchecked Sendable {
         switch node.contents {
         case .ours:
             return .ready
-        case .entries(let entries):
+        case .entries(let entries, _):
             load(
                 node, read: { repository in try entries.filter { try repository.has($0) } },
                 show: { self.show($0, in: node) })
@@ -108,7 +112,7 @@ final class VolumeTree: @unchecked Sendable {
     }
 
     private func show(_ entries: [VolumeLayout.Entry], in time: VolumeNode) {
-        time.setChildren(
+        showWithAbout(
             entries.map { entry in
                 let folder = add(
                     Data(entry.name.utf8), to: time,
@@ -116,7 +120,24 @@ final class VolumeTree: @unchecked Sendable {
                     source: .init(entry.snapshotID), path: entry.folder)
                 folder.contents = .inBackup
                 return folder
-            })
+            }, in: time)
+    }
+
+    /// Puts the file that says what is wrong with the backup next to these folders, if there is something to say.
+    private func showWithAbout(_ folders: [VolumeNode], in time: VolumeNode) {
+        guard case .entries(let entries, let about?) = time.contents else {
+            return time.setChildren(folders)
+        }
+        let absent = entries.map(\.name).filter { name in
+            !folders.contains { $0.name == Data(name.utf8) }
+        }
+        // With the mark at the beginning, every program knows how to read the letters.
+        let data = Data("\u{FEFF}\(about.text(absent: absent))".utf8)
+        let file = add(
+            Data(AboutBackup.fileName.utf8), to: time,
+            .ours(.file, size: Int64(data.count), modified: time.entry.modified))
+        file.data = data
+        time.setChildren(folders + [file])
     }
 
     private func show(
@@ -185,14 +206,18 @@ final class VolumeTree: @unchecked Sendable {
         guard (isShown && age > listLimit) || (isListOutdated && age > .seconds(10)), !isReadingList
         else { return }
         isReadingList = true
-        jobs.add(isForContents: false) { [repository] in
+        jobs.add(isForContents: false) { [repository, lastAttempt] in
             let snapshots = try? repository.readableSnapshots().snapshots
+            // After the list, because a backup saves its result before its label.
+            let lastAttempt = lastAttempt()
             return {
                 self.isReadingList = false
                 self.lastList = .now
                 guard let snapshots else { return }
                 self.isListOutdated = false
-                self.show(VolumeLayout.moments(for: snapshots, timeZone: .current))
+                self.show(
+                    VolumeLayout.moments(
+                        for: snapshots, lastAttempt: lastAttempt, timeZone: .current))
             }
         }
     }
@@ -224,12 +249,16 @@ final class VolumeTree: @unchecked Sendable {
             let folder =
                 old[moment.id]
                 ?? add(Data(), to: day, .ours(.folder, modified: moment.date), path: moment.id)
-            if case .entries(let old) = folder.contents,
-                old.map(\.name) != moment.entries.map(\.name)
-            {
-                folder.isLoaded = false
+            var hasNewAbout = false
+            if case .entries(let old, let about) = folder.contents {
+                if old.map(\.name) != moment.entries.map(\.name) { folder.isLoaded = false }
+                hasNewAbout = about != moment.about
             }
-            folder.contents = .entries(moment.entries)
+            folder.contents = .entries(moment.entries, moment.about)
+            // The folders stay the same ones, because somebody may be looking into them.
+            if folder.isLoaded, hasNewAbout {
+                showWithAbout(folder.children.filter(\.isFolder), in: folder)
+            }
             for entry in moment.entries {
                 folder.child(Data(entry.name.utf8))?.source?.snapshotID = entry.snapshotID
             }

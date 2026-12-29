@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Synchronization
 
 @testable import Backfetch
 
@@ -30,6 +31,8 @@ actor TestBackend: Backend, StoredBackups {
         case restore([String], String, URL)
         case setOpensAtLogin(Bool)
         case remove(UUID)
+        case mountBackups
+        case removeOldVolumes
     }
 
     /// Everything but the hourly repair of the jobs, which tests of it find in ``allCalls``.
@@ -212,6 +215,21 @@ actor TestBackend: Backend, StoredBackups {
         configuration?.setSizeLimit(bytes, of: id)
     }
 
+    // MARK: Browsing
+
+    /// The next volume, or why there is none.
+    private var volume: Result<TestVolume, any Error> = .success(TestVolume())
+    private var isMountingForEver = false
+    func set(_ volume: Result<TestVolume, any Error>) { self.volume = volume }
+    func set(isMountingForEver: Bool) { self.isMountingForEver = isMountingForEver }
+    func removeOldVolumes() { try? note(.removeOldVolumes) }
+    fileprivate func mountBackups(of id: UUID) async throws -> any MountedBackups {
+        try note(.mountBackups, for: id)
+        // Like a disk that does not wake up: a cancelled call takes a while too, and can still bring a volume.
+        while isMountingForEver { try? await Task.sleep(for: .milliseconds(10)) }
+        return try volume.get()
+    }
+
     // MARK: Backups to restore from
 
     func snapshots() throws -> [Snapshot] {
@@ -262,6 +280,9 @@ struct TestDestination: DestinationBackend {
     func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws {
         try await backend.note(.enterKeysAgain(key, s3Keys), for: id)
     }
+    func mountBackups() async throws -> any MountedBackups {
+        try await backend.mountBackups(of: id)
+    }
     func snapshots() async throws -> [Snapshot] { try await backend.snapshots() }
     func files(in snapshotID: String, folder: String) async throws -> [BackedUpItem] {
         try await backend.files(in: snapshotID, folder: folder)
@@ -278,6 +299,27 @@ struct TestDestination: DestinationBackend {
     ) async throws -> RestoreResult {
         try await backend.restore(paths, from: snapshotID, into: folder, onProgress: onProgress)
     }
+}
+
+/// A volume that is not really there.
+final class TestVolume: MountedBackups {
+    private let state = Mutex<(isThere: Bool, isInUse: Bool, isForced: Bool)>((true, false, false))
+    private let place = URL(filePath: "/Volumes/Backups on \(UUID().uuidString)")
+    let areSomeUnreadable: Bool
+
+    init(areSomeUnreadable: Bool = false) { self.areSomeUnreadable = areSomeUnreadable }
+
+    var folder: URL? { state.withLock { $0.isThere } ? place : nil }
+    /// Whether it was removed without asking whether a program uses it.
+    var isForced: Bool { state.withLock { $0.isForced } }
+    func set(isInUse: Bool) { state.withLock { $0.isInUse = isInUse } }
+    func eject() throws {
+        try state.withLock {
+            if $0.isInUse { throw BackupsInUse(volume: "Backups on Disk", program: "Preview") }
+            $0.isThere = false
+        }
+    }
+    func stop() { state.withLock { ($0.isThere, $0.isForced) = (false, true) } }
 }
 
 extension BackupSettings {
@@ -314,6 +356,8 @@ final class TestMac: Mac {
     var copied: [String] = []
     var notices: [Notice] = []
     var inFinder: [URL] = []
+    /// Folders with a window of their own.
+    var openedInFinder: [URL] = []
     var isAskedToNotify = false
     var allowsNotifications = true
 
@@ -326,6 +370,7 @@ final class TestMac: Mac {
     }
     func pickItems(message: String, button: String) -> [URL] { [] }
     func showInFinder(_ urls: [URL]) { inFinder = urls }
+    func openInFinder(_ folder: URL) { openedInFinder.append(folder) }
     func openFullDiskAccess() {}
     func openNotificationSettings() {}
     func print(_ sheet: RecoverySheet) -> Bool { doesPrint }

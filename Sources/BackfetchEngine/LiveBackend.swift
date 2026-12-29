@@ -17,6 +17,10 @@ public struct LiveBackend: Backend {
     public let home: String
     /// The same one in all copies of this value, because it remembers the destination between two steps.
     let setup: Setup
+    /// Where the volumes with the backups are mounted.
+    var volumes = BackupVolume.usualParent
+    /// Tests must not open anything in Finder.
+    var hidesVolumes = false
 
     var saved: SavedSettings { SavedSettings(root: root) }
 
@@ -258,6 +262,12 @@ public struct LiveBackend: Backend {
     func beginYear() {
         guard (try? saved.current())?.destinations.count == 1 else { return }
         try? root.write(SheetReminder(seen: .now), to: FileName.sheetReminder)
+    }
+
+    /// See ``Backend/removeOldVolumes()``.
+    public func removeOldVolumes() async {
+        // Nothing depends on it, and the next volume and the next start try it again.
+        try? await onOwnThread { _ in try BackupVolume.removeLeftovers(in: volumes) }
     }
 
     /// See ``Backend/openExisting(_:key:)``.

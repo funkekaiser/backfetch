@@ -23,7 +23,9 @@ struct VolumeTests {
             let time = try #require(try MadeUpBackups.names(in: old).first)
             #expect(time.hasSuffix(" (incomplete)"))
             // Only if the backup has it.
-            #expect(try MadeUpBackups.names(in: old.appending(path: time)) == ["Home Folder"])
+            #expect(
+                try MadeUpBackups.names(in: old.appending(path: time))
+                    == ["About this backup.txt", "Home Folder"])
 
             let new = try MadeUpBackups.newest(in: folder)
             #expect(try MadeUpBackups.names(in: new) == ["Home Folder", "iCloud Drive"])
@@ -38,6 +40,30 @@ struct VolumeTests {
             #expect(abs(shown.timeIntervalSince(date)) < 1)
         }
         #expect(try backups.leftovers() == [])
+    }
+
+    /// The only extra file on the volume, and only where something is wrong.
+    @Test func saysWhatIsWrongInATextFile() async throws {
+        let backups = try MadeUpBackups()
+        try backups.backUp("2026-12-01 12:00:00", label: "incomplete")
+        let volume = backups.volume(lastAttempt: {
+            let start = Date(timeIntervalSince1970: 1_796_126_400.5)
+            return .init(
+                start: start, end: start + 60,
+                outcome: .incomplete(
+                    missed: [.init(path: "\(backups.home.path)/Süd.txt", reason: "Broken.")]))
+        })
+        try await backups.withVolume(volume) { _, folder in
+            let time = try MadeUpBackups.newest(in: folder)
+            let file = time.appending(path: "About this backup.txt")
+            let text = String(decoding: try readFile(file), as: UTF8.self)
+            // The mark at the beginning tells programs which letters these are.
+            #expect(text.hasPrefix("\u{FEFF}This backup is incomplete."))
+            #expect(text.contains("It has no “iCloud Drive”."))
+            #expect(text.contains("Home Folder/Süd.txt\nBroken.\n"), "\(text)")
+            #expect(
+                try MadeUpBackups.names(in: time.appending(path: "Home Folder")) == ["Documents"])
+        }
     }
 
     /// Everything that a Mac disk can hold and that a copy has to keep. Also fails if a new restic writes its lists
@@ -244,6 +270,45 @@ struct VolumeTests {
             let days = try MadeUpBackups.names(in: folder)
             #expect(days.count == 1)
         }
+    }
+
+    /// Like in Finder. Nothing is forced, and whoever has something open can go on reading.
+    @Test func isNotEjectedWhileAProgramUsesIt() async throws {
+        let backups = try MadeUpBackups()
+        try backups.backUp()
+        let volume = backups.volume()
+        let folder = try await volume.start()
+        let file = try MadeUpBackups.newest(in: folder)
+            .appending(path: "Home Folder/Documents/a.txt")
+        let program = Process()
+        program.executableURL = URL(filePath: "/bin/sleep")
+        program.arguments = ["600"]
+        let input = try FileHandle(forReadingFrom: file)
+        program.standardInput = input
+        try program.run()
+        try input.close()
+        await #expect(throws: BackupsInUse(volume: "Backups on T7", program: nil)) {
+            try await volume.eject()
+        }
+        #expect(volume.folder == folder)
+        #expect(try readFile(file) == Data("hello".utf8))
+
+        program.terminate()
+        program.waitUntilExit()
+        try await volume.eject()
+        #expect(volume.folder == nil && !NFSMount.isMounted(folder))
+        #expect(try backups.leftovers() == [])
+        // It is fine if it is gone.
+        try await volume.eject()
+    }
+
+    @Test(arguments: [
+        ("/System/Applications/Preview.app/Contents/MacOS/Preview", "Preview"),
+        ("/Applications/A.app/Contents/Frameworks/B.app/Contents/MacOS/B", "A"),
+        ("/usr/bin/tail", nil),
+    ])
+    func namesOnlyAppsThatTheUserKnows(path: String, name: String?) {
+        #expect(BackupVolume.appName(inPath: path) == name)
     }
 
     @Test func nobodyElseCanConnect() async throws {
@@ -596,6 +661,8 @@ struct VolumeTests {
             let time = try #require(try MadeUpBackups.names(in: old).first)
             let file = old.appending(path: "\(time)/Home Folder/Documents/a.txt")
             #expect(try readFile(file) == Data("hello".utf8))
+            // It was finished meanwhile, so there is nothing to say about it any more.
+            #expect(try MadeUpBackups.names(in: old.appending(path: time)) == ["Home Folder"])
         }
     }
 
@@ -658,15 +725,14 @@ struct VolumeTests {
 
     @Test func withoutBackupsOrDiskThereIsAnAnswer() async throws {
         let backups = try MadeUpBackups()
-        try await backups.withVolume { _, folder in
-            let days = try MadeUpBackups.names(in: folder)
-            #expect(days == [])
-        }
+        await #expect(throws: VolumeError.noBackups) { try await backups.volume().start() }
+        #expect(!FileManager.default.fileExists(atPath: backups.volumes.path))
+        try backups.backUp()
         try FileManager.default.removeItem(at: backups.scratch.url.appending(path: "repo"))
         let volume = backups.volume()
         await #expect(throws: RepositoryError.self) { try await volume.start() }
         #expect(volume.state == .stopped)
-        #expect(try backups.leftovers() == [])
+        #expect(!FileManager.default.fileExists(atPath: backups.volumes.path))
     }
 
     private func wait(

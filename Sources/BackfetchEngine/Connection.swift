@@ -28,7 +28,7 @@ public struct Connection: Sendable {
     /// Nil if the backup disk is not connected.
     public func repository(for configuration: Configuration) throws -> Repository? {
         guard let key = try secrets.secret(for: SecretName.recoveryKey) else {
-            throw MissingSecret(name: "recovery key")
+            throw MissingSecret.recoveryKey
         }
         guard let runner = try runner(for: configuration.destination, password: key) else {
             return nil
@@ -58,7 +58,7 @@ public struct Connection: Sendable {
             // restic would look for other keys on this Mac if one of these were missing.
             guard let id = try secrets.secret(for: SecretName.s3KeyID), !id.isEmpty,
                 let secret = try secrets.secret(for: SecretName.s3Secret), !secret.isEmpty
-            else { throw MissingSecret(name: "keys for the storage provider") }
+            else { throw MissingSecret.storageLogin }
             environment = ["AWS_ACCESS_KEY_ID": id, "AWS_SECRET_ACCESS_KEY": secret]
             repository = bucket.repository
         }
@@ -83,13 +83,22 @@ public enum SecretName {
 }
 
 /// A secret that setup saved is no longer there.
-public struct MissingSecret: Error, Equatable, CustomStringConvertible {
-    /// What is missing, in plain words.
-    public var name: String
+public enum MissingSecret: Error, Equatable, CustomStringConvertible {
+    /// The same one for all destinations.
+    case recoveryKey
+    /// Of a destination with S3 storage.
+    case storageLogin
+
     /// For the user.
     public var description: String {
-        "Backfetch cannot read the \(name), because the keychain does not have it. Enter the recovery key "
-            + "again in Settings."
+        switch self {
+        case .recoveryKey:
+            "Backfetch cannot read the recovery key, because the keychain does not have it. Enter the recovery key "
+                + "again in Settings."
+        case .storageLogin:
+            "Backfetch cannot read the login of the storage provider, because the keychain does not have it. Click "
+                + "this location in Settings and enter the login again."
+        }
     }
 }
 

@@ -42,6 +42,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         popover.hasFullSizeContent = true
         popover.delegate = self
 
+        Task { await app.backend.removeOldVolumes() }
         Task {
             await app.refresh()
             followModel()
@@ -58,6 +59,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         if app.needsSetup { open(.setup) } else { showMenu() }
         Task { await app.repairJobs() }
         return false
+    }
+
+    /// At logout, or when another program asks. The other programs end too, so nobody is asked about files that they still
+    /// have open. From our menu, everything is ejected already.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard app.browse.hasVolumes else { return .terminateNow }
+        Task {
+            await app.browse.removeAll()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     /// Shows in the menu bar what the model says, now and after each change.
@@ -104,7 +116,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         MenuView(
             app: app, open: { [weak self] in self?.open($0) },
             showSheet: { [weak self] in self?.showSheet() },
-            quit: { NSApp.terminate(nil) }, newVersion: newVersion,
+            quit: { [weak self] in self?.quit() }, newVersion: newVersion,
             // The arrow takes some of it, and there is a little space below.
             maxHeight: (screen?.visibleFrame.height ?? 800) - 40)
     }
@@ -112,6 +124,16 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func askToQuit() {
         if !popover.isShown { showMenu() }
         app.isAskingToQuit = true
+    }
+
+    private func quit() {
+        Task {
+            if await app.prepareToQuit() {
+                NSApp.terminate(nil)
+            } else if !popover.isShown {
+                showMenu()
+            }
+        }
     }
 
     /// Not visible in a menu bar app, but copying, pasting and closing windows with the keyboard need it.
@@ -145,6 +167,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         // One that is finished has nothing to go on with.
         if kind == .setup, setup?.step == .done { windows[.setup]?.close() }
         if kind == .restore { app.restore.open(app.destinations) }
+        if kind == .browse {
+            app.browse.open(app.destinations)
+            // They are in Finder already.
+            if app.browse.work == .done { return }
+        }
         if let window = windows[kind] {
             window.makeKeyAndOrderFront(nil)
             return
@@ -198,7 +225,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             app.hasSeveral
                 ? app.destinations.first { $0.id == id }.map { "Details: \($0.name)" } ?? kind.title
                 : kind.title
-        case .restore, .settings: kind.title
+        case .browse, .restore, .settings: kind.title
         }
     }
 
@@ -228,6 +255,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                     self?.open(.setup)
                     self?.setup?.chooseExisting(true)
                 })
+        case .browse:
+            return AnyView(
+                BrowseWindow(
+                    app: app, model: app.browse,
+                    openSettings: { [weak self] in self?.open(.settings) },
+                    close: { [weak self] in self?.windows[.browse]?.performClose(nil) }))
         case .settings:
             let choice = DestinationChoice()
             self.choice = choice
@@ -249,6 +282,7 @@ extension AppController: NSWindowDelegate, NSPopoverDelegate {
             setup?.cancel()
             setup = nil
         case .settings: choice = nil
+        case .browse: app.browse.close()
         case .restore: app.restore.close()
         case .details: break
         }
@@ -265,6 +299,7 @@ extension AppWindow {
         switch self {
         case .setup: "Set Up Backfetch"
         case .details: "Details"
+        case .browse: "Browse Backups"
         case .restore: "Restore"
         case .settings: "Backfetch Settings"
         }

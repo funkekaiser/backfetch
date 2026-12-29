@@ -114,7 +114,6 @@ extension BackupJobTests {
     /// Other files have taken the last byte, so restic cannot even write the lock that the clean-up needs. As soon as
     /// the user has done what the message says, all is well again.
     @Test func aDiskThatIsFullToTheLastByteIsExplained() throws {
-        // On APFS, there usually still is room for the lock.
         let disk = try setUpOnDisk()
         try makeHistory(old: [3, 3, 3])
         let before = try times()
@@ -150,6 +149,88 @@ extension BackupJobTests {
         #expect(third.lastAttempt?.outcome == .complete(vanished: []))
         #expect(third.tidyUpProblem == nil)
         #expect(!third.needsAttention(now: Self.start + 3 * 3600))
+        withExtendedLifetime(disk) {}
+    }
+
+    /// On APFS, macOS sometimes still has room for the lock then, and sometimes not. Both ways, the message fits.
+    @Test func anAPFSDiskThatIsFullToTheLastByteIsExplainedToo() throws {
+        let disk = try setUpOnDisk(fileSystem: "APFS")
+        try makeHistory(old: [3, 3, 3])
+        let recent = try times().suffix(30)
+        let other = scratch.path(of: "repo/other files")
+        try fillDisk(with: other)
+        try scratch.writeRandomFile("source/new", megabytes: 5)
+
+        let status = try backUp(0)
+        guard case .failed(let reason, _) = status.lastAttempt?.outcome else {
+            Issue.record("expected a failure, got \(status)")
+            return
+        }
+        #expect(FullDisk.isAboutBackupDisk(reason), "\(reason)")
+        #expect(!status.summary(now: Self.start).contains("no space left"))
+        #expect(try times().suffix(30) == recent)
+
+        try FileManager.default.removeItem(atPath: other)
+        let second = try backUp(1)
+        #expect(second.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(second.tidyUpProblem.map(FullDisk.isAboutBackupDisk) != true)
+        // With the new one, those are 30 days.
+        #expect(try Set(times()).isSuperset(of: recent.suffix(29)))
+        withExtendedLifetime(disk) {}
+    }
+
+    /// The check found room, but not what comes after it. That is only tried again the next day, so as soon as the
+    /// user has made space, nothing may still say that the disk is full.
+    @Test(arguments: ["forget", "prune"])
+    func aCleanUpThatRunsOutOfSpaceIsForgottenOnceThereIsSome(command: String) throws {
+        try setUp()
+        try makeHistory(old: [3, 3, 3])
+        let locks = scratch.path(of: "repo/locks")
+        let script = """
+            if [ $command = \(command) ]; then
+              echo 'Fatal: unable to create lock in backend: open \(locks)/1-tmp-2: no space left on device' >&2
+              exit 1
+            fi
+            """
+        let problem = FullDisk.backupDisk.unfinishedCleanUpExplanation
+        for hour in [0.0, 1] {
+            let status = try backUp(hour, script) {
+                $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 90_000_000)
+            }
+            #expect(status.tidyUpProblem == problem)
+            let words = status.summary(now: Self.start + hour * 3600)
+            #expect(words.ranges(of: "The backup disk is").count == 1)
+            #expect(!words.contains("makes room if it can") && !words.contains("The next try"))
+        }
+        #expect(try count("check") == 1)
+        let status = try backUp(2) {
+            $0.diskSpace = self.madeUpDisk(size: 100_000_000, otherFiles: 10_000_000)
+        }
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(status.tidyUpProblem == nil)
+        #expect(!status.needsAttention(now: Self.start + 3 * 3600))
+    }
+
+    /// Then the disk is not full, whatever restic says about its files.
+    @Test func aDiskThatIsPulledOutDuringTheCleanUpIsNamed() throws {
+        let disk = try setUpOnDisk()
+        try makeHistory(old: [3, 3, 3])
+        let repo = scratch.path(of: "repo")
+        let status = try backUp(
+            200,
+            """
+            if [ $command = check ]; then
+              hdiutil detach -quiet -force '\(repo)'
+              echo 'Fatal: unable to create lock in backend: open \(repo)/locks/1-tmp-2: no such file or directory' >&2
+              exit 1
+            fi
+            """
+        ) {
+            // The Mac itself, once the disk is gone.
+            $0.diskSpace = { _ in .init(free: 500_000_000_000, size: 1_000_000_000_000) }
+        }
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(status.tidyUpProblem?.contains("was disconnected") == true)
         withExtendedLifetime(disk) {}
     }
 

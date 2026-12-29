@@ -631,8 +631,8 @@ public struct SetupProblem: DetailedError, Equatable {
 
     static func diskIsFull(details: String? = nil) -> SetupProblem {
         SetupProblem(
-            "This disk is full, so there is no room for backups. Nothing was changed. Choose another disk, or delete "
-                + "files on this one and empty the Trash. Then try again.", details: details)
+            "This disk is full, so there is no room for backups. Nothing was changed. Choose another disk. Or make room: "
+                + "\(FullDisk.makeSpace) Then try again.", details: details)
     }
 
     static let missingKey = SetupProblem(

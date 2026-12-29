@@ -40,6 +40,10 @@ struct ExplanationTests {
                 .loginRefused
             ),
             ("client.BucketExists: Access Denied.", .loginRefused),
+            (
+                "config or key 01820e5c is damaged: ciphertext verification failed", .damagedData
+            ),
+            ("LoadRaw(<index/1b91b01e3f>): invalid data returned", .damagedData),
         ] as [(String, KnownCause)])
     func aCauseIsOnlyNamedIfItIsCertain(reason: String, cause: KnownCause) {
         #expect(KnownCause(in: reason) == cause)
@@ -57,13 +61,17 @@ struct ExplanationTests {
         let why = Explanation(restic: reason, exitCode: 137)
         #expect(why.words.contains("does not know why"))
         #expect(why.details == reason ?? "restic stopped with exit code 137")
+        // A dying disk looks like this too, so nobody can promise that all is well.
+        #expect(!why.words.contains(Explanation.noHarm))
+        #expect(why.words.contains(Explanation.mayBeHarmed))
     }
 
     @Test func eachCauseSaysThatTheBackupsAreSafeAndWhatToDo() {
         for cause in KnownCause.allCases {
-            #expect(cause.words.contains("does not harm the backups you have"))
+            #expect(cause.words.contains(Explanation.noHarm) == (cause != .damagedData))
             #expect(
-                ["Check ", "Ask ", "Free up "].contains(where: cause.words.contains), "\(cause)")
+                ["Check ", "Ask ", "Free up ", "add another backup location"].contains(
+                    where: cause.words.contains), "\(cause)")
         }
     }
 
@@ -99,12 +107,19 @@ struct ExplanationTests {
         // A server, or nobody knows.
         #expect(stopping(onMac, nil, nil, roomy) == nil)
         #expect(stopping(onMac, "/Volumes/D/B", roomy, roomy) == nil)
+        // The disk was pulled out, or the file was removed. Only a disk without space is full.
+        let gone = "open /Volumes/D/B/locks/1-tmp-2: no such file or directory"
+        #expect(stopping(gone, "/Volumes/D/B", full, roomy) == .backupDisk)
+        #expect(stopping(gone, "/Volumes/D/B", roomy, roomy) == nil)
+        #expect(stopping(gone, "/Volumes/D/B", nil, roomy) == nil)
         #expect(stopping("ciphertext verification failed", "/Volumes/D/B", full, full) == nil)
     }
 
     @Test func aFullDiskNeverLeadsToDeletingBackupsByHand() {
         let words = FullDisk.backupDisk.cleanUpExplanation
         #expect(words.contains("still there") && words.contains("empty the Trash"))
+        // They can be the only copy, so nobody should delete them in a hurry.
+        #expect(words.contains("Move other files off this disk"))
         #expect(words.contains("Never delete anything in the backup folder yourself"))
     }
 
@@ -121,6 +136,16 @@ struct ExplanationTests {
         #expect(status.details == "raw" && status.isTidyUpFailing)
         #expect(status.isTidyUpDue(now: now))
 
+        // The clean-up says what helps, and the other text would promise to make room.
+        let full = FullDisk.backupDisk
+        status.planTidyUp(
+            now: now, problem: Explanation(full.unfinishedCleanUpExplanation), inDays: 1)
+        status.record(.init(start: now, end: now, outcome: .failed(reason: full.explanation)))
+        let words = status.summary(now: now)
+        #expect(words.ranges(of: full.unfinishedCleanUpExplanation).count == 1)
+        #expect(!words.contains("makes room if it can") && !words.contains("The next try"))
+
+        status.planTidyUp(now: now, problem: Explanation("It is full."), inDays: 0)
         status.record(.init(start: now, end: now, outcome: .failed(reason: "Other.")))
         #expect(status.summary(now: now).contains("not being removed: It is full."))
     }
@@ -136,7 +161,6 @@ struct ExplanationTests {
 
     // MARK: - Files
 
-    /// ``MissedItem`` tells ours from those of restic by the full stop.
     @Test func ourReasonsForMissedFilesAreShownAsTheyAre() throws {
         let time = FileState.Timestamp(seconds: 1_790_000_000, nanoseconds: 0)
         let large = ICloudFile(
@@ -157,8 +181,25 @@ struct ExplanationTests {
         #expect(ours.count == 3)
         for item in ours { #expect(item.explanation == item.reason && item.details == nil) }
 
-        let raw = MissedItem(path: "/c", reason: "read /c: input/output error")
-        #expect(raw.explanation.contains("does not know why") && raw.details == raw.reason)
+        // Some of the others end with a full stop too.
+        for words in [
+            "read /c: input/output error", "Host key verification failed.", "Stat: Access Denied.",
+        ] {
+            let raw = MissedItem(path: "/c", reason: words)
+            #expect(raw.explanation.contains("does not know why") && raw.details == words)
+            #expect(raw.restoreExplanation == "It was not restored properly.")
+        }
+    }
+
+    @Test func whoseReasonItIsIsSavedAndOldFilesStillLoad() throws {
+        for item in [FragileFile.inUse("/b"), MissedItem(path: "/c", reason: "no")] {
+            let data = try JSONEncoder().encode(item)
+            #expect(try JSONDecoder().decode(MissedItem.self, from: data) == item)
+        }
+        let old = Data(#"{"path":"/c","reason":"no"}"#.utf8)
+        #expect(
+            try JSONDecoder().decode(MissedItem.self, from: old)
+                == MissedItem(path: "/c", reason: "no"))
     }
 
     // MARK: - Restoring
@@ -166,22 +207,49 @@ struct ExplanationTests {
     @Test(
         arguments: [
             (nil, "write /new/a: no space left on device", "not enough space", true),
-            (nil, "It is not in this backup.", "Try the same with another backup.", false),
             (
                 "There were 2 errors", "ciphertext verification failed",
+                "They may be damaged. Try the same with another backup.", true
+            ),
+            (
+                "There were 2 errors", "read /a: input/output error",
                 "does not know why. Try again.", true
             ),
+            (
+                "ssh: connect to host backup.example.com port 22: Operation timed out", "no",
+                "cannot reach this backup location. Check that this Mac is online", true
+            ),
+            (
+                "user@example.org: Permission denied (publickey).", "no",
+                "does not accept the SSH key of Backfetch. Check", true
+            ),
+            ("Stat: Access Denied.", "no", "does not accept the access keys. Check", true),
         ] as [(String?, String, String, Bool)])
     func anIncompleteRestoreSaysWhatToDo(
         reason: String?, item: String, advice: String, hasDetails: Bool
     ) throws {
         let result = RestoreResult.incomplete(
-            missed: [.init(path: "/a", reason: item)], reason: reason)
+            missed: [.init(path: "/a", reason: item)],
+            reason: reason.map { Explanation(restic: $0, exitCode: 1) })
         let why = try #require(result.explanation)
         #expect(why.words.contains(advice), "\(why.words)")
         #expect(why.words.contains("your backups were not changed"))
         #expect((why.details?.contains(item) ?? false) == hasDetails)
-        #expect(!hasDetails || !why.words.contains(item))
+        #expect(item == "no" || !why.words.contains(item))
+        #expect(reason.map(why.words.contains) != true)
         #expect(RestoreResult.complete.explanation == nil)
+    }
+
+    @Test func whatIsNotInTheBackupNeedsNoDetails() throws {
+        let missing = MissedItem(path: "/a", reason: "It is not in this backup.", isOurs: true)
+        let skipped = RestoreResult.incomplete(missed: [missing], reason: "1 file was left out.")
+        for (result, advice) in [
+            (.incomplete(missed: [missing], reason: nil), "Try the same with another backup."),
+            (skipped, "1 file was left out. Restore what is missing on its own."),
+        ] as [(RestoreResult, String)] {
+            let why = try #require(result.explanation)
+            #expect(why.words.hasSuffix(advice) && why.details == nil)
+        }
+        #expect(missing.restoreExplanation == missing.reason)
     }
 }

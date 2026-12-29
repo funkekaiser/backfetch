@@ -21,7 +21,7 @@ public struct SSHSetup: Sendable {
             URL(filePath: "/usr/bin/ssh-keygen"), ["-y", "-P", "", "-f", key.path], timeout: 30)
         guard result.code == 0 else {
             throw SSHProblem(
-                "Backfetch cannot read its SSH key. This does not harm the backups you have. Restart the Mac and try "
+                "Backfetch cannot read its SSH key. \(Explanation.noHarm) Restart the Mac and try "
                     + "again.", details: "ssh-keygen: \(result.errors)")
         }
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)

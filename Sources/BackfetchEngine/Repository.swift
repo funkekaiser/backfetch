@@ -181,8 +181,8 @@ public struct Repository: Sendable {
         } catch {
             throw NotStarted(
                 description:
-                    "Backfetch could not write a temporary file on this Mac. This does not harm the backups "
-                    + "you have. Restart the Mac and try again.",
+                    "Backfetch could not write a temporary file on this Mac. \(Explanation.noHarm)"
+                    + " Restart the Mac and try again.",
                 details: error.localizedDescription)
         }
         return try body(file)
@@ -318,6 +318,12 @@ public struct Repository: Sendable {
             try open()
             let details = problems.filter { !$0.hasPrefix("subprocess ") }
             throw RepositoryError.damaged(details.first ?? "restic gave no details")
+        }
+        // Without its first files, restic cannot even begin to check.
+        if exit.code == 1, let reason = ResticFailure.reason(in: problems + output),
+            KnownCause(in: reason) == .damagedData
+        {
+            throw RepositoryError.damaged(reason)
         }
         try Self.throwIfFailed(exit, problems + output)
     }
@@ -467,7 +473,7 @@ public enum RepositoryError: DetailedError, Equatable {
         case .noAnswer:
             // It can also be a check that took hours.
             knownCause?.words
-                ?? "This took too long, so Backfetch ended it. This does not harm the backups you have. Check that the "
+                ?? "This took too long, so Backfetch ended it. \(Explanation.mayBeHarmed) Check that the "
                 + "backup location is switched on and connected, and that this Mac is online. Then try again."
         case .alreadyExists:
             "There is already a backup in this folder. It was not changed. Enter another folder for the new "
@@ -482,14 +488,14 @@ public enum RepositoryError: DetailedError, Equatable {
                 + "size limit), then fix or leave out the files that the next backup names."
         case .tooLittleSpace:
             "Even without all that may be removed, there would be too little space for new ones. Leave out large "
-                + "folders, or use a larger disk (on a server: a higher size limit). You can also delete other files "
-                + "on the disk, but nothing in the backup folder."
+                + "folders, or use a larger disk (on a server: a higher size limit). You can also move other files "
+                + "off the disk, but change nothing in the backup folder."
         case .spaceDidNotAppear:
             "Removing some did not free the expected space. Something else may hold on to it, for "
-                + "example Time Machine if it uses the same disk. Delete other files on the disk, but nothing in the "
-                + "backup folder."
+                + "example Time Machine if it uses the same disk. Change nothing in the backup folder yourself. "
+                + FullDisk.makeSpace
         case .unexpectedOutput:
-            "Backfetch got an unexpected answer from this backup location. This does not harm the backups you have. "
+            "Backfetch got an unexpected answer from this backup location. \(Explanation.mayBeHarmed) "
                 + "Try again. If that does not help, ask for help and include the details."
         }
     }

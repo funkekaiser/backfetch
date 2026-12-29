@@ -236,19 +236,26 @@ extension Status.Outcome {
     }
 }
 
-/// Writes a file until there is no room for a single byte more. Only on a small disk that a test has made.
+/// Writes a file until there is no room for a single byte more, also not a moment later, when macOS can give some space
+/// back on APFS. Only on a small disk that a test has made.
 func fillDisk(with path: String) throws {
     let folder = (path as NSString).deletingLastPathComponent
     // Never the disk of this Mac, if a test has a mistake.
     try #require(Volumes.space(at: folder).map { $0.size < 1_000_000_000 } == true)
-    let file = open(path, O_WRONLY | O_CREAT, 0o600)
+    let file = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
     try #require(file >= 0)
     defer { close(file) }
-    for size in [1_000_000, 4096, 1] {
-        let bytes = [UInt8](repeating: 7, count: size)
-        while Darwin.write(file, bytes, size) > 0 {}
-        #expect(errno == ENOSPC)
+    for _ in 0..<20 {
+        var isFull = true
+        for size in [1_000_000, 4096, 1] {
+            let bytes = [UInt8](repeating: 7, count: size)
+            while Darwin.write(file, bytes, size) > 0 { isFull = false }
+            #expect(errno == ENOSPC)
+        }
+        if isFull { return }
+        sleep(1)
     }
+    Issue.record("The disk never stayed full.")
 }
 
 /// On a busy Mac, macOS sometimes gives up connecting or removing a disk image. A disk that is not removed stays until the

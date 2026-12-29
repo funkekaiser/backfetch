@@ -128,7 +128,7 @@ public struct UnreadableFile: DetailedError {
 
     /// For the user.
     public var description: String {
-        "Backfetch cannot read one of its own files. This does not harm the backups you have. Restart the Mac and try "
+        "Backfetch cannot read one of its own files. \(Explanation.noHarm) Restart the Mac and try "
             + "again."
     }
 

@@ -21,8 +21,9 @@ The short version is in the [README](../README.md#what-it-does-not-cover).
 - **The last 2% of the backup disk,** but no more than 20 GB. They have to stay free for cleaning up.
 - **A backup disk that is full to the last byte,** for example because of other files on it. Then not even the
   clean-up can start, because restic has to write a small file first. Backfetch says so and makes no backups until
-  you have deleted other files on this disk and emptied the Trash. The stored backups are not affected. Never delete
-  anything in the backup folder itself: that can destroy all your backups.
+  there is space again. Move other files off this disk, or delete those you no longer need and empty the
+  Trash. The stored backups are not affected. Never delete anything in the backup folder itself: that can destroy all your
+  backups.
 
 ## Files in iCloud and other clouds
 
@@ -76,6 +77,11 @@ every backup would be incomplete.
 - **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are
   there. It does not re-read their contents, so it does not notice if a disk or server returns something
   else than what was saved.
+- **A failing disk may only show as "Something went wrong".** If a backup fails because stored data cannot be trusted,
+  Backfetch checks at once, and warns of damage if there is any. If a disk only reports an error, Backfetch does not know
+  the cause. It then says that it cannot tell whether your stored backups are all right.
+- **A server that was set up anew and has another key.** Backfetch no longer connects to it, and there is no button to
+  accept the new key. Add the server again as a new backup location, with another folder.
 - **Someone who takes over your Mac.** A person or a harmful program with access to your account may
   also be able to delete the backup.
 

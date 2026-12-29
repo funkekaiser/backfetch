@@ -187,8 +187,8 @@
             MissedItem(
                 path: "\(home)/Library/Mobile Documents/com~apple~CloudDocs/Holiday film.mov",
                 reason:
-                    "It is only in iCloud and has to be downloaded for the backup, which needs 48 GB of space. This Mac has 31 GB free, and the backup may use 25 GB of that. Free up some space."
-            ),
+                    "It is only in iCloud and has to be downloaded for the backup, which needs 48 GB of space. This Mac has 31 GB free, and the backup may use 25 GB of that. Free up some space.",
+                isOurs: true),
             MissedItem(
                 path: "\(home)/Documents/Letters 2009.doc",
                 reason: "read \(home)/Documents/Letters 2009.doc: input/output error"),

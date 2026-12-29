@@ -159,6 +159,10 @@ struct BrowsingTests {
         // Trying again does not help with this.
         let damage = LiveDestination.browseProblem(UnreadableBackups(others: []))
         #expect((damage as? BrowseProblem)?.needsRepair == true)
+        let unreadable = RepositoryError.restic(
+            .other(1), reason: "LoadRaw(<index/1b91b01e3f>): invalid data returned")
+        #expect(
+            (LiveDestination.browseProblem(unreadable) as? BrowseProblem)?.needsRepair == true)
         let other = LiveDestination.browseProblem(DestinationNotConnected())
         #expect(other as? DestinationNotConnected == DestinationNotConnected())
     }

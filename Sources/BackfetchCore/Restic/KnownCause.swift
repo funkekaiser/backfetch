@@ -11,11 +11,18 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
     /// A disk is full, or there is no more space at the location. Nobody knows which.
     case noSpace
 
+    /// A part of the stored backups is not what was saved. It can also have come to harm on its way here.
+    case damagedData
+
     /// Nil if the words could mean something else too.
     public init?(in reason: String) {
         func says(_ words: String...) -> Bool { words.contains { reason.contains($0) } }
         if FullDisk.isMentioned(in: reason) {
             self = .noSpace
+        } else if says(
+            " is damaged: ", "invalid data returned", "ciphertext verification failed")
+        {
+            self = .damagedData
         } else if says("Host key verification failed") {
             self = .otherServerKey
         } else if says("Permission denied (") {
@@ -39,24 +46,28 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
     public var words: String {
         switch self {
         case .noConnection:
-            "Backfetch cannot reach this backup location. This does not harm the backups you have. Check that this Mac "
+            "Backfetch cannot reach this backup location. \(Explanation.noHarm) Check that this Mac "
                 + "is online, that the server is switched on, and that the address is still right. Then try again."
         case .sshKeyRefused:
-            "The server does not accept the SSH key of Backfetch. This does not harm the backups you have. Check the "
+            "The server does not accept the SSH key of Backfetch. \(Explanation.noHarm) Check the "
                 + "user name, and that the line with the key of Backfetch is in the file “authorized_keys” on the "
                 + "server or on the page of your provider. Then try again."
         case .otherServerKey:
-            "The server shows another key than before, so Backfetch did not connect. This does not harm the backups "
-                + "you have. It happens when a server was set up anew, but it could also be somebody else in its "
-                + "place. Ask whoever runs the server before you go on."
+            "The server shows another key than before, so Backfetch did not connect. \(Explanation.noHarm) "
+                + "It happens when a server was set up anew, but it could also be somebody else in its "
+                + "place. Ask whoever runs the server. If they confirm the new key, add this server again as a new backup "
+                + "location in Settings, with another folder."
         case .loginRefused:
-            "The storage provider does not accept the access keys. This does not harm the backups you have. Check that "
+            "The storage provider does not accept the access keys. \(Explanation.noHarm) Check that "
                 + "both keys are right and may use this bucket. If they have changed, click this location in Settings "
                 + "and enter them again."
         case .noSpace:
-            "There is not enough space, at this backup location or on this Mac. This does not harm the backups you "
-                + "have. Free up some space on this Mac, or get more at the location. Change nothing in the backup "
+            "There is not enough space, at this backup location or on this Mac. \(Explanation.noHarm) "
+                + "Free up some space on this Mac, or get more at the location. Change nothing in the backup "
                 + "folder yourself."
+        case .damagedData:
+            "Backfetch could not read a part of your stored backups. They may be damaged. The files on this Mac are not "
+                + "affected. To be safe, add another backup location in Settings."
         }
     }
 }
@@ -69,8 +80,8 @@ extension Explanation {
         let details = reason ?? "restic stopped with exit code \(exitCode)"
         self.init(
             KnownCause(in: details)?.words
-                ?? "Something went wrong while Backfetch worked with this backup location, and it does not know why. This does not harm "
-                + "the backups you have. Check that the location is connected and has free space, and try again. If "
+                ?? "Something went wrong while Backfetch worked with this backup location, and it does not know why. "
+                + "\(Explanation.mayBeHarmed) Check that the location is connected and has free space, and try again. If "
                 + "that does not help, ask for help and include the details.",
             details: details)
     }

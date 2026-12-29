@@ -257,7 +257,7 @@ public enum LaunchProblem: DetailedError, Equatable {
         case .notTurnedOff:
             "macOS did not turn off the hourly backups. Restart the Mac and try again."
         case .notStarted:
-            "macOS did not start the backup. This does not harm the backups you have. Open Backfetch and try again. If "
+            "macOS did not start the backup. \(Explanation.noHarm) Open Backfetch and try again. If "
                 + "that does not help, restart the Mac."
         case .notStopped:
             "macOS did not stop the backup, so it goes on. Try again. If that does not help, restart the Mac. This does "

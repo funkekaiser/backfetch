@@ -139,7 +139,7 @@ struct StatusTests {
                 The last check found damage in your stored backups, so some files may not be restorable from them. \
                 The files on this Mac are not affected. To be safe, add another backup location in Settings. Old \
                 backups are being kept. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
-                “/3” and 2 more. The next backup tries them again. There is no complete backup yet. Old backups are not being removed: no \
+                “/3” and 2 more. “Show Missed Files…” in the Backfetch menu says why, and what you can do. There is no complete backup yet. Old backups are not being removed: no \
                 space. The next try is in 24 hours at the earliest.
                 """)
     }
@@ -330,14 +330,14 @@ struct StatusTests {
                 .summary(now: now)
                     == """
                     The last backup is incomplete (1 hour ago). Not backed up properly: \
-                    “/Users/example/a”, “/Users/example/a”. The next backup tries them again. \
+                    “/Users/example/a”, “/Users/example/a”. “Show Missed Files…” in the Backfetch menu says why, and what you can do. \
                     Last complete backup: 13 days ago. A new one is overdue.
                     """)
         #expect(
             status((0, .incomplete(missed: []))).summary(now: now)
                 == """
-                The last backup is incomplete (just now). Most of it can be used, but something may be \
-                missing, and Backfetch does not know what. The next backup tries again. \
+                The last backup is incomplete (just now). There is a backup, but something may be missing \
+                from it, and Backfetch does not know what. The next backup tries again. \
                 There is no complete backup yet.
                 """)
         #expect(

@@ -423,7 +423,7 @@ public struct UnreadableStatus: DetailedError, Equatable {
 
     /// For the user.
     public var description: String {
-        "Backfetch cannot read how your last backups went. This does not harm the backups you have. A new backup solves it."
+        "Backfetch cannot read how your last backups went. \(Explanation.noHarm) A new backup solves it."
     }
 }
 

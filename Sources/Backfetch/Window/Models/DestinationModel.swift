@@ -33,7 +33,7 @@ final class DestinationModel: Identifiable {
     /// The job cannot always say itself that it fails, for example if there is no space for its small files.
     private var isJobSilent = false
     private static let silence: Explanation = """
-        No backup has started for hours, and Backfetch does not know why. This does not harm the backups you have. \
+        No backup has started for hours, and Backfetch does not know why. \(Explanation.noHarm) \
         Check that this Mac has free space, then restart it.
         """
     private var isRepairing = false
@@ -250,7 +250,7 @@ final class DestinationModel: Identifiable {
                 request = nil
                 problem = """
                     The backup has not stopped yet. It may be waiting for the disk or for the network. Try again in a \
-                    minute. If that does not help, restart the Mac. This does not harm the backups you have.
+                    minute. If that does not help, restart the Mac. \(Explanation.noHarm)
                     """
             }
         case nil: break

@@ -142,7 +142,12 @@ public struct BackupJob: Sendable {
         attempt.end = now()
         // Now, because the tidy-up can take hours, and this run could be cut short in it.
         try save(status, with: attempt)
-        if let backup {
+        if case .failed(_, let details?) = attempt.outcome,
+            KnownCause(in: details) == .damagedData
+        {
+            lookForDamage(
+                configuration, status: &status, now: start, progress: progress, stop: stop)
+        } else if let backup {
             finish(
                 backup, configuration, status: &status, attempt: &attempt, progress: progress,
                 stop: stop)
@@ -313,7 +318,8 @@ public struct BackupJob: Sendable {
         // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
         let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
         let solvable = [RepositoryError.tooLittleSpace, .noCompleteBackup].map(\.description)
-        if let problem = status.tidyUpProblem, solvable.contains(problem),
+        if let problem = status.tidyUpProblem,
+            solvable.contains(problem) || FullDisk.isAboutBackupDisk(problem),
             backup.mustBeFree == nil, let bytes = try? missing(), bytes <= 0
         {
             // For example because the user has deleted files. Otherwise the warning would stay until the next turn.
@@ -332,6 +338,39 @@ public struct BackupJob: Sendable {
             progress.enter(.makingRoom)
             try? stoppable.prune(
                 freeSpace: { backup.folder.flatMap(diskSpace)?.free }, isSpaceShort: false)
+        }
+    }
+
+    /// Checks at once, but at most once a day, after a backup that failed because of a sign of damage. Otherwise damage
+    /// that stops every backup would never be confirmed, because the usual check comes after a backup. Removes nothing.
+    private func lookForDamage(
+        _ configuration: Configuration, status: inout Status, now: Date, progress: ProgressReport,
+        stop: StopRequest
+    ) {
+        status.suspectDamage(now: now)
+        guard stop.now() == nil, status.isTidyUpDue(now: now) else { return }
+        progress.enter(.checking)
+        do {
+            let connection = try saved.connection(
+                to: id, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
+            guard
+                var repository = try connection.unopenedRepository(at: configuration.destination)
+            else { return }
+            repository.restic.timeToStop = stop.timeLeft
+            repository.restic.environment["TMPDIR"] = temporaryFolder.path
+            repository.shouldStop = stop.now
+            try repository.check()
+            // Nothing has compared it yet.
+            if try repository.open() == configuration.repositoryID { status.recordCleanCheck() }
+            status.postponeTidyUp(now: now)
+        } catch RepositoryError.damaged(let detail) {
+            status.damage = detail
+            status.planTidyUp(now: now, inDays: 1)
+        } catch RepositoryError.restic(.stopped, _) {
+            // Still due.
+        } catch {
+            // The failed backup says already that something is wrong.
+            status.postponeTidyUp(now: now)
         }
     }
 
@@ -379,7 +418,7 @@ public struct BackupJob: Sendable {
             // Tomorrow it would remove more backups for nothing.
             status.planTidyUp(now: now, problem: Explanation(error), inDays: 7)
         } catch {
-            var why = Explanation(error)
+            var why = Self.explanation(Explanation(error), at: configuration.destination)
             var days = 1.0
             if case RepositoryError.restic(.other, let reason?) = error,
                 let full = FullDisk.stoppingCleanUp(
@@ -387,15 +426,15 @@ public struct BackupJob: Sendable {
                     backupDisk: backup.folder.flatMap(diskSpace),
                     mac: diskSpace(temporaryFolder.path))
             {
-                why.words = full.cleanUpExplanation
+                why.words =
+                    isChecked ? full.unfinishedCleanUpExplanation : full.cleanUpExplanation
                 // It took no time, and works as soon as somebody has made a little space.
                 if !isChecked { days = 0 }
                 // Or that would promise to make room.
                 if case .failed = backup.result { attempt.outcome = Self.failure(why) }
             }
             status.planTidyUp(
-                now: now, problem: Self.explanation(why, at: configuration.destination),
-                inDays: days, sizeLimit: configuration.sizeLimit)
+                now: now, problem: why, inDays: days, sizeLimit: configuration.sizeLimit)
         }
     }
 

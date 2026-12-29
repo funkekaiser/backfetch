@@ -398,6 +398,13 @@
         /// "Browse Backups in Finder", and quitting while the backups are there.
         private static func browse(into folder: URL) async throws {
             let mac = DemoMac()
+            let damaged = await model(try DemoBackend(scene: .damaged, delay: .zero))
+            try await window(
+                BrowseWindow(
+                    app: damaged,
+                    model: BrowseModel(
+                        mac: mac, work: .someAreDamaged, destination: damaged.destinations.first)),
+                .browse, "browse-one-damaged", into: folder)
             for (count, scene) in [("one", DemoScene.complete), ("several", .five)] {
                 let app = await model(try DemoBackend(scene: scene, delay: .zero))
                 func save(_ work: BrowseModel.Work, _ name: String, details: Bool = false)
@@ -421,7 +428,9 @@
                 try await save(.failed(noAnswer), "failed-details", details: true)
                 try await save(
                     .failed(.init(MissingSecret.recoveryKey, needsKeys: true)), "no-key")
-                try await save(.someAreDamaged, "damaged")
+                try await save(.someAreDamaged, "unreadable")
+                try await save(
+                    .failed(.init(KnownCause.damagedData.words, needsRepair: true)), "damaged-data")
                 try await save(
                     .failed(
                         .init(

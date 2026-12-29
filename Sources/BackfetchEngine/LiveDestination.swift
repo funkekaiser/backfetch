@@ -143,7 +143,9 @@ public struct LiveDestination: DestinationBackend {
         case is MissingSecret, is KeychainFailure, RepositoryError.restic(.wrongPassword, _):
             return BrowseProblem(error, needsKeys: true)
         case let error as RepositoryError:
-            return BrowseProblem(error, needsKeys: error.knownCause == .loginRefused)
+            return BrowseProblem(
+                error, needsKeys: error.knownCause == .loginRefused,
+                needsRepair: error.knownCause == .damagedData)
         case let damage as UnreadableBackups:
             return BrowseProblem(
                 "\(damage) The repair guide says what you can still try.", needsRepair: true)

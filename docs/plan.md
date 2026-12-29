@@ -110,8 +110,11 @@ backup disk stay free, but no more than 20 GB, because restic needs space to cle
 measured. Above that margin, only restic's own words count.
 
 If other files fill the disk to the last byte, restic cannot write the lock that the check needs, so nothing can be
-removed. Backfetch then asks the user to delete other files, and tries again with every backup, because that fails
+removed. Backfetch then asks the user to move other files away, and tries again with every backup, because that fails
 within a second.
+
+If a backup fails because restic calls stored data damaged, the check runs at once too, but at most once a day, and
+nothing is removed after it. Otherwise damage that stops every backup would never be confirmed.
 
 1. **Check.** If it is not clean, remove nothing.
 2. If a backup has a later date than this one, the clock is or was wrong: remove nothing.

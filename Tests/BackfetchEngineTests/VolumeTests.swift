@@ -51,7 +51,9 @@ struct VolumeTests {
             return .init(
                 start: start, end: start + 60,
                 outcome: .incomplete(
-                    missed: [.init(path: "\(backups.home.path)/Süd.txt", reason: "Broken.")]))
+                    missed: [
+                        .init(path: "\(backups.home.path)/Süd.txt", reason: "Broken.", isOurs: true)
+                    ]))
         })
         try await backups.withVolume(volume) { _, folder in
             let time = try MadeUpBackups.newest(in: folder)

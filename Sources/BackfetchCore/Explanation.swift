@@ -38,15 +38,20 @@ public struct Explanation: Hashable, Sendable, ExpressibleByStringInterpolation 
     /// The ``details`` with a word in front, or nil if there are none.
     public var detailsLine: String? { details.map { "Details: \($0)" } }
 
+    /// Only for a known cause that cannot have to do with the stored backups. Left out next to a warning of damage.
+    public static let noHarm = "This does not harm the backups you have."
+
+    /// For whatever may have to do with the stored backups. Nobody can promise anything then.
+    public static let mayBeHarmed =
+        "Backfetch cannot tell whether your stored backups are all right."
+
     /// If something on this Mac did not work, and nobody knows why.
     public static let unknownOnThisMac =
-        "Something did not work on this Mac, and Backfetch does not know why. This does not harm the backups you have. "
-        + "Try again. If that does not help, restart the Mac."
+        "Something did not work on this Mac, and Backfetch does not know why. \(noHarm) Try again. If that does not help, restart the Mac."
 
     /// If a small file on this Mac could not be written.
     public static let fullMac =
-        "There is no space left on this Mac, so Backfetch could not save something. This does not harm the backups you "
-        + "have. Free up some space on this Mac and try again."
+        "There is no space left on this Mac, so Backfetch could not save something. \(noHarm) Free up some space on this Mac and try again."
 }
 
 /// An error whose description is for the user, and that also knows what restic or macOS said.

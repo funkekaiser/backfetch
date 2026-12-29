@@ -31,8 +31,8 @@ struct UnreadableLibrary: DetailedError {
 
     /// For the user.
     var description: String {
-        "Nothing can be backed up, because Backfetch cannot look into “\(path)”. This does not harm the backups you "
-            + "have. Allow it in System Settings under Privacy & Security, or restart the Mac."
+        "Nothing can be backed up, because Backfetch cannot look into “\(path)”. \(Explanation.noHarm)"
+            + " Allow it in System Settings under Privacy & Security, or restart the Mac."
     }
 
     var details: String? { reason }

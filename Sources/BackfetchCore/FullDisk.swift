@@ -54,7 +54,12 @@ public enum FullDisk: Equatable, Sendable {
     ) -> FullDisk? {
         guard isMentioned(in: reason) else { return nil }
         // Usually it names the file that it could not write.
-        if let folder, reason.contains(folder + "/") { return .backupDisk }
+        // If the file is only gone, the disk can also have been pulled out.
+        if let folder, reason.contains(folder + "/"),
+            reason.contains(Self.noSpace) || backupDisk?.isBelowMargin == true
+        {
+            return .backupDisk
+        }
         if let mac, mac.free < limit { return .mac }
         return backupDisk?.isBelowMargin == true ? .backupDisk : nil
     }
@@ -83,9 +88,11 @@ public enum FullDisk: Equatable, Sendable {
         }
     }
 
+    private static let noSpace = "no space left on device"
+
     /// On a full disk, restic can also complain that a file is gone which it was just writing there.
     static func isMentioned(in reason: String) -> Bool {
-        reason.contains("no space left on device")
+        reason.contains(noSpace)
             || reason.contains(/-tmp-\w+: no such file or directory/)
     }
 
@@ -95,22 +102,49 @@ public enum FullDisk: Equatable, Sendable {
         case .backupDisk:
             "The backup disk is full: 2% of it, but no more than 20 GB, have to stay free. Your stored backups are "
                 + "still there. Backfetch makes room if it can, and the next backup tries again. If this message "
-                + "stays, delete other files on the disk or use a larger one, but change nothing in the backup folder."
+                + "stays, move other files off this disk or use a larger one, but change nothing in the "
+                + "backup folder."
         case .mac:
-            "This Mac is running out of space, and a backup needs some for temporary files. This does not harm the "
-                + "backups you have. Free up some space on this Mac and try again."
+            "This Mac is running out of space, and a backup needs some for temporary files. \(Explanation.noHarm) Free up "
+                + "some space on this Mac and try again."
         }
     }
+
+    /// What the user can do about a full disk. Other files on it are often the only copy, so moving them comes first.
+    public static let makeSpace =
+        "Move other files off this disk, or delete those you no longer need and empty the Trash."
 
     /// For the user, if a clean-up could not begin because of that. On the backup disk, Backfetch cannot help itself.
     public var cleanUpExplanation: String {
         switch self {
         case .backupDisk:
-            "The backup disk is completely full, so Backfetch cannot even begin to make room. Your stored backups are "
-                + "still there. Delete other files on this disk and empty the Trash, then back up again. Never delete "
-                + "anything in the backup folder yourself: that can destroy all your backups. If there is nothing "
-                + "else on the disk, add a larger one in Settings."
+            "The backup disk is completely full, so Backfetch cannot make room. Your stored backups are still there. "
+                + "Never delete anything in the backup folder yourself. \(Self.makeSpace) Then back up again. If there "
+                + "is nothing else on the disk, add a larger one in Settings."
         case .mac: explanation
         }
+    }
+
+    /// The same if it did begin, and some old backups may be gone already. It is not tried again with every backup,
+    /// because the check before it can take hours.
+    public var unfinishedCleanUpExplanation: String {
+        switch self {
+        case .backupDisk:
+            "The backup disk is so full that Backfetch could not finish making room. Your newest backups are still "
+                + "there. Never delete anything in the backup folder yourself. \(Self.makeSpace)"
+        case .mac: explanation
+        }
+    }
+
+    /// The same while there is damage. Then no old backup is removed.
+    static let explanationWithDamage =
+        "The backup disk is full, and because of the damage, Backfetch does not remove old backups to make room. "
+        + "Change nothing in the backup folder yourself. \(makeSpace)"
+
+    /// Whether a text for the user says that the backup disk is full, so that nobody reads it twice.
+    public static func isAboutBackupDisk(_ text: String) -> Bool {
+        let disk = Self.backupDisk
+        return [disk.explanation, disk.cleanUpExplanation, disk.unfinishedCleanUpExplanation]
+            .contains(text)
     }
 }

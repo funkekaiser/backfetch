@@ -34,24 +34,30 @@ public struct Connection: Sendable {
     func repository(
         for configuration: Configuration, unlike old: Repository?
     ) throws -> Repository? {
-        guard let key = try secrets.secret(for: SecretName.recoveryKey) else {
-            throw MissingSecret.recoveryKey
-        }
-        guard let runner = try runner(for: configuration.destination, password: key) else {
+        guard let repository = try unopenedRepository(at: configuration.destination) else {
             return nil
         }
+        let runner = repository.restic
         if let old = old?.restic, old.repository == runner.repository,
             old.password == runner.password, old.environment == runner.environment
         {
             return nil
         }
-        let repository = Repository(restic: runner)
         var stoppable = repository
         stoppable.shouldStop = shouldStop
         guard try stoppable.open() == configuration.repositoryID else {
             throw WrongRepository()
         }
         return repository
+    }
+
+    /// The repository, without a look at it. It can be another one, or too damaged to be opened, so only for a check.
+    /// Nil if the backup disk is not connected.
+    func unopenedRepository(at destination: Destination) throws -> Repository? {
+        guard let key = try secrets.secret(for: SecretName.recoveryKey) else {
+            throw MissingSecret.recoveryKey
+        }
+        return try runner(for: destination, password: key).map(Repository.init)
     }
 
     /// Prepares restic for a destination, without contacting it. Nil if the backup disk is not

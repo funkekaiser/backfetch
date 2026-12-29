@@ -70,6 +70,76 @@ extension BackupJobTests {
         #expect(try repository.snapshots().map(\.isComplete) == [true])
     }
 
+    /// Then every backup fails, and the check that follows a backup would never come.
+    @Test(arguments: ["config", "index"])
+    func damageThatStopsEveryBackupIsConfirmed(place: String) throws {
+        try setUp()
+        try scratch.writeRandomFile("source/big", megabytes: 1)
+        var job = try job("")
+        let start = Date.now
+        job.now = { start }
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+        let checks = try scratch.calls(of: "check")
+
+        // One changed byte.
+        let folder = scratch.path(of: "repo/" + place)
+        let path =
+            try place == "config"
+            ? folder
+            : folder + "/"
+                + #require(try FileManager.default.contentsOfDirectory(atPath: folder).first)
+        #expect(chmod(path, 0o600) == 0)
+        let intact = try Data(contentsOf: URL(filePath: path))
+        var data = intact
+        data[data.count / 2] ^= 1
+        try data.write(to: URL(filePath: path))
+        // Otherwise restic would use its copy of the index.
+        try FileManager.default.removeItem(atPath: scratch.path(of: "cache"))
+
+        for (hour, count) in [(1, 1), (2, 1), (26, 2)] as [(Double, Int)] {
+            job.now = { start + hour * 3600 }
+            let status = try job.run()
+            guard case .failed(let reason, _) = status.lastAttempt?.outcome else {
+                Issue.record("expected a failure, got \(status)")
+                return
+            }
+            #expect(reason == KnownCause.damagedData.words)
+            #expect(status.damage != nil && status.lastComplete != nil)
+            #expect(try scratch.calls(of: "check") == checks + count)
+            let words = Situation.idle(status).words(now: start + hour * 3600)
+            #expect(words.hasPrefix(Status.damageWarning) && !words.contains(Explanation.noHarm))
+        }
+
+        try intact.write(to: URL(filePath: path))
+        job.now = { start + 52 * 3600 }
+        let status = try job.run()
+        #expect(status.damage == nil && status.lastAttempt?.outcome == .complete(vanished: []))
+    }
+
+    /// For example if a server returned it wrongly only once. The check says so, and does not come every hour.
+    @Test func aSignOfDamageWithoutDamageIsCheckedOnceADay() throws {
+        try setUp()
+        _ = try job.run()
+        let words = "Fatal: LoadRaw(<index/1b91b01e3f>): invalid data returned"
+        var job = try job(
+            """
+            if [ $command = backup ]; then
+              echo '{"message_type":"exit_error","code":1,"message":"\(words)"}' >&2; exit 1
+            fi
+            """)
+        let start = Date.now
+        for (hour, count) in [(1, 1), (2, 1), (26, 2)] as [(Double, Int)] {
+            job.now = { start + hour * 3600 }
+            let status = try job.run()
+            #expect(
+                status.lastAttempt?.outcome.withoutDetails
+                    == .failed(reason: KnownCause.damagedData.words))
+            #expect(status.damage == nil && status.tidyUpProblem == nil)
+            #expect(try scratch.calls(of: "check") == count)
+        }
+        #expect(try scratch.calls(of: "prune") == 0)
+    }
+
     /// The damage is gone, but the gap is not.
     @Test func aBackupWithAGapIsNotCompleteOnceTheDamageIsGone() throws {
         let repository = try setUp()

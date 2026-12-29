@@ -73,7 +73,7 @@ struct BrowseWindow: View {
             ProblemText(Explanation(problem))
             if problem.needsRepair {
                 repairGuide
-            } else {
+            } else if !problem.description.contains(Explanation.noHarm) {
                 Text("Nothing in your backups was changed.").textStyle(.body)
             }
             HStack(spacing: 10) {
@@ -120,9 +120,17 @@ struct BrowseWindow: View {
     }
 
     private var someAreDamaged: some View {
-        page("Some backups are damaged", dogHasFile: false) {
+        // A location that is too slow leads here too.
+        let isDamaged = model.destination?.isDamaged == true
+        return page(
+            isDamaged ? "Some backups are damaged" : "Some backups cannot be read",
+            dogHasFile: false
+        ) {
             ProblemText(
-                "Some backups in this location cannot be read. They may be missing in Finder, or some of their files may not open. You can use everything else there."
+                (isDamaged
+                    ? "The last check found damage in this backup location."
+                    : "Some backups in this location cannot be read. They may be damaged, or the location is too slow.")
+                    + " Some backups may be missing in Finder, or some of their files may not open. You can use everything else there."
             )
             repairGuide
             Button("Done", action: close).isDefaultButton()

@@ -112,9 +112,11 @@ public enum Situation: Equatable, Sendable {
         words(now: now) { status, isRunning in
             if status.damage == nil { return status.summary(now: now, isRunning: isRunning) }
             switch status.lastAttempt?.outcome {
+            // That is no failure.
+            case .failed(Status.stoppedBackup, _): return Status.damageWarning
             case .failed(let reason, _):
                 return
-                    "\(Status.damageWarning) New backups are failing too: \(Status.sentence(reason))"
+                    "\(Status.damageWarning) New backups are failing too: \(Status.reasonNextToDamage(reason))"
             case .waitingForDisk where !isRunning:
                 return "\(Status.damageWarning) Connect the backup disk to go on."
             case .complete, .incomplete, .waitingForDisk, nil: return Status.damageWarning

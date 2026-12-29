@@ -45,8 +45,9 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - A full disk makes the backup fail with "no space left on device", but sometimes with "unable to save
   snapshot: … no such file or directory" for a temporary file instead. On APFS there may then be no room for
   the lock that `prune` needs. If other files take the last byte of an HFS+ disk, even `check` ends after 0.2 seconds
-  with "unable to create lock in backend: open …/locks/…: no space left on device". On APFS there still was room for
-  that lock. The message is the same if the disk with `TMPDIR` is full, where restic
+  with "unable to create lock in backend: open …/locks/…: no space left on device". On APFS, this
+  happens too, but there sometimes still is room for the lock. macOS can report some MB as free on such an APFS disk,
+  so the free space does not show that it is full. The message is the same if the disk with `TMPDIR` is full, where restic
   writes temporary files.
 - Without a connection, ssh says "Connection refused", "Operation timed out" or "Could not resolve hostname" after
   "ssh: ", and S3 says "dial tcp". With wrong access keys, S3 storage says "The Access Key Id you provided does not

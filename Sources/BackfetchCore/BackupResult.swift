@@ -28,10 +28,17 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
     /// What was wrong, in restic's words or ours.
     public var reason: String
 
+    /// Whether the ``reason`` is ours and for the user. Nil if it is one of restic or macOS, and in a status from an
+    /// older version.
+    private var isOurs: Bool?
+
     /// Creates a missed item.
-    public init(path: String, reason: String) {
+    ///
+    /// - Parameter isOurs: whether the reason is a text for the user, and not one of restic or macOS.
+    public init(path: String, reason: String, isOurs: Bool = false) {
         self.path = path
         self.reason = reason
+        self.isOurs = isOurs ? true : nil
     }
 
     /// The ``reason`` for the user, with what to do about it.
@@ -40,9 +47,12 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
     /// The words of restic or macOS, if the ``explanation`` cannot say what they mean.
     public var details: String? { known == nil ? reason : nil }
 
+    /// The ``reason`` if it is one of restic or macOS.
+    var rawReason: String? { isOurs == true ? nil : reason }
+
     /// The ``reason`` for the user if it is about a restore. The words of restic are in ``RestoreResult/explanation``.
     public var restoreExplanation: String {
-        reason.hasSuffix(".") ? reason : "It was not restored properly."
+        isOurs == true ? reason : "It was not restored properly."
     }
 
     private static let unknown =
@@ -50,6 +60,7 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
         + "usually gets it. If it is only in iCloud, check that this Mac is online."
 
     private var known: String? {
+        if isOurs == true { return reason }
         let words = reason.lowercased()
         // macOS answers with the first if the user has not allowed it, and with the second if the file belongs
         // to somebody else.
@@ -63,8 +74,7 @@ public struct MissedItem: Equatable, Hashable, Codable, Sendable {
                 "Your user account may not open this. You can change that in Finder, with Get Info under "
                 + "Sharing & Permissions."
         }
-        // Ours are sentences for the user. Those of restic and macOS have no full stop.
-        return reason.hasSuffix(".") ? reason : nil
+        return nil
     }
 }
 
@@ -139,7 +149,7 @@ public struct BackupReport: Sendable {
         let gone =
             unseenSources
             .filter { !missedPaths.contains($0) }
-            .map { MissedItem(path: $0, reason: Self.absentSource) }
+            .map { MissedItem(path: $0, reason: Self.absentSource, isOurs: true) }
         let canExcuse = vanished.isDisjoint(with: sources) && !hasUnclearOutput
         let excused = canExcuse ? missedPaths.intersection(vanished) : []
         let missing = missed.filter { !excused.contains($0.path) } + gone

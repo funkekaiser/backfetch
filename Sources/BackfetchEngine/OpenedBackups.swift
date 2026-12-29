@@ -45,7 +45,9 @@ struct OpenedBackups: StoredBackups {
                 if let progress = RestoreProgress(line: line) { onProgress(progress) }
             }
             do {
-                return try repository.restore(paths, from: snapshotID, into: folder)
+                return try Power.keepingAwake("Backfetch is restoring files") {
+                    try repository.restore(paths, from: snapshotID, into: folder)
+                }
             } catch RepositoryError.restic(.locked, _) {
                 throw RestoreError.beingChecked
             }

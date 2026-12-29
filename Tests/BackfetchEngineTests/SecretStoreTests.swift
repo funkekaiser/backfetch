@@ -64,6 +64,8 @@ struct SecretStoreTests {
     @Test func failuresSayWhatToDo() {
         let locked = KeychainFailure(status: errSecInteractionNotAllowed).description
         #expect(locked.contains("Enter the key again in Settings."))
+        // A locked keychain refuses the new one as well.
+        #expect(locked.contains("restart the Mac"))
         #expect(KeychainFailure(status: errSecNoDefaultKeychain).description.contains("-25307"))
     }
 }

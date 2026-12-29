@@ -136,7 +136,7 @@ public struct KeychainFailure: Error, Equatable, CustomStringConvertible {
         case errSecInteractionNotAllowed, errSecInteractionRequired, errSecAuthFailed:
             """
             Backfetch cannot read the recovery key, because the keychain is locked or does not allow it \
-            (\(status)). Enter the key again in Settings.
+            (\(status)). Enter the key again in Settings. If that does not work, restart the Mac and try again.
             """
         default:
             "The keychain reported: "

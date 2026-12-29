@@ -607,8 +607,9 @@ public struct SetupProblem: Error, Equatable, CustomStringConvertible {
             ? SecretName.recoveryKey : SecretName.inSecondPlace(SecretName.recoveryKey)
         return SetupProblem(
             "There is a recovery key from an earlier setup, but Backfetch cannot read it "
-                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help, open "
-                + "the app Keychain Access, delete the entry “Backfetch” with the account "
+                + "(\(failure.status)). Unlock the login keychain and try again. If that does not help and "
+                + "Backfetch is set up already, enter the key again in Settings. Otherwise open the app "
+                + "Keychain Access, delete the entry “Backfetch” with the account "
                 + "“\(account)”, and set up Backfetch again. Backups made with the old key can "
                 + "then only be opened with its recovery sheet.")
     }

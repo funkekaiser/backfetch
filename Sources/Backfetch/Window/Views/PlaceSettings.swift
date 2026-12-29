@@ -66,11 +66,14 @@ struct PlaceLines: View {
         }
     }
 
+    private var disk: String? { model.settings?.placeName.map { "“\($0)”" } }
+
     private var destination: String {
         switch model.settings?.destination {
         case nil: "–"
         case .folder(let folder):
-            folder.path.isEmpty ? "A disk" : "The folder “\(folder.path)” on a disk"
+            folder.path.isEmpty
+                ? disk ?? "A disk" : "The folder “\(folder.path)” on \(disk ?? "a disk")"
         case .sftp(let server): "\(server.host), folder “\(server.path)”"
         case .s3(let storage): "\(storage.endpoint), bucket “\(storage.bucket)”"
         }

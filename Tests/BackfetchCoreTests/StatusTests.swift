@@ -63,8 +63,20 @@ struct StatusTests {
     func survivesBeingSaved(outcome: Status.Outcome) throws {
         var status = status((1.23456, outcome))
         status.planTidyUp(now: now, problem: "no space", inDays: 1)
+        status.beginTurn(at: now + 1.23456)
         let data = try JSONEncoder().encode(status)
         #expect(try JSONDecoder().decode(Status.self, from: data) == status)
+    }
+
+    /// A turn without a result, for example because of a power cut, is no backup.
+    @Test func aTurnAloneIsNoBackup() {
+        var status = Status()
+        status.beginTurn(at: now - 60)
+        #expect(status.lastAttempt == nil && status.lastSnapshot == nil)
+        #expect(status.isCompleteBackupTooOld(now: now))
+        #expect(status.summary(now: now) == Status().summary(now: now))
+        #expect(status.shown(addedOn: now - 4 * 24 * 3600, now: now).isFirstBackupOverdue == true)
+        #expect(Schedule.isDue(now: now, status: status))
     }
 
     /// A file from the first version. Never change it: every later version has to understand it.

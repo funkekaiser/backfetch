@@ -42,6 +42,15 @@ struct PlaceInLineTests {
                 < place(low, [(8, .complete(vanished: []))]))
     }
 
+    /// Because of a power cut, for example.
+    @Test func aTurnWithoutAResultCountsToo() {
+        var status = Status()
+        status.beginTurn(at: now - 3600)
+        let cutOff = PlaceInLine(id: low, status: status, now: now)
+        #expect(place(high, [(2, .complete(vanished: []))]) < cutOff)
+        #expect(cutOff < place(high, [(0.5, .complete(vanished: []))]))
+    }
+
     /// Exactly one of the two, whoever asks.
     @Test func equalOnesHaveAFixedOrder() {
         #expect(place(low) < place(high) && !(place(high) < place(low)))

@@ -319,6 +319,27 @@ struct SeveralDestinationsTests {
         #expect(starts.sorted { $0.value < $1.value }.map(\.key) == order)
     }
 
+    /// If the Mac loses power now, nothing else is saved. After the restart, all jobs begin at the same moment.
+    @Test func aBackupThatIsCutOffHasHadItsTurn() throws {
+        let start = Date.now - 3600
+        var hadABackup = Status()
+        hadABackup.record(.init(start: start, end: start, outcome: complete))
+        for index in [1, 2] { try store(index).write(hadABackup, to: FileName.status) }
+        let saved = test.saved
+        let isFirstAgain = Mutex<[Bool]>([])
+        _ = try job(0).run(onProgress: { [ids] progress in
+            guard progress.phase == .backingUp else { return }
+            // Its job is there, so it counts as one that waits.
+            let givesWay = [1, 2].map { index in
+                var line = WaitingLine(saved: saved, id: ids[index])
+                return line.givesWay(now: .now)
+            }
+            isFirstAgain.withLock { $0 += givesWay }
+        })
+        let answers = isFirstAgain.withLock { $0 }
+        #expect(!answers.isEmpty && !answers.contains(true))
+    }
+
     /// Another process that has the lock of a destination and does nothing any more, not even end.
     private func suspendedJob(_ index: Int) throws -> Process {
         let ready = scratch.path(of: "ready")

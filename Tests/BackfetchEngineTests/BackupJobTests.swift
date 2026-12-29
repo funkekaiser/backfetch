@@ -72,6 +72,17 @@ struct BackupJobTests {
         try changeStatus { $0.planTidyUp(now: .now - 8 * 24 * 60 * 60, inDays: 7) }
     }
 
+    /// For example because this Mac is full. The result cannot be saved then either, but the files are safe.
+    @Test func aStatusThatCannotBeSavedDoesNotStopTheBackup() throws {
+        let repository = try setUp()
+        let folder = store.folder.path
+        defer { chmod(folder, 0o700) }
+        #expect(throws: (any Error).self) {
+            try job.run(onProgress: { if $0.phase == .preparing { chmod(folder, 0o500) } })
+        }
+        #expect(try repository.snapshots().count == 1)
+    }
+
     @Test func aCompleteBackupIsLabelledAndRemembered() throws {
         let repository = try setUp()
         let status = try job.run()

@@ -85,8 +85,9 @@ struct ScheduleTests {
     ///
     /// - Parameters:
     ///   - minutes: how long a backup to each of them takes.
-    ///   - failing: the one whose backups always fail.
-    private func longestGap(minutes: [Int], failing: Int? = nil) -> Double {
+    ///   - failing: the one whose backups always fail. Its own gaps do not count.
+    ///   - cut: after how many minutes the Mac loses power, again and again. Nothing is saved about a backup that runs.
+    private func longestGap(minutes: [Int], failing: Int? = nil, cut: Int? = nil) -> Double {
         // Always the same ones, so that a failure can be repeated.
         let ids = minutes.indices.map {
             UUID(uuid: (UInt8($0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
@@ -102,22 +103,28 @@ struct ScheduleTests {
                 PlaceInLine(id: ids[$0], status: all[$0], now: date(minute))
                     < PlaceInLine(id: ids[$1], status: all[$1], now: date(minute))
             }
-            let end = minute + (next.map { minutes[$0] } ?? 1)
+            let done = minute + (next.map { minutes[$0] } ?? 1)
+            let nextCut = cut.map { (minute / $0 + 1) * $0 } ?? .max
+            let end = min(done, nextCut)
             for hour in minute..<end where hour % 60 == 0 {
                 for index in all.indices where index != next && asked[index] == nil {
                     if Schedule.isDue(now: date(hour), status: all[index]) { asked[index] = hour }
                 }
             }
             if let next {
-                all[next].record(
-                    .init(
-                        asked: asked[next].map(date), start: date(minute), end: date(end),
-                        outcome: next == failing
-                            ? .failed(reason: "no") : .complete(vanished: [])))
+                all[next].beginTurn(at: date(minute))
+                if done == end {
+                    all[next].record(
+                        .init(
+                            asked: asked[next].map(date), start: date(minute), end: date(end),
+                            outcome: next == failing
+                                ? .failed(reason: "no") : .complete(vanished: [])))
+                }
                 asked[next] = nil
                 if next != failing { gap = max(gap, minute - last[next]) }
                 last[next] = minute
             }
+            if end == nextCut { asked = asked.map { _ in nil } }
             minute = end
         }
         for index in all.indices where index != failing { gap = max(gap, minute - last[index]) }
@@ -134,11 +141,17 @@ struct ScheduleTests {
     func everybodyGetsATurn(minutes: [Int], hours: Double) {
         let gap = longestGap(minutes: minutes)
         #expect(gap <= hours, "\(gap)")
-        // One that always fails, late or at once, never makes it longer.
+        // One that always fails can make it longer, but not by much.
         for index in minutes.indices {
             let gap = longestGap(minutes: minutes, failing: index)
             #expect(gap <= hours, "\(gap)")
         }
+    }
+
+    /// Its first backup takes longer than the Mac ever stays on, and nobody may have to wait until it is done.
+    @Test func oneThatIsCutOffAgainAndAgainDoesNotHoldUpTheOthers() {
+        let gap = longestGap(minutes: [600, 5, 5], failing: 0, cut: 480)
+        #expect(gap <= 8.5, "\(gap)")
     }
 
     /// A server that hangs would otherwise ask again as soon as it has given back the lock.

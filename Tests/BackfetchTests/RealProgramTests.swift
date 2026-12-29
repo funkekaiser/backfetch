@@ -261,8 +261,9 @@ struct RealProgramTests {
         #expect(try program.run("cli", "stop").code == 0)
         try await program.waitForJob()
         #expect(try !program.isBackupRunning())
-        // It had no time to say how it went. The next one is made as usual.
-        #expect(try program.status() == nil)
+        // It had no time to say how it went, only that it had its turn. The next one is made as usual.
+        let status = try #require(try program.status())
+        #expect(status.lastAttempt == nil && status.summary(now: .now) == "No backup yet.")
         try program.killJob()
         try program.writeScript("exit 1", to: "restic")
         #expect(try program.runJob().code == 0)

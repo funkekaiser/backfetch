@@ -84,8 +84,8 @@ there. `turn.lock` in our folder lets one backup at a time work. The job takes t
 connected, and then waits for the second one. It tries twice a second, because waiting inside the system could not be stopped.
 
 **Who is next:** a job that has got `turn.lock` knows that nobody else is running, so every other destination whose `backup.lock`
-is held is waiting too. If one of them comes before it in `PlaceInLine`, by the start of the last try in its status, the job lets
-go of the turn and goes on waiting (`WaitingLine`). The jobs need no messages or files for that. The first in line never gives way,
+is held is waiting too. If one of them comes before it in `PlaceInLine`, by the start of the last turn in its status, the job lets
+go of the turn and goes on waiting (`WaitingLine`). That start is saved at the beginning of the turn, in case the Mac loses power. The jobs need no messages or files for that. The first in line never gives way,
 and nobody gives way to the same one more than 120 times in one wait, about a minute, in case that one hangs.
 
 **The models of the windows:** there is one `AppModel` for what exists once: the settings, the list, turning off, the summary for the

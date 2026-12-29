@@ -4,8 +4,8 @@ import Foundation
 public struct PlaceInLine: Comparable, Sendable {
     /// The destination.
     public let id: UUID
-    /// Start of its last backup, whatever came of it. Otherwise one that always fails would push in front of all others.
-    /// Nil if there was none.
+    /// Start of its last turn, whatever came of it. Otherwise one that always fails, or is always cut off, would push in
+    /// front of all others. Nil if there was none.
     private let lastTurn: Date?
 
     /// - Parameter status: nil if there is none, or if it cannot be read. It then comes first, and its backup writes a

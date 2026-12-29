@@ -114,6 +114,9 @@ public struct BackupJob: Sendable {
         // Only now, because files can change during the wait.
         let start = now()
         var status = try readStatus(now: start)
+        status.beginTurn(at: start)
+        // If that fails, for example because this Mac is full, it is no reason to do without a backup.
+        try? store.write(status, to: FileName.status)
 
         let backup: FinishedBackup?
         var attempt = Status.Attempt(

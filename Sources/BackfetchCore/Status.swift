@@ -57,8 +57,10 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var lastComplete: Date?
     /// The last attempt that failed, if there was no snapshot since. Without the disk, the attempts after it only wait.
     private var lastFailure: Attempt?
-    /// Start of the last attempt that had its turn. Without the disk there was none. For ``PlaceInLine``.
-    var lastTurn: Date? { lastFailure?.start ?? lastSnapshot }
+    /// Set by ``beginTurn(at:)``. Nil also in a status from an older version.
+    private var turnStart: Date?
+    /// Start of the last turn, also if nothing is known about what came of it. For ``PlaceInLine``.
+    var lastTurn: Date? { turnStart ?? lastFailure?.start ?? lastSnapshot }
     /// How many attempts in a row have failed. For ``Schedule``, which only has to know the first three. Neither
     /// waiting for the disk nor stopping a backup changes it. Nil is none, also in a status from an older version.
     private(set) var failures: Int?
@@ -88,6 +90,12 @@ public struct Status: Codable, Equatable, Sendable {
     /// Creates an empty status that still knows what the last check has found.
     public init(_ record: CheckRecord) {
         damage = record.damage
+    }
+
+    /// Takes note that a backup has its turn now. To be saved before it does anything: if the Mac loses power in the
+    /// middle of it, nothing else says that it had one, and it would come first again after every restart.
+    public mutating func beginTurn(at start: Date) {
+        turnStart = start
     }
 
     /// Takes note of an attempt. Only a complete backup moves ``lastComplete``.

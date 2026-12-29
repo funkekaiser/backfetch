@@ -120,16 +120,21 @@ struct ExistingBackupTests {
         }
         // First a lock in use, which would stop a restore that needs its own.
         let before = try contents()
-        #expect(before.keys.contains { $0.hasPrefix("locks/") })
         let backups = try await fixture.setup().openExisting(place, key: key)
         try await expectRestore(from: backups)
-        #expect(try contents() == before)
+        // Its owner replaces it every 5 minutes, and on a slow Mac the test takes longer. So its name can change.
+        func isLock(_ file: String) -> Bool { file.hasPrefix("locks/") }
+        let after = try contents()
+        #expect(after.keys.contains { isLock($0) })
+        #expect(after.filter { !isLock($0.key) } == before.filter { !isLock($0.key) })
 
         check.send(SIGKILL)
         #expect(check.waitForExit(seconds: 10))
+        let abandoned = try contents()
+        #expect(abandoned.keys.contains { isLock($0) })
         try FileManager.default.removeItem(at: target)
         try await expectRestore(from: backups)
-        #expect(try contents() == before)
+        #expect(try contents() == abandoned)
         // Proof that restic would have removed it.
         try Repository(restic: scratch.restic(password: key.text)).unlockStale()
         #expect(try !contents().keys.contains { $0.hasPrefix("locks/") })
@@ -225,7 +230,8 @@ struct ExistingBackupTests {
             atPath: scratch.path(of: "source-large"), toPath: source + "/large")
         let snapshot = try backUpElsewhere()
         let before = try contents()
-        let slow = try scratch.wrappedRestic(#"set -- --limit-download 10000 "$@""#)
+        // It takes 50 seconds, because a busy Mac can be late with the cancelling.
+        let slow = try scratch.wrappedRestic(#"set -- --limit-download 2000 "$@""#)
         let backups = try await fixture.setup(restic: slow).openExisting(place, key: key)
         let (progress, report) = AsyncStream<RestoreProgress>.makeStream()
         let restore = Task {

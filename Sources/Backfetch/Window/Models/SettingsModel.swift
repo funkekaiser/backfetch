@@ -234,7 +234,8 @@ final class SettingsModel {
             && (!needsS3Keys || !(trimmed(s3KeyID).isEmpty || trimmed(s3Secret).isEmpty))
     }
 
-    func saveKeys() async {
+    /// Then backs up to this place, because the last backup has probably failed without the key.
+    func saveKeys(for app: AppModel) async {
         guard canSaveKeys else { return }
         await perform {
             let keys =
@@ -243,6 +244,7 @@ final class SettingsModel {
             try await self.backend.enterKeysAgain(RecoveryKey(typed: self.typedKey), s3Keys: keys)
             self.forgetKeys()
         }
+        if problem == nil { await app.backUpNow() }
     }
 
     /// Closes the page for typing in the keys, and keeps none.

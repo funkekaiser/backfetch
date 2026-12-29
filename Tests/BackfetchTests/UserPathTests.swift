@@ -158,6 +158,25 @@ struct UserPathTests {
         #expect(app.title == "Backed up" && app.problem == nil && !app.needsAttention)
     }
 
+    /// As after an update, when macOS no longer lets the app read it.
+    @Test func theKeyIsLostAndEnteredAgain() async throws {
+        let key = try await setUp()
+        try backend.secrets.remove(SecretName.recoveryKey)
+        try await backUp()
+        #expect(app.needsAttention && app.text.contains("Enter the recovery key again"))
+        let settings = SettingsModel(backend: backend, mac: mac)
+        await settings.load()
+        settings.isEnteringKeys = true
+        settings.typedKey = key.text
+        let last = try program.status()?.lastAttempt?.start
+        await settings.saveKeys(for: app)
+        #expect(settings.problem == nil && app.problem == nil)
+        // Nobody has asked for it.
+        try await program.wait { try program.status()?.lastAttempt?.start != last }
+        try await waitForJob()
+        #expect(app.title == "Backed up" && !app.needsAttention)
+    }
+
     @Test func theAppWasMoved() async throws {
         _ = try await setUp()
         var moved = backend

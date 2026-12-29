@@ -102,7 +102,7 @@ struct SettingsView: View {
         }
         section(app.name.map { "Backups: \($0)" } ?? "Backups") {
             LinedGroup {
-                PlaceLines(model: model, name: app.name) { changePlace(.first) }
+                PlaceLines(model: model, app: app) { changePlace(.first) }
                 if secondPlace == nil {
                     GroupLine(
                         "Second place",
@@ -118,7 +118,7 @@ struct SettingsView: View {
         if let secondPlace {
             section("Backups: \(secondPlace.app.name ?? "")") {
                 LinedGroup {
-                    PlaceLines(model: secondPlace.settings, name: secondPlace.app.name) {
+                    PlaceLines(model: secondPlace.settings, app: secondPlace.app) {
                         changePlace(.second)
                     }
                     RemovePlaceLine(app: secondPlace.app)

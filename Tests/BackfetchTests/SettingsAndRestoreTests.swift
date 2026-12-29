@@ -150,9 +150,30 @@ struct SettingsModelTests {
         model.s3Secret = "secret\n"
         #expect(!model.canSaveKeys)
         model.s3KeyID = " id "
-        await model.saveKeys()
+        await model.saveKeys(for: AppModel(backend: backend, mac: mac))
         #expect(await backend.calls == [.enterKeysAgain(S3Keys(id: "id", secret: "secret"))])
         #expect(!model.isEnteringKeys && model.typedKey.isEmpty && model.s3Secret.isEmpty)
+    }
+
+    /// Otherwise the menu would go on asking for the key until the next hour.
+    @Test func afterTheKeyWasEnteredAgainABackupStarts() async throws {
+        await backend.set(try DemoData.configuration())
+        await backend.set(.idle(.after((.now - 60, .failed(reason: "No key.")))))
+        let app = AppModel(backend: backend, mac: mac)
+        await app.refresh()
+        #expect(app.needsAttention)
+        let model = SettingsModel(backend: backend, mac: mac)
+        await model.load()
+        model.isEnteringKeys = true
+        model.typedKey = backend.key.text
+        await backend.set(isFailing: true)
+        await model.saveKeys(for: app)
+        #expect(model.problem != nil)
+        await backend.set(isFailing: false)
+        await model.saveKeys(for: app)
+        let entered = TestBackend.Call.enterKeysAgain(nil)
+        #expect(await backend.calls == [entered, entered, .backUpNow])
+        #expect(app.title == "Starting")
     }
 
     @Test func theBuiltInListNamesEverything() {

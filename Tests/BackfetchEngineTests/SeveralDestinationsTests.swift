@@ -393,8 +393,8 @@ struct SeveralDestinationsTests {
     }
 
     /// macOS kills the job 60 seconds after a stop. By then it must have said how it went.
-    @Test(.timeLimit(.minutes(5)))
-    func aStoppedBackupThatNeedsLongIsNotKilledTooEarlyAndNeverTooLate() throws {
+    /// Measured from the stop, because a time limit of the test also counts how long it waits until it may begin.
+    @Test func aStoppedBackupThatNeedsLongIsNotKilledTooEarlyAndNeverTooLate() throws {
         #expect(ResticRunner.usualTimeToStop >= 30)
         let stopRequest = StopRequest(grace: 0) { "stop" }
         #expect(stopRequest.timeLeft() == ResticRunner.usualTimeToStop)
@@ -414,16 +414,20 @@ struct SeveralDestinationsTests {
               while :; do sleep 0.1; done
             fi
             """)
+        let asked = Mutex<ContinuousClock.Instant?>(nil)
         let status = try slow.run(shouldStop: {
-            FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+            guard FileManager.default.fileExists(atPath: marker) else { return nil }
+            asked.withLock { $0 = $0 ?? .now }
+            return "You stopped it."
         })
+        let begin = try #require(asked.withLock { $0 })
+        #expect(begin.duration(to: .now) < .seconds(55))
         #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
         #expect(FileManager.default.fileExists(atPath: marker + "-done"))
     }
 
     /// With the real time limit. The rest of the minute is for saving what has happened.
-    @Test(.timeLimit(.minutes(3)))
-    func aBackupThatDoesNotStopIsKilledInTime() throws {
+    @Test func aBackupThatDoesNotStopIsKilledInTime() throws {
         let marker = scratch.path(of: "deaf")
         var deaf = job(0)
         deaf.restic = try scratch.wrappedRestic(

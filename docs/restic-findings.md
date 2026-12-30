@@ -249,6 +249,10 @@ Tested on macOS 27.3.1 with small apps signed with a self-signed certificate.
   read it (error -25293). Removing it and adding it again works for both.
 - **A changed copy of the app** gets the key too, if only another program inside it was exchanged. If the main program was
   changed, the Keychain refuses (-25293). Tested with a self-signed app and a made-up key.
+- **An update while the app is running:** if its file was replaced or removed, the Keychain refuses the running program
+  (-25293). If it has read the key before, it could sometimes still read it. An app that was only moved gets the key.
+  macOS tells the cases apart: the check of the running program says -67034 (replaced) or 100002 (removed). Tested with an
+  app without a certificate.
 - **Folders:** without Full Disk Access, app and job could open every folder of "My files", about 180,000,
   including iCloud Drive, the iCloud folders of other apps, Music and the photo library. Only `~/.Trash` was
   refused. The questions came once, in the app's name, and none came from the job. The permissions survive

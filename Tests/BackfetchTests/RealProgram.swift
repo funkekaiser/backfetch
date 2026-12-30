@@ -22,7 +22,7 @@ final class RealProgram: Sendable {
         .appending(path: "vendor/restic/restic")
 
     /// Next to the bundle with the tests.
-    private static let program = Bundle(for: RealProgram.self).bundleURL
+    static let program = Bundle(for: RealProgram.self).bundleURL
         .deletingLastPathComponent().appending(path: "Backfetch")
 
     /// - Parameter isSetUp: whether to do in short what setup does. It then backs up `source`.
@@ -250,12 +250,12 @@ final class RealProgram: Sendable {
     /// Starts the program and does not wait for it. The output is stdout and stderr together, unless `errors` takes stderr.
     func start(
         _ arguments: [String], environment: [String: String] = [:], hasTestFolder: Bool = true,
-        errors: FileHandle? = nil
+        errors: FileHandle? = nil, program: URL = RealProgram.program
     ) throws -> (process: Process, output: URL) {
         let output = folder.appending(path: "output-\(UUID().uuidString)")
         try Data().write(to: output)
         let process = Process()
-        process.executableURL = Self.program
+        process.executableURL = program
         process.arguments = arguments
         process.environment = ["HOME": folder.path].merging(environment) { _, new in new }
         if hasTestFolder { process.environment?["BACKFETCH_TEST_FOLDER"] = folder.path }

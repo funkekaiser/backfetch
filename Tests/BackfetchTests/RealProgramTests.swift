@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Security
 import Testing
 
 @testable import Backfetch
@@ -421,6 +422,105 @@ struct RealProgramTests {
                     || $0.hasPrefix(
                         "A backup to this location or a restore from it is already running.")
             })
+    }
+
+    /// Like the released app, except that a name stands in for the certificate.
+    private func signedProgram(version: String) throws -> URL {
+        let copy = program.folder.appending(path: "Signed")
+        try? FileManager.default.removeItem(at: copy)
+        try FileManager.default.copyItem(at: RealProgram.program, to: copy)
+        try sign(
+            copy, as: "app.backfetch.version-\(version)",
+            "-r=designated => identifier \"app.backfetch.version-\(version)\"")
+        return copy
+    }
+
+    private func signRestic(as name: String) throws {
+        let restic = program.folder.appending(path: "restic")
+        try FileManager.default.removeItem(at: restic)
+        try FileManager.default.copyItem(at: RealProgram.restic, to: restic)
+        try sign(restic, as: name)
+    }
+
+    private func sign(_ file: URL, as name: String, _ more: String...) throws {
+        let result = try Tool.run(
+            URL(filePath: "/usr/bin/codesign"),
+            ["--force", "--sign", "-", "--identifier", name] + more + [file.path], timeout: 120)
+        try #require(result.code == 0, "\(result.errors)")
+    }
+
+    @Test func aSignedAppRefusesAnotherProgramInPlaceOfRestic() throws {
+        try signRestic(as: "app.example.other")
+        let job = try program.start(
+            ["run", program.id().uuidString], program: signedProgram(version: "1"))
+        job.process.waitUntilExit()
+        guard case .failed(let reason, _) = try program.status()?.lastAttempt?.outcome else {
+            Issue.record("it was used")
+            return
+        }
+        #expect(reason.contains("A part of the Backfetch app was changed"))
+        #expect(try program.repository.snapshots().isEmpty)
+    }
+
+    /// Runs `body` while a job of a signed app waits for its turn, which can take hours, then lets the job go on to its end.
+    private func whileASignedJobWaits(_ body: (pid_t) throws -> Void) throws {
+        try signRestic(as: "app.backfetch.restic")
+        let store = try program.store()
+        func startAndWait() throws -> Process {
+            let job = try program.start(
+                ["run", program.id().uuidString], program: signedProgram(version: "1"))
+            let limit = ContinuousClock.now + .seconds(300)
+            while try store.read(BackupProgress.self, from: FileName.progress)?.phase != .waiting {
+                try #require(job.process.isRunning && ContinuousClock.now < limit)
+                usleep(20_000)
+            }
+            do {
+                try body(job.process.processIdentifier)
+            } catch {
+                job.process.terminate()
+                throw error
+            }
+            return job.process
+        }
+        let job = try BackupLock.inTurn(
+            in: program.root, onWait: {}, shouldStop: { nil }, startAndWait)
+        try #require(job).waitUntilExit()
+    }
+
+    /// It has not started restic until then.
+    @Test func aJobGoesOnIfTheAppIsUpdatedWhileItWaits() throws {
+        try whileASignedJobWaits { _ in
+            _ = try signedProgram(version: "2")
+            try signRestic(as: "app.backfetch.restic")
+        }
+        #expect(try program.status()?.lastAttempt?.outcome == .complete(vanished: []))
+    }
+
+    /// The keychain then refuses, as it does for other reasons that need the recovery key.
+    @Test func whoWasUpdatedMeanwhileIsNotAskedForTheKey() throws {
+        try whileASignedJobWaits { job in
+            let refused = KeychainFailure(status: errSecAuthFailed)
+            func reason() -> any Error { KeychainStore.refusal(refused, of: job) }
+            #expect(reason() as? KeychainFailure == refused)
+
+            let file = program.folder.appending(path: "Signed")
+            let moved = program.folder.appending(path: "Moved")
+            try FileManager.default.moveItem(at: file, to: moved)
+            #expect(reason() as? KeychainFailure == refused)
+
+            try FileManager.default.moveItem(at: moved, to: file)
+            try FileManager.default.removeItem(at: file)
+            let removed = try #require(reason() as? ReplacedApp)
+            #expect(removed.description.contains("Quit Backfetch and open it again"))
+            #expect(removed.details?.isEmpty == false)
+
+            _ = try signedProgram(version: "2")
+            let replaced = try #require(reason() as? ReplacedApp)
+            #expect(replaced.status == errSecCSStaticCodeChanged)
+            // The menu shows it.
+            let sentences = Explanation(replaced).brief.matches(of: /[.!?](?=\s|$)/).count
+            #expect(sentences <= 3)
+        }
     }
 
     @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {

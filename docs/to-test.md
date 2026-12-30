@@ -25,6 +25,8 @@ New features add their own lines here when they are built.
 - [ ] Showing the recovery key asks for Touch ID or the Mac password.
 - [ ] `backfetch restore` in Terminal asks for them too. After "Cancel" there is no new folder. Over SSH, it ends at once
       with a message and does not hang.
+- [ ] Replacing the app in Finder with a newer version, once while it is open and once while a backup waits for its turn. If
+      something is refused, the message asks to quit Backfetch and open it again, not to enter the key.
 - [ ] The menu opens and closes quickly, also during a backup.
 - [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
       "Done" work with the keyboard too, and the links open.

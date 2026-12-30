@@ -57,7 +57,7 @@ public struct KeychainStore: SecretStore {
             return try Self.secret(status: status, data: result as? Data)
         } catch var failure as KeychainFailure {
             if account.hasPrefix(SecretName.s3Prefix) { failure.attempt = .readLogin }
-            throw failure
+            throw Self.refusal(failure)
         }
     }
 
@@ -69,7 +69,7 @@ public struct KeychainStore: SecretStore {
         let status = try Self.withoutPrompts { SecItemAdd(item as CFDictionary, nil) }
         if status == errSecDuplicateItem { throw SecretExists(account: account) }
         guard status == errSecSuccess else {
-            throw KeychainFailure(status: status, attempt: .change)
+            throw Self.refusal(KeychainFailure(status: status, attempt: .change))
         }
     }
 
@@ -78,7 +78,7 @@ public struct KeychainStore: SecretStore {
         let query = query(for: account)
         let status = try Self.withoutPrompts { SecItemDelete(query as CFDictionary) }
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeychainFailure(status: status, attempt: .change)
+            throw Self.refusal(KeychainFailure(status: status, attempt: .change))
         }
     }
 
@@ -100,6 +100,13 @@ public struct KeychainStore: SecretStore {
             throw KeychainFailure(status: errSecDecode)
         }
         return secret
+    }
+
+    /// The reason for the user. The keychain also refuses a program that was updated while it was running, and then no key
+    /// has to be entered again.
+    static func refusal(_ failure: KeychainFailure, of program: pid_t = getpid()) -> any Error {
+        if let replaced = ReplacedApp(program: program) { return replaced }
+        return failure
     }
 
     private static let promptLock = Mutex(())

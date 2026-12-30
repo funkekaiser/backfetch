@@ -62,7 +62,10 @@ struct ResticSignature: Sendable {
     }
 
     private static func check(_ status: OSStatus) throws {
-        guard status == errSecSuccess else { throw ChangedApp(status: status) }
+        guard status != errSecSuccess else { return }
+        // After an update, nothing is wrong with the new app.
+        if let replaced = ReplacedApp() { throw replaced }
+        throw ChangedApp(status: status)
     }
 }
 
@@ -74,8 +77,7 @@ struct ChangedApp: DetailedError, Equatable {
     /// For the user.
     var description: String {
         "A part of the Backfetch app was changed or is damaged, so Backfetch did not use it. Your backups were not "
-            + "touched. Download Backfetch again and replace the app.\n\nIf it was updated a moment ago, it may be enough "
-            + "to quit it and open it again."
+            + "touched. Download Backfetch again and replace the app."
     }
 
     var details: String? {

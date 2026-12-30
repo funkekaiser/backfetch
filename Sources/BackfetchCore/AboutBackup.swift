@@ -78,7 +78,7 @@ public struct AboutBackup: Equatable, Sendable {
 
     /// As it is called on the volume.
     private func name(of path: String) -> String {
-        let name = shown(path, home: home)
+        let name = shown(onOneLine(path), home: home)
         return name == "~" || name.hasPrefix("~/")
             ? VolumeLayout.homeFolder + name.dropFirst() : name
     }

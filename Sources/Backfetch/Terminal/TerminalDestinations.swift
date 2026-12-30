@@ -16,7 +16,7 @@ func forEachDestination(_ body: (LiveDestination) async throws -> Void) async th
     var isFailing = false
     for (index, destination) in destinations.enumerated() {
         if index > 0 { print() }
-        print(destination.name)
+        print(shown(onOneLine(destination.name), home: Live.home))
         do {
             try await body(backend.live(destination.id))
         } catch {

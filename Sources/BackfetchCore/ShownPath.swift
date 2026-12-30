@@ -1,3 +1,5 @@
+import Foundation
+
 /// A path as people know it: "iCloud Drive/Film.mov" or "~/Documents/a.txt". Also takes a whole message with
 /// paths in it. Only for showing: what is saved, or given to restic, keeps the full path.
 ///
@@ -34,4 +36,10 @@ public func shown(_ text: String, home: String) -> String {
                 $0.properties.generalCategory == .control && $0 != "\n" && $0 != "\t"
                     ? "\u{FFFD}" : $0
             }))
+}
+
+/// A path or a name without line breaks, which become "\u{FFFD}". In a list or a message, a line break in the name of a
+/// file could look like a line of ours. Only for showing, and before ``shown(_:home:)``, which leaves them.
+public func onOneLine(_ name: String) -> String {
+    name.components(separatedBy: .newlines).joined(separator: "\u{FFFD}")
 }

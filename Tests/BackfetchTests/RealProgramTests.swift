@@ -60,6 +60,12 @@ struct RealProgramTests {
             "cli", "restore", typed, program.source.path + "/Other", "--into", "one")
         #expect(one.code != 0 && one.output.contains("Missing or damaged"))
         #expect(one.output.contains("spelled exactly as in the backup"))
+        // A name with a line break cannot look like two messages.
+        let two = try program.run(
+            "cli", "restore", "/a\nEverything is restored", program.source.path + "/Other",
+            "--into",
+            "two")
+        #expect(two.code != 0 && two.output.contains("/a\u{FFFD}Everything is restored"))
     }
 
     @Test func aRestoreNamesGapsAndDamagedBackups() async throws {

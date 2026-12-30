@@ -46,6 +46,22 @@ struct SeveralDestinationsProgramTests {
         return try #require(running)
     }
 
+    /// A name could otherwise hide or invent lines in Terminal. Servers write some of the details.
+    @Test func namesCannotChangeWhatTerminalShows() throws {
+        try program.addDestination(named: "T9\u{1B}[2K", in: "T9")
+        var status = Status()
+        let missed = MissedItem(path: "/a\nBacked up\u{1B}[1A", reason: "no\u{9B}2K")
+        let now = Date.now
+        status.record(.init(start: now, end: now, outcome: .incomplete(missed: [missed])))
+        status.damage = "pack\u{1B}[1A"
+        try program.store(3).write(status, to: FileName.status)
+        let output = try program.run("cli", "status").output
+        #expect(output.contains("T9\u{FFFD}[2K") && output.contains("Details: pack\u{FFFD}[1A"))
+        #expect(output.contains("/a\u{FFFD}Backed up"))
+        #expect(!output.contains("\u{1B}") && !output.contains("\u{9B}"))
+        #expect(!output.contains("/a\n"))
+    }
+
     @Test func oneCommandBacksUpToAllAndRestoreAsksFromWhere() async throws {
         let output = try program.run("cli", "backup").output
         #expect(output.hasPrefix("Backup disk\nThe backup starts now"))

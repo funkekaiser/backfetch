@@ -61,7 +61,7 @@ struct RestoreCommand: AsyncParsableCommand {
             for item in missed {
                 print(
                     shown(
-                        "Missing or damaged: \(item.path). \(item.restoreExplanation)",
+                        "Missing or damaged: \(onOneLine(item.path)). \(item.restoreExplanation)",
                         home: Live.home))
             }
             // Without a reason, nothing went wrong, and these are not in the backup.

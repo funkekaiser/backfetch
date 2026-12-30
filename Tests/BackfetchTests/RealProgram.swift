@@ -162,8 +162,9 @@ final class RealProgram: Sendable {
     func store(_ index: Int = 0) throws -> JSONStore { try saved.store(of: id(index)) }
 
     /// Does in short what the setup of another destination does, and returns its repository.
-    func addDestination(named name: String) throws -> Repository {
-        let new = folder.appending(path: "repo \(name)")
+    @discardableResult
+    func addDestination(named name: String, in folderName: String? = nil) throws -> Repository {
+        let new = folder.appending(path: "repo \(folderName ?? name)")
         try FileManager.default.createDirectory(at: new, withIntermediateDirectories: false)
         var added = repository
         added.restic.repository = new.path

@@ -43,6 +43,11 @@ struct ShownPathTests {
         }
     }
 
+    @Test func aNameStaysOnOneLine() {
+        #expect(onOneLine("a\nb\rc\u{2028}d\u{85}e") == "a\u{FFFD}b\u{FFFD}c\u{FFFD}d\u{FFFD}e")
+        #expect(Array(onOneLine("u\u{308} \t👩‍👩‍👧\u{200F}").utf8) == Array("u\u{308} \t👩‍👩‍👧\u{200F}".utf8))
+    }
+
     @Test func shortensAllPathsInAMessage() {
         #expect(
             shown(

@@ -407,7 +407,7 @@ extension Status {
                 : "The last backup is incomplete (\(age)). There is a backup, but something may be missing from it, "
                     + "and Backfetch does not know what. The next backup tries again."
         case .incomplete(let missed):
-            let names = missed.prefix(3).map { "“\($0.path)”" }.joined(separator: ", ")
+            let names = missed.prefix(3).map { "“\(onOneLine($0.path))”" }.joined(separator: ", ")
             let others = missed.count > 3 ? " and \(missed.count - 3) more" : ""
             return
                 "The last backup is incomplete (\(age)). Not backed up properly: \(names)\(others)."

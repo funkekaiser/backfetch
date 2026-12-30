@@ -82,6 +82,14 @@ import Testing
                 """)
     }
 
+    @Test func aLineBreakInANameIsShown() throws {
+        let item = MissedItem(path: "/Users/a/b\nHome Folder\u{2028}", reason: "Odd.", isOurs: true)
+        let about = try #require(
+            explain("incomplete", attempt(after: 0, .incomplete(missed: [item]))))
+        #expect(
+            about.text(absent: []).contains("\n\nHome Folder/b\u{FFFD}Home Folder\u{FFFD}\nOdd.\n"))
+    }
+
     /// A list of another backup would be a guess.
     @Test func neverGuesses() throws {
         for attempt in [

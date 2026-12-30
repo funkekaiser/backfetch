@@ -153,8 +153,11 @@ struct NoticeSchedule {
     private static func notice(about subjects: [Subject]) -> Notice? {
         guard let first = subjects.first else { return nil }
         if subjects.count == 1 {
+            // The title says that already, and macOS cuts off the end.
+            let text = first.text.trimmingPrefix(
+                #/(Old backups are not being removed|The last backup failed \([^)]*\)): /#)
             return Notice(
-                title: first.title, text: first.name.map { "\($0): \(first.text)" } ?? first.text,
+                title: first.title, text: first.name.map { "\($0): \(text)" } ?? String(text),
                 destination: first.id)
         }
         let names = subjects.compactMap(\.name)

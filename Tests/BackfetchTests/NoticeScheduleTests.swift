@@ -81,9 +81,10 @@ struct NoticeScheduleTests {
         full.planTidyUp(now: start, problem: "\(long)", inDays: 1)
         let cleanUp = try notice(full)
         #expect(cleanUp.title == "Old backups are not being removed")
-        #expect(cleanUp.text.hasPrefix("Old backups are not being removed: It is full. Make room."))
+        #expect(cleanUp.text.hasPrefix("It is full. Make room. The last backup was complete"))
         let failed = status(.failed(reason: long), at: 0)
-        #expect(try !notice(failed).text.contains("Or wait."))
+        #expect(try notice(failed).title == "Your backup failed")
+        #expect(try notice(failed).text == "It is full. Make room.")
         let both = try notice(failed, Explanation("Nothing starts. Restart.\n\nOr so."))
         #expect(both.text == "Nothing starts. Restart. The last backup failed.")
     }

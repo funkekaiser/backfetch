@@ -224,15 +224,16 @@ server.
 - NetFS connects a shared folder of the same Mac also without `kNetFSAllowLoopbackKey`. So it does not keep anybody from
   saving backups on the same disk.
 - NetFS does not keep the dispatch queue for its answer alive. If we do not either, the program crashes.
-- **An open question of macOS can hold up every program that opens something on a network volume,** also on our own NFS
-  volume, and also if the question is about another app. Seen on macOS 27.3.1, once for more than 15 minutes:
-  - macOS checks the permission for network volumes in `open`. `stat` and `df` are answered at once, and our server gets
-    no call at all. A program that has the permission waits too, but only when macOS asks its permission service (`tccd`)
-    again. Between that, it uses what it remembers, so most runs of a test went well.
-  - `tccd` shows one question at a time, and the next one waits. For us, that was a question that nobody had answered for a
-    day. `sandboxd` passes on the requests for network volumes one after the other, so all others wait behind the first
-    that needs an answer. This order was read from the stacks of `tccd`, the log and the code of the system library.
-    Not tested: whether an answer to the question ends the wait at once, and whether a volume can be removed meanwhile.
+- **macOS can hold up every program that opens something on a network volume,** also on our own NFS volume. The most likely
+  reason is a question of macOS that nobody has answered. Seen on macOS 27.3.1, once for more than 15 minutes:
+  - Measured: `open` waited, while `stat` and `df` were answered at once and our server had no call left to answer. In the
+    log, `sandboxd` began a request about a permission that it never passed on to the permission service (`tccd`). In `tccd`,
+    one thread had been waiting for the answer to a question for about a day, and two more for their turn.
+  - Concluded from the stacks, the log and the code of the system library, not proven: `sandboxd` passes on such requests one
+    after the other, so all wait behind the first that needs an answer. macOS remembers permissions for a while, so most runs
+    of a test went well, also with the question still open.
+  - Not known: which app the question was about. Not tested: whether an answer ends the wait at once, and whether a volume
+    can be removed meanwhile. `BackupVolume.stop()` gives up after 20 seconds.
   - SIGKILL ends such a wait, unlike one for a silent server.
 - **`restic init` needs 5 to 25 seconds** over a share of the same Mac, because it makes 256 folders.
 - **On a full server,** restic tries again and again for more than 6 minutes.

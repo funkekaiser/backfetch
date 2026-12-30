@@ -305,8 +305,8 @@ from an NFS server without an extension or an administrator, so a small one runs
   next start whether a crash has left it.
 
 Our own process never opens anything on the volume, only Finder and other programs do. macOS can hold up whoever opens
-something there without a limit, while a question to the user is open ([seen](restic-findings.md#shared-folders)). In tests,
-`waitForAccess` makes the first `open`.
+something there without a limit, probably while a question to the user is open
+([seen](restic-findings.md#shared-folders)). In tests, `waitForAccess` makes the first `open`.
 
 The secret in the handle of the top folder only protects the moment until macOS is connected. After that, other programs
 can find it out. So the server must never accept a second connection.

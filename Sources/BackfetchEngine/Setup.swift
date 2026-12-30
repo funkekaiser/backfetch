@@ -305,6 +305,8 @@ final class Setup: Sendable {
                 id = try repository.open()
             } catch RepositoryError.restic(.noRepository, _) {
                 throw SetupProblem.noBackup
+            } catch RepositoryError.restic(.wrongPassword, _) {
+                throw SetupProblem.wrongKey
             }
             // Only in memory, and only to find the same repository again.
             let configuration = Configuration(

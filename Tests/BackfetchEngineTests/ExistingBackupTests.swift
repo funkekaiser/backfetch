@@ -172,11 +172,11 @@ struct ExistingBackupTests {
         try backUpElsewhere()
         let before = try contents()
         let setup = fixture.setup()
-        await #expect {
+        // Not the words for a location in the settings: a new Mac has none, and another one has other keys there.
+        await #expect(throws: SetupProblem.wrongKey) {
             try await setup.openExisting(place, key: .random())
-        } throws: {
-            "\($0)" == RepositoryError.restic(.wrongPassword, reason: nil).description
         }
+        #expect(!SetupProblem.wrongKey.description.contains("Settings"))
         await #expect(throws: SetupProblem.noBackup) {
             try await setup.openExisting(.folder(scratch.url), key: key)
         }

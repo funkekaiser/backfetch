@@ -27,6 +27,10 @@ struct SetupProblem: DetailedError, Equatable {
         "There is no backup in this location. Compare it with your recovery sheet. On a disk, choose the "
             + "backup folder itself, which contains a file named “config”.")
 
+    static let wrongKey = SetupProblem(
+        "This key does not open the backups in this place. They were not changed. Compare it with your recovery sheet, "
+            + "and check that the sheet is for this place.")
+
     static let changedMeanwhile = SetupProblem(
         "The recovery key was changed meanwhile, so nothing was saved. Please try again."
     )

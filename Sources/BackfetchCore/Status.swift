@@ -65,10 +65,11 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var lastSnapshot: Date?
     /// Start of the last complete backup. Files changed after this moment may not be in it.
     public private(set) var lastComplete: Date?
-    /// The last attempt that failed or was stopped, if there was no snapshot since. The attempts after it can be some
-    /// that only wait.
+    /// The last attempt that failed, if there was no snapshot since. One that was stopped only if nothing was wrong
+    /// before it, because a stop solves nothing. The attempts after it can be some that were stopped or only wait.
     private var lastFailure: Attempt?
-    /// The incomplete backup before the attempts that only wait, with what it missed. Nil if there is none.
+    /// The incomplete backup before the attempts that were stopped or only wait, with what it missed. Nil if there is
+    /// none.
     private var gapBeforeWait: Attempt?
     /// Set by ``beginTurn(at:)``. Nil also in a status from an older version.
     private var turnStart: Date?
@@ -127,7 +128,7 @@ public struct Status: Codable, Equatable, Sendable {
 
     /// Takes note of an attempt. Only a complete backup moves ``lastComplete``.
     public mutating func record(_ attempt: Attempt) {
-        if !attempt.outcome.isWaiting {
+        if !attempt.outcome.isWaiting, attempt.outcome != .stopped {
             gapBeforeWait = nil
         } else if let lastAttempt, case .incomplete = lastAttempt.outcome {
             gapBeforeWait = lastAttempt
@@ -147,7 +148,9 @@ public struct Status: Codable, Equatable, Sendable {
             lastFailure = attempt
             failures = min(failures ?? 0, 2) + 1
         case .stopped:
-            lastFailure = attempt
+            if gapBeforeWait == nil, lastFailure == nil || lastFailure?.outcome == .stopped {
+                lastFailure = attempt
+            }
         case .waitingForDisk, .waitingForWiFi:
             break
         }
@@ -500,7 +503,7 @@ extension Status {
     /// to whoever asks for it.
     public var details: String? {
         var all = [damage].compactMap { $0 }
-        if case .failed(_, let details?) = (lastFailure ?? lastAttempt)?.outcome {
+        if case .failed(_, let details?) = lastTry?.outcome {
             all.append(details)
         }
         if let tidyUpDetails, !all.contains(tidyUpDetails) { all.append(tidyUpDetails) }

@@ -259,6 +259,31 @@ struct StatusTests {
                 + "5 hours ago.")
     }
 
+    /// A stop solves nothing. Without its reason, nobody would know what to do about the problem before it.
+    @Test(arguments: [false, true])
+    func aStopHidesNoProblemFromBefore(isFailure: Bool) {
+        let before: Status.Outcome =
+            isFailure ? .failed(reason: "no keys", details: "401") : .incomplete(missed: [missed])
+        var status = status(
+            (9, .complete(vanished: [])), (4, before), (3, .stopped), (2, .stopped),
+            (1, .waitingForWiFi), (0.5, .waitingForWiFi))
+        #expect(status.decisiveOutcome == before && status.needsAttention(now: now))
+        #expect(status.summary(now: now).contains(isFailure ? "no keys" : missed.path))
+        #expect(status.details == (isFailure ? "401" : nil))
+        // Only a new backup solves it.
+        status.record(.init(start: now, end: now, outcome: .complete(vanished: [])))
+        status.record(.init(start: now, end: now, outcome: .stopped))
+        #expect(status.details == nil)
+        status.record(.init(start: now, end: now, outcome: .waitingForWiFi))
+        #expect(!status.needsAttention(now: now))
+    }
+
+    /// Next to the words about the stop, the reason of another problem would only confuse.
+    @Test func directlyAfterAStopOnlyThatIsExplained() {
+        let status = status((4, .failed(reason: "no keys", details: "401")), (3, .stopped))
+        #expect(status.details == nil && status.summary(now: now).contains("was stopped"))
+    }
+
     @Test func aStoppedBackupIsNotCalledFailed() {
         let words = """
             The last backup was stopped before it was finished (2 hours ago). This happens, for example, when the Mac \

@@ -28,12 +28,12 @@ From step 2 until the first new backup is complete, there are no new backups. So
 2. In the settings, select each backup location and click −. The backups there stay.
 3. Open the app Keychain Access and search for "Backfetch". Delete the entry with the account `recovery-key`. Backfetch
    only makes a new key if there is none.
-4. In the menu of Backfetch, click "Add Backup Location…" and choose a **new folder next to the old one, not inside it**.
+4. In the settings, click + under "Backup locations" and choose a **new folder next to the old one, not inside it**.
    If the old sheet of your cloud storage names no folder, the old backups fill the whole bucket: use a new bucket. The same
    disk is fine if there is room for both backups. Print the new sheet, and compare its key with an old sheet: it must be
    a different one. Do this for each location. All the new sheets have the same new key.
 5. Wait until each location has a complete backup. Older versions of your files and deleted files are only in the old
-   backups, so first restore what you still need: click "Add Backup Location…", then "Restore from an Existing Backup…",
+   backups, so first restore what you still need: click + there again, then "Restore from an Existing Backup…",
    and enter the place and the key from the old sheet. A server or cloud storage also needs your login.
 6. Delete the old backup folder, or the old bucket, of each location. **Check first that the new backups are not inside
    it,** because they would be deleted too. Then destroy the old sheets.

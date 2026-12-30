@@ -1,0 +1,68 @@
+{
+  "destinations" : [
+    {
+      "added" : 821692800,
+      "destination" : {
+        "folder" : {
+          "_0" : {
+            "path" : "Backups/Mac",
+            "volume" : "00000009-2222-3333-4444-555555555555"
+          }
+        }
+      },
+      "id" : "00000001-2222-3333-4444-555555555555",
+      "name" : "T7",
+      "repositoryID" : "abc"
+    },
+    {
+      "added" : 821692860,
+      "destination" : {
+        "sftp" : {
+          "_0" : {
+            "host" : "server.example.com",
+            "hostKey" : "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
+            "path" : "/backups/mac",
+            "port" : 2222,
+            "user" : "backup"
+          }
+        }
+      },
+      "id" : "00000002-2222-3333-4444-555555555555",
+      "name" : "server.example.com",
+      "repositoryID" : "def",
+      "sizeLimit" : 500000000000
+    },
+    {
+      "added" : 821692920,
+      "destination" : {
+        "s3" : {
+          "_0" : {
+            "bucket" : "backups",
+            "endpoint" : "https://s3.example.com",
+            "prefix" : "mac",
+            "region" : "eu-central-1"
+          }
+        }
+      },
+      "id" : "00000003-2222-3333-4444-555555555555",
+      "name" : "s3.example.com",
+      "repositoryID" : "ghi",
+      "sizeLimit" : 1000000000000
+    }
+  ],
+  "exclusions" : [
+
+  ],
+  "host" : "mac",
+  "isTurnedOff" : true,
+  "opensAtLogin" : false,
+  "selection" : {
+    "leftOut" : [
+      "/Users/example/Movies"
+    ],
+    "scope" : "everything"
+  },
+  "sources" : [
+
+  ]
+}

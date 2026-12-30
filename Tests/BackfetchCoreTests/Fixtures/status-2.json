@@ -1,0 +1,137 @@
+[
+  {
+    "lastAttempt" : {
+      "asked" : 821692740,
+      "end" : 821692890,
+      "outcome" : {
+        "complete" : {
+          "vanished" : [
+            "/Users/example/gone"
+          ]
+        }
+      },
+      "start" : 821692800
+    },
+    "lastComplete" : 821692800,
+    "lastSnapshot" : 821692800,
+    "nextTidyUp" : 822297600,
+    "turnStart" : 821692800
+  },
+  {
+    "lastAttempt" : {
+      "asked" : 821696340,
+      "end" : 821696490,
+      "outcome" : {
+        "incomplete" : {
+          "missed" : [
+            {
+              "path" : "/Users/example/a",
+              "reason" : "no"
+            }
+          ]
+        }
+      },
+      "start" : 821696400
+    },
+    "lastComplete" : 821692800,
+    "lastSnapshot" : 821696400,
+    "nextTidyUp" : 822297600,
+    "turnStart" : 821696400
+  },
+  {
+    "gapBeforeWait" : {
+      "asked" : 821696340,
+      "end" : 821696490,
+      "outcome" : {
+        "incomplete" : {
+          "missed" : [
+            {
+              "path" : "/Users/example/a",
+              "reason" : "no"
+            }
+          ]
+        }
+      },
+      "start" : 821696400
+    },
+    "lastAttempt" : {
+      "asked" : 821699940,
+      "end" : 821700090,
+      "outcome" : {
+        "waitingForWiFi" : {
+
+        }
+      },
+      "start" : 821700000
+    },
+    "lastComplete" : 821692800,
+    "lastSnapshot" : 821696400,
+    "nextTidyUp" : 821782800,
+    "tidyUpProblem" : "The last clean-up was stopped before it finished.",
+    "tidyUpProblemKind" : "stopped",
+    "turnStart" : 821700000
+  },
+  {
+    "damage" : "pack x does not exist",
+    "failures" : 1,
+    "lastAttempt" : {
+      "asked" : 821707140,
+      "end" : 821707290,
+      "outcome" : {
+        "waitingForDisk" : {
+
+        }
+      },
+      "start" : 821707200
+    },
+    "lastComplete" : 821692800,
+    "lastFailure" : {
+      "asked" : 821703540,
+      "end" : 821703690,
+      "outcome" : {
+        "failed" : {
+          "details" : "Fatal: no",
+          "reason" : "words"
+        }
+      },
+      "start" : 821703600
+    },
+    "lastSnapshot" : 821696400,
+    "nextTidyUp" : 821790000,
+    "tidyUpProblem" : "The clean-up was stopped several times. Leave this Mac on until a backup has ended.",
+    "tidyUpProblemKind" : "stoppedAgain",
+    "turnStart" : 821707200
+  },
+  {
+    "damage" : "pack x does not exist",
+    "failedSizeLimit" : 500000000000,
+    "failures" : 1,
+    "lastAttempt" : {
+      "asked" : 821710740,
+      "end" : 821710890,
+      "outcome" : {
+        "stopped" : {
+
+        }
+      },
+      "start" : 821710800
+    },
+    "lastComplete" : 821692800,
+    "lastFailure" : {
+      "asked" : 821710740,
+      "end" : 821710890,
+      "outcome" : {
+        "stopped" : {
+
+        }
+      },
+      "start" : 821710800
+    },
+    "lastSnapshot" : 821696400,
+    "nextTidyUp" : 821797200,
+    "tidyUpDetails" : "raw",
+    "tidyUpProblem" : "too full",
+    "tidyUpProblemKind" : "space",
+    "turnStart" : 821710800
+  }
+]

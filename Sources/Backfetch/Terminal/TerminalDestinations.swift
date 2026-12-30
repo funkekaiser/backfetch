@@ -20,7 +20,9 @@ func forEachDestination(_ body: (LiveDestination) async throws -> Void) async th
         do {
             try await body(backend.live(destination.id))
         } catch {
-            print(shown(Explanation(error).full, home: Live.home))
+            // Else it could come before the name.
+            fflush(stdout)
+            fputs("\(shown(Explanation(error).full, home: Live.home))\n", stderr)
             isFailing = true
         }
     }

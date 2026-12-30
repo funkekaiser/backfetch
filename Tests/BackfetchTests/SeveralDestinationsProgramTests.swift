@@ -60,6 +60,8 @@ struct SeveralDestinationsProgramTests {
         #expect(output.contains("/a\u{FFFD}Backed up"))
         #expect(!output.contains("\u{1B}") && !output.contains("\u{9B}"))
         #expect(!output.contains("/a\n"))
+        let choice = try program.run("cli", "snapshots").output
+        #expect(choice.contains("  T9\u{FFFD}[2K") && !choice.contains("\u{1B}"))
     }
 
     @Test func oneCommandBacksUpToAllAndRestoreAsksFromWhere() async throws {
@@ -150,6 +152,13 @@ struct SeveralDestinationsProgramTests {
         let status = try program.run("cli", "status")
         #expect(status.code != 0)
         #expect(status.output.split(separator: "No backup yet.").count == 3)
+        // Below its name, and with stderr elsewhere not at all.
+        let problem = "\(names[damaged])\nBackfetch "
+        #expect(status.output.contains(problem))
+        let (process, output) = try program.start(["cli", "status"], errors: .nullDevice)
+        process.waitUntilExit()
+        let answers = try String(contentsOf: output, encoding: .utf8)
+        #expect(answers.contains("\(names[damaged])\n") && !answers.contains(problem))
         // Its next backup is the way out.
         #expect(try program.run("cli", "backup").code == 0)
         try await waitForAll()

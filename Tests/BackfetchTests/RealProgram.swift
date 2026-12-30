@@ -247,9 +247,10 @@ final class RealProgram: Sendable {
         try FileManager.default.removeItem(at: source.appending(path: "slow"))
     }
 
-    /// Starts the program and does not wait for it. The output is stdout and stderr together.
+    /// Starts the program and does not wait for it. The output is stdout and stderr together, unless `errors` takes stderr.
     func start(
-        _ arguments: [String], environment: [String: String] = [:], hasTestFolder: Bool = true
+        _ arguments: [String], environment: [String: String] = [:], hasTestFolder: Bool = true,
+        errors: FileHandle? = nil
     ) throws -> (process: Process, output: URL) {
         let output = folder.appending(path: "output-\(UUID().uuidString)")
         try Data().write(to: output)
@@ -262,7 +263,7 @@ final class RealProgram: Sendable {
         process.standardInput = FileHandle.nullDevice
         let handle = try FileHandle(forWritingTo: output)
         process.standardOutput = handle
-        process.standardError = handle
+        process.standardError = errors ?? handle
         try process.run()
         return (process, output)
     }

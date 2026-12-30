@@ -115,41 +115,70 @@ start_job() {
   launchctl bootstrap "gui/$(id -u)" "$plist"
 }
 
-# Only empty folders, and only if nothing that could still write there is alive.
+# Removes the folders where the server was connected, but only if they are empty and nothing can still use them: after a
+# restart of the Mac, or if the server has answered since. Otherwise macOS could connect it late, and without the folder,
+# nothing could disconnect it any more.
 remove_mounts() {
-  local pid second
-  [ -z "$(ours)" ] || return 0
+  local session current pid second
+  current=$(sysctl -n kern.bootsessionuuid)
   # In the background, because macOS can hold it up at a connection that hangs.
-  { rmdir "$MOUNTS"/*/*/mount "$MOUNTS"/*/* "$MOUNTS"/* "$MOUNTS" 2>/dev/null || true; } &
+  {
+    for session in "$MOUNTS"/*; do
+      if [ "$(basename "$session")" != "$current" ] || { [ -e "$FILES/server-answers" ] && [ -z "$(ours)" ]; }; then
+        chmod u+w "$session"/*
+        rmdir "$session"/*/mount "$session"/*
+      fi
+    done
+    rmdir "$MOUNTS"/* "$MOUNTS"
+  } >/dev/null 2>&1 &
   pid=$!
   for ((second = 0; second < 10; second++)); do
     kill -0 "$pid" 2>/dev/null || return 0
     sleep 1
   done
-  echo "NOTE   The shared folder is still being disconnected. An empty folder stays in $MOUNTS." >&2
 }
 
 clean() {
+  # To the end, also after Ctrl-C, if the window is closed, or if one step fails.
+  trap '' INT TERM
+  trap 'exec >>"$REPORT" 2>&1' HUP
+  set +e
+  local pid
+  # It has the password, and waits for ever if the app never came to read it.
+  for pid in $(jobs -pr); do { kill -KILL "$pid"; wait "$pid"; } 2>/dev/null; done
   [ ! -L "$FILES" ] || fail "$FILES is a link. Nothing was removed."
   if [ -e "$FILES" ] && [ ! -f "$FILES/made-by-try-share" ]; then
     fail "$FILES was not made by this script. Nothing was removed."
   fi
-  if has_job; then launchctl bootout "$JOB" 2>/dev/null || true; fi
+  if has_job; then launchctl bootout "$JOB" 2>/dev/null; fi
   end_ours
-  # The second one is there if a connection was cut short.
-  if has_login || [ -d "$MOUNTS" ]; then
-    echo "Removing the test folder on the server, and the connection ..."
-    if [ -x "$PROGRAM" ] && open_app clean /dev/null; then follow "$FILES/clean.txt" || true; fi
+  if has_login; then
+    echo "Removing everything that this test has made. This can take a few minutes ..."
+    if [ -x "$PROGRAM" ] && open_app clean /dev/null; then follow "$FILES/clean.txt"; fi
     end_ours
     if has_login; then
-      security delete-generic-password -s "$NAME" >/dev/null 2>&1 || true
-      echo "NOTE   A folder 'Backfetch Test ...' may still be on the server. Delete it in Finder." | tee -a "$REPORT"
+      security delete-generic-password -s "$NAME" >/dev/null 2>&1
+      if [ -e "$FILES/has-folder-on-server" ]; then
+        echo "NOTE   A folder 'Backfetch Test ...' may still be on the server. Delete it in Finder." | tee -a "$REPORT"
+      fi
     fi
   fi
   ! has_login || fail "The entry $NAME is still in the Keychain. Remove it with the app Keychain Access."
-  if [ -d "$MOUNTS" ]; then remove_mounts; fi
+  if [ -d "$MOUNTS" ]; then
+    # Not opened by macOS, because it uses no files on the server.
+    if [ -x "$PROGRAM" ] && ! "$PROGRAM" disconnect "$FILES" >/dev/null 2>&1; then
+      fail "The shared folder is still connected, because the server does not answer. When it does, run
+\"scripts/try-share.sh clean\". Or restart the Mac first."
+    fi
+    remove_mounts
+    if [ -e "$MOUNTS" ]; then
+      echo "NOTE   The connection did not end normally, so empty folders stay in $MOUNTS.
+       They do no harm. To remove them, restart the Mac and run \"scripts/try-share.sh clean\"."
+    fi
+  fi
   rm -rfx "$FILES"
   rm -rf "$(getconf DARWIN_USER_CACHE_DIR)$NAME"
+  [ ! -e "$FILES" ] || fail "Some files are left in $FILES."
 }
 
 try() {
@@ -164,6 +193,7 @@ try() {
   touch "$FILES/made-by-try-share"
   trap clean EXIT
   trap 'exit 130' INT TERM
+  trap 'exec >>"$REPORT" 2>&1; exit 129' HUP
   make_app >"$FILES/build.txt" 2>&1 || { tail -5 "$FILES/build.txt" >&2; fail "The app could not be built."; }
 
   cat <<'TEXT'
@@ -177,9 +207,10 @@ Please note which questions came, and whether they came in part 1 or in part 2.
 
 TEXT
   read -r -p "Server (name or address): " server
-  read -r -p "Shared folder: " share
+  # Spaces at the ends can belong to a name or a password.
+  IFS= read -r -p "Shared folder: " share
   read -r -p "User name: " user
-  read -rs -p "Password (not shown): " password
+  IFS= read -rs -p "Password (not shown): " password
   echo
 
   printf 'Test of a shared folder, %s, macOS %s\n' "$(date +%Y-%m-%d)" "$(sw_vers -productVersion)" >"$REPORT"
@@ -188,11 +219,17 @@ TEXT
   # Not a file: the pipe only passes it on.
   printf '%s\n' "$server" "$share" "$user" "$password" >"$FILES/input" &
   unset password
-  open_app app "$FILES/input"
-  if follow "$FILES/app.txt"; then
+  if ! open_app app "$FILES/input"; then
+    echo "FAILED macOS could not open the test app. Nothing was saved." | tee -a "$REPORT"
+    result=1
+  elif follow "$FILES/app.txt"; then
     echo "Part 2: from the background job" | tee -a "$REPORT"
-    start_job
-    follow "$FILES/job.txt" || result=1
+    if start_job; then
+      follow "$FILES/job.txt" || result=1
+    else
+      echo "FAILED macOS could not start the background job." | tee -a "$REPORT"
+      result=1
+    fi
   else
     result=1
   fi
@@ -202,6 +239,7 @@ TEXT
     echo "Something did not work. The first line with FAILED says what." | tee -a "$REPORT"
   fi
 
+  trap '' INT TERM
   trap - EXIT
   clean
   cat <<TEXT
@@ -215,6 +253,9 @@ TEXT
 
 case ${1:-try} in
   try) try ;;
-  clean) clean && echo "Everything of this test is gone." ;;
+  clean)
+    clean
+    [ -e "$MOUNTS" ] || echo "Everything of this test is gone from this Mac."
+    ;;
   *) fail "Usage: scripts/try-share.sh [clean]" ;;
 esac

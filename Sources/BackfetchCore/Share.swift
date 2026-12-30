@@ -2,7 +2,7 @@ import Foundation
 
 extension Destination {
     /// A folder in a shared folder (SMB), for example on a NAS. The password is kept elsewhere.
-    public struct Share: Codable, Equatable, Sendable {
+    public struct Share: Equatable, Sendable {
         /// Host name or IP address.
         public let host: String
         /// Nil for the usual one.
@@ -35,17 +35,6 @@ extension Destination {
             self.share = share
             self.folder = try Self.checked(folder: folder)
             self.user = user
-        }
-
-        /// Reads and checks it.
-        public init(from decoder: any Decoder) throws {
-            let values = try decoder.container(keyedBy: CodingKeys.self)
-            try self.init(
-                host: values.decode(String.self, forKey: .host),
-                port: values.decodeIfPresent(Int.self, forKey: .port),
-                share: values.decode(String.self, forKey: .share),
-                folder: values.decode(String.self, forKey: .folder),
-                user: values.decode(String.self, forKey: .user))
         }
 
         private static func checked(folder: String) throws -> String {

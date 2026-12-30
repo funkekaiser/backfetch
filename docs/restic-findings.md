@@ -198,14 +198,30 @@ server.
   "Save(…) failed: … no such file or directory" and ends with 1.
 - **A silent server** holds up restic without a limit, and SIGKILL does not end it. `umount -f` does, after seconds or
   minutes, and goes on if it is killed itself. Until it is through, even asking whether the folder exists hangs.
-- **Codes of NetFS:** 80 for a wrong login, 60 within a second for an unknown share, 61 if nothing listens, 65 if there is no
-  such server. While this Mac is signed in to the same server otherwise, a wrong password is accepted.
+- **Codes of NetFS:** 80 for a wrong login, 61 if nothing listens, 65 if there is no such server. 60 within a second for an
+  unknown share, but also after 60 to 87 seconds for a server that is silent. So only an early 60 is about the name.
+- **macOS can finish a connection that we have given up.** It happened when the server fell silent after the login, also
+  after `NetFSMountURLCancel` and after our program was killed. If the folder for it had been removed, `umount -f` found
+  nothing, and the share stayed connected until the server ended.
+- **While macOS disconnects by force, it no longer lists the share,** but `rmdir` on its folder hangs, for 47 seconds in one
+  try, and SIGKILL does not end that. So nothing is asked or removed there after an end by force.
+- **If the server refuses a login, macOS tries all others that it has stored,** also those of other users, and does not say so.
+  Its list of volumes shows the name that was typed. Logins are stored while a share is connected, and for some time longer if
+  the connection did not end normally. Their names can be read (`gss_iter_creds`). A login that the server has accepted is
+  there afterwards. If it was not there before, it was ours. That is how `isLoginConfirmed` knows. No way was found to forbid
+  the other tries. Each one with a wrong password counts at the server, which may lock the user out.
+- **User names with letters such as ü** are refused by macOS itself, also in Apple's own `mount_smbfs`, while Samba's client
+  can sign in. "jÜrgen" works. A password with an emoji fails in the same way, one with ü or € works.
+- **A server that crashes and is back within a second** can lose data without any sign: in 1 of 16 tries, restic ended with 0,
+  nothing had noticed the interruption, and only `check` found the loss.
 - NetFS connects a shared folder of the same Mac also without `kNetFSAllowLoopbackKey`. So it does not keep anybody from
   saving backups on the same disk.
 - NetFS does not keep the dispatch queue for its answer alive. If we do not either, the program crashes.
-- **An app that was opened by macOS** could connect the share, but its first `mkdir` there was held up for as long as we
-  waited, 80 seconds, without a server problem. Most likely macOS was asking about network volumes. Started from Terminal,
-  the same program was not held up. SIGKILL ends such a wait, unlike one for a silent server.
+- **The first use of a share was held up twice** although the server was fine: for 80 seconds in an app that was opened by
+  macOS, and for more than 3 minutes in a program started from Terminal. Both were ended by us. The cause is not known. It can
+  be a question of macOS, but nobody saw one. SIGKILL ends such a wait, unlike one for a silent server.
+- **`restic init` needs 5 to 25 seconds** over a share of the same Mac, because it makes 256 folders.
+- **On a full server,** restic tries again and again for more than 6 minutes.
 
 ## macOS permissions and Keychain
 

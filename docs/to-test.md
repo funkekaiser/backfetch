@@ -64,6 +64,11 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] After "Force Quit" during browsing, the next start removes what is left.
 - [ ] On macOS 15, 26 and 27.
 
+## Shared folders
+
+- [ ] A real server with [scripts/try-share.sh](try-share.md): which questions macOS asks, whether one answer counts for the
+      app, the background job and restic, and whether the first use waits without a question.
+
 ## Before the beta
 
 - [ ] Record what the finished app sends during a setup, a backup and a restore, with a server and with S3: only what

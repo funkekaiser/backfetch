@@ -56,16 +56,6 @@ struct ShareValueTests {
         #expect(throws: InvalidDestination.self) { try share(port: 0) }
     }
 
-    @Test func checksAgainWhenReading() throws {
-        let saved = String(decoding: try JSONEncoder().encode(share()), as: UTF8.self)
-        #expect(
-            try JSONDecoder().decode(Destination.Share.self, from: Data(saved.utf8)) == share())
-        let changed = saved.replacing("\"Backfetch\"", with: "\"..\"")
-        #expect(throws: InvalidDestination.self) {
-            try JSONDecoder().decode(Destination.Share.self, from: Data(changed.utf8))
-        }
-    }
-
     /// As macOS lists a connected share.
     @Test func recognisesItselfInTheListOfVolumes() throws {
         let nas = try share(share: "Büro 1", user: "CORP\\me")
@@ -86,26 +76,35 @@ struct ShareValueTests {
 }
 
 struct ShareProblemTests {
-    @Test(arguments: [
-        (80, ShareProblem.loginRefused, false), (60, .noSuchShare("backups"), false),
-        (61, .notOffered, true), (65, .notFound, true), (2, .other(2), false),
-        (-6600, .other(-6600), false),
-    ])
-    func knowsTheCodesOfMacOS(code: Int32, problem: ShareProblem, canWait: Bool) {
-        #expect(ShareProblem(code: code, share: "backups") == problem)
-        #expect(problem.canWait == canWait)
+    @Test(
+        arguments: [
+            (80, 1, ShareProblem.loginRefused), (60, 1, .noSuchShare("backups")),
+            // The same code, but here nobody knows whether there is such a folder.
+            (60, 60, .silent), (61, 1, .notOffered), (65, 1, .notFound),
+        ] as [(Int32, Double, ShareProblem)])
+    func knowsTheCodesOfMacOS(code: Int32, seconds: Double, problem: ShareProblem) {
+        #expect(ShareProblem(code: code, share: "backups", after: seconds) == problem)
     }
 
-    /// Only a server that cannot be reached may be waited for without a word. Everything else needs somebody.
-    @Test func onlyAServerThatIsAwayIsWaitedFor() {
-        #expect(ShareProblem.all.filter(\.canWait) == [.silent, .notOffered, .notFound])
+    @Test func namesACodeThatItDoesNotKnowOnlyInTheDetails() throws {
+        let problem = ShareProblem(code: -6600, share: "backups", after: 1)
+        #expect(!problem.description.contains("6600"))
+        #expect(try #require(Explanation(problem).details).contains("6600"))
     }
 
-    @Test func eachSaysWhetherTheBackupsAreSafeExceptInSetup() {
-        for problem in ShareProblem.all {
-            #expect(problem.description.hasSuffix("Your older backups were not changed."))
-            #expect(!problem.textInSetup.contains("older backups"))
-            #expect(problem.description.hasPrefix(problem.textInSetup))
+    /// Without a word about older backups in setup, because there are none.
+    @Test(arguments: ShareProblem.all)
+    func eachSaysWhetherTheBackupsAreSafeExceptInSetup(problem: ShareProblem) {
+        let isUnclear =
+            switch problem {
+            // The backups were in that folder, and nobody knows what an unknown problem is.
+            case .folderMissing, .unknown: true
+            default: false
+            }
+        #expect(problem.description.contains(Explanation.noHarm) != isUnclear)
+        #expect(problem.description.contains(Explanation.mayBeHarmed) == isUnclear)
+        for words in [Explanation.noHarm, Explanation.mayBeHarmed] {
+            #expect(!problem.textInSetup.contains(words))
         }
     }
 
@@ -113,8 +112,11 @@ struct ShareProblemTests {
         ("ls: x: Operation not permitted", ShareProblem.blockedByMacOS),
         ("ls: x: Permission denied", .noPermission),
         ("mkdir: x: Read-only file system", .noPermission),
+        ("cp: x: No space left on device", .full), ("mkdir: x: Disc quota exceeded", .full),
         ("ls: x: No such file or directory", .folderMissing),
-        ("ls: x: Input/output error", .interrupted), ("", .interrupted),
+        ("ls: x: Input/output error", .interrupted),
+        ("ls: x: Something else", .unknown("ls: x: Something else")),
+        ("", .unknown("There was no message.")),
     ])
     func knowsTheWordsOfTheTools(errors: String, problem: ShareProblem) {
         #expect(ShareProblem(toolErrors: errors) == problem)
@@ -123,8 +125,8 @@ struct ShareProblemTests {
 
 extension ShareProblem {
     fileprivate static let all: [Self] = [
-        .loginRefused, .noSuchShare("backups"), .silent, .notOffered, .notFound, .other(1),
-        .otherShare, .blockedByMacOS, .noFirstAnswer, .noPermission, .folderMissing,
-        .stoppedAnswering, .interrupted,
+        .loginRefused, .noSuchShare("backups"), .silent, .notOffered, .notFound, .otherShare,
+        .blockedByMacOS, .noFirstAnswer, .noPermission, .full, .folderMissing, .stoppedAnswering,
+        .interrupted, .unknown("code 1"),
     ]
 }

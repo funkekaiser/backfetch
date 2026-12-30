@@ -17,8 +17,10 @@ final class SambaServer: Sendable {
     static let missing: Comment =
         "Samba is not installed (brew install samba, or TEST_SAMBA=<its folder>)"
 
-    static let user = "made-up-user"
-    static let password = "made-up password: @/ü"
+    /// New ones for each server. macOS also tries logins that it has stored, and a connection that was cut off can leave its
+    /// one there.
+    let user = "made-up-\(UUID().uuidString.prefix(8).lowercased())"
+    let password = "made-up password: @/ü \(UUID().uuidString)"
 
     let port: Int
     private let folder: URL
@@ -30,8 +32,10 @@ final class SambaServer: Sendable {
 
     /// Starts it.
     ///
-    /// - Parameter shares: their names and folders.
-    init(shares: [String: URL], readOnly: Set<String> = []) throws {
+    /// - Parameters:
+    ///   - shares: their names and folders.
+    ///   - refused: the name of files that nobody can make.
+    init(shares: [String: URL], readOnly: Set<String> = [], refused: String = "") throws {
         // Samba makes sockets in it, whose paths have to be short.
         var template = Array("/private/tmp/backfetch-samba-XXXXXX".utf8CString)
         let path = try #require(mkdtemp(&template)).withMemoryRebound(to: CChar.self, capacity: 1) {
@@ -39,7 +43,7 @@ final class SambaServer: Sendable {
         }
         folder = URL(filePath: path)
         port = try Self.freePort()
-        try writeSettings(shares, readOnly: readOnly)
+        try writeSettings(shares, readOnly: readOnly, refused: refused)
         try buildHelper()
         try addUser()
         try start()
@@ -78,6 +82,16 @@ final class SambaServer: Sendable {
     func freeze() { signal(SIGSTOP) }
     func thaw() { signal(SIGCONT) }
 
+    /// Like a server whose disks have to start first: it accepts the login, and then says nothing more until this is false.
+    func setSlowAfterLogin(_ isSlow: Bool) throws {
+        if isSlow {
+            try Data().write(to: waiting)
+        } else {
+            try FileManager.default.removeItem(at: waiting)
+        }
+    }
+    private var waiting: URL { folder.appending(path: "waiting") }
+
     /// To the process and the one that it makes for each connection.
     private func signal(_ signal: Int32) {
         guard process.withLock({ $0 != nil }),
@@ -90,13 +104,15 @@ final class SambaServer: Sendable {
     private var settings: String { folder.appending(path: "smb.conf").path }
     private var helper: String { folder.appending(path: "mkdir.dylib").path }
 
-    private func writeSettings(_ shares: [String: URL], readOnly: Set<String>) throws {
+    private func writeSettings(
+        _ shares: [String: URL], readOnly: Set<String>, refused: String
+    ) throws {
         for name in ["private", "lock", "state", "cache", "rpc"] {
             try FileManager.default.createDirectory(
                 at: folder.appending(path: name), withIntermediateDirectories: false,
                 attributes: [.posixPermissions: 0o700])
         }
-        try Data("\(NSUserName()) = \(Self.user)\n".utf8)
+        try Data("\(NSUserName()) = \(user)\n".utf8)
             .write(to: folder.appending(path: "users"))
         var text = """
             [global]
@@ -127,6 +143,7 @@ final class SambaServer: Sendable {
             vfs objects = catia fruit streams_xattr
             fruit:metadata = stream
             fruit:posix_rename = yes
+            veto files = /\(refused)/
 
             """
         for (name, place) in shares {
@@ -134,6 +151,8 @@ final class SambaServer: Sendable {
                 [\(name)]
                 path = \(place.path)
                 read only = \(readOnly.contains(name) ? "yes" : "no")
+                # For setSlowAfterLogin.
+                root preexec = /bin/sh -c 'while [ -e \(waiting.path) ]; do /bin/sleep 0.1; done'
 
                 """
         }
@@ -161,7 +180,7 @@ final class SambaServer: Sendable {
         try run(
             try #require(Self.samba).appending(path: "bin/pdbedit").path,
             ["-s", settings, "-a", "-u", NSUserName(), "-t"],
-            input: "\(Self.password)\n\(Self.password)\n")
+            input: "\(password)\n\(password)\n")
     }
 
     private func run(_ program: String, _ arguments: [String], input: String = "") throws {

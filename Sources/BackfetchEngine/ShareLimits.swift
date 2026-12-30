@@ -2,7 +2,7 @@ import Foundation
 
 /// How long to wait for a server with a shared folder, in seconds. Sleep does not count.
 package struct ShareLimits: Sendable {
-    /// Until it is connected. macOS itself would give up after 87.
+    /// Until it is connected. macOS itself gives up after 60 to 87.
     package var connecting: TimeInterval = 60
     /// Until the first look into the folder is answered, because macOS may be asking the user. In setup, somebody
     /// needs time to read that question.

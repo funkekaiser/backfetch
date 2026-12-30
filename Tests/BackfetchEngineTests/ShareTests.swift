@@ -20,7 +20,7 @@ struct ShareTests {
 
     init() throws {
         scratch = try Scratch()
-        end = End(parent: scratch.url.appending(path: "shares"))
+        end = End(scratch)
         try FileManager.default.createDirectory(at: served, withIntermediateDirectories: true)
     }
 
@@ -29,13 +29,19 @@ struct ShareTests {
     private final class End: Sendable {
         let parent: URL
         let servers = Mutex<[SambaServer]>([])
-        init(parent: URL) { self.parent = parent }
+        /// Must not be removed before the shares in it are gone.
+        private let scratch: Scratch
+
+        init(_ scratch: Scratch) {
+            self.scratch = scratch
+            parent = scratch.url.appending(path: "shares")
+        }
 
         deinit {
             let servers = servers.withLock { $0 }
             // Otherwise the next step would hang.
             for server in servers { server.thaw() }
-            let mounted = (try? ShareTests.mounted(in: parent)) ?? []
+            let mounted = (try? ShareMount.connected(in: parent)) ?? []
             for folder in mounted {
                 _ = try? runForDestinationTest(
                     "/sbin/umount", ["-f", folder], in: FileManager.default.temporaryDirectory)
@@ -44,8 +50,11 @@ struct ShareTests {
         }
     }
 
-    private func serve(as name: String = "backups", readOnly: Bool = false) throws -> SambaServer {
-        let server = try SambaServer(shares: [name: served], readOnly: readOnly ? [name] : [])
+    private func serve(
+        as name: String = "backups", readOnly: Bool = false, refused: String = ""
+    ) throws -> SambaServer {
+        let server = try SambaServer(
+            shares: [name: served], readOnly: readOnly ? [name] : [], refused: refused)
         end.servers.withLock { $0.append(server) }
         return server
     }
@@ -54,15 +63,21 @@ struct ShareTests {
         _ server: SambaServer, name: String = "backups", folder: String = "Backfetch"
     ) throws -> Destination.Share {
         try .init(
-            host: "127.0.0.1", port: server.port, share: name, folder: folder,
-            user: SambaServer.user)
+            host: "127.0.0.1", port: server.port, share: name, folder: folder, user: server.user)
     }
 
     private func connect(
-        to share: Destination.Share, password: String = SambaServer.password,
+        to share: Destination.Share, on server: SambaServer, password: String? = nil,
         limits: ShareLimits = ShareLimits()
     ) throws -> ShareMount {
-        try ShareMount.connect(to: share, password: password, in: parent, limits: limits)
+        try ShareMount.connect(
+            to: share, password: password ?? server.password, in: parent, limits: limits)
+    }
+
+    private func connect(
+        to server: SambaServer, password: String? = nil, limits: ShareLimits = ShareLimits()
+    ) throws -> ShareMount {
+        try connect(to: share(server), on: server, password: password, limits: limits)
     }
 
     private func restic(on mount: ShareMount) -> ResticRunner {
@@ -72,14 +87,7 @@ struct ShareTests {
         return restic
     }
 
-    private func mounted() throws -> [String] { try Self.mounted(in: parent) }
-
-    private static func mounted(in parent: URL) throws -> [String] {
-        guard let parent = realpath(parent.path, nil) else { return [] }
-        defer { free(parent) }
-        return try Volumes.mounted().map(\.mountPoint)
-            .filter { $0.hasPrefix(String(cString: parent) + "/") }
-    }
+    private func mounted() throws -> [String] { try ShareMount.connected(in: parent) }
 
     /// Waits as long as it takes, up to a limit that only a broken program reaches.
     private func wait(
@@ -182,7 +190,8 @@ struct ShareTests {
         ("Büro & Fotos 100% #1", "Büro & Fotos 100% #1"), ("B\u{fc}ro", "Bu\u{308}ro"),
     ])
     func connectsWhateverTheNameIs(served: String, name: String) throws {
-        let mount = try connect(to: share(serve(as: served), name: name))
+        let server = try serve(as: served)
+        let mount = try connect(to: share(server, name: name), on: server)
         try mount.makeFolder()
         #expect(FileManager.default.fileExists(atPath: repository.path))
         #expect(mount.disconnect())
@@ -191,7 +200,7 @@ struct ShareTests {
     @Test func backsUpChecksAndRestores() throws {
         let server = try serve()
         let share = try share(server, folder: "Backups of my Mac/Backfetch")
-        var mount = try connect(to: share)
+        var mount = try connect(to: share, on: server)
         defer { mount.disconnect() }
         #expect(throws: ShareProblem.folderMissing) { try mount.look() }
         try mount.makeFolder()
@@ -204,7 +213,7 @@ struct ShareTests {
         #expect(try restic(on: mount).run(["backup", source], onLine: { _ in }).code == 0)
 
         let first = mount.mountPoint
-        mount = try mount.renewed(password: SambaServer.password)
+        mount = try mount.renewed(password: server.password)
         #expect(mount.mountPoint != first)
         #expect(!FileManager.default.fileExists(atPath: first.path))
         try mount.look()
@@ -227,8 +236,8 @@ struct ShareTests {
     @Test func connectionsDoNotDisturbEachOther() throws {
         let server = try serve()
         let share = try share(server)
-        let first = try connect(to: share)
-        let second = try connect(to: share)
+        let first = try connect(to: share, on: server)
+        let second = try connect(to: share, on: server)
         try first.makeFolder()
         first.disconnect()
         try second.look()
@@ -241,41 +250,64 @@ struct ShareTests {
     @Test func namesWhatIsWrong() throws {
         let server = try serve()
         #expect(throws: ShareProblem.noSuchShare("other")) {
-            try connect(to: share(server, name: "other"))
+            try connect(to: share(server, name: "other"), on: server)
         }
         let port = try SambaServer.freePort()
         #expect(throws: ShareProblem.notOffered) {
             try connect(
-                to: .init(host: "127.0.0.1", port: port, share: "a", folder: "b", user: "me"))
+                to: .init(host: "127.0.0.1", port: port, share: "a", folder: "b", user: "me"),
+                on: server)
         }
-        // As long as macOS remembers a good login for the same server, it takes that one without a word.
-        try wait(for: "The wrong password was accepted.") {
-            do {
-                try connect(to: share(server), password: "wrong secret").disconnect()
-                sleep(2)
-                return false
-            } catch let problem as ShareProblem {
-                #expect(problem == .loginRefused)
-                #expect(!problem.description.contains("secret"))
-                return true
-            }
+        #expect(throws: ShareProblem.loginRefused) {
+            try connect(to: server, password: "wrong secret")
         }
         #expect(try mounted().isEmpty)
         #expect(try FileManager.default.subpathsOfDirectory(atPath: parent.path).count == 1)
+    }
+
+    /// If the server refuses a login, macOS tries all others that it has stored, also those of other users, and says nothing
+    /// about it.
+    @Test func neverCallsALoginConfirmedThatMacOSHasReplaced() throws {
+        let server = try serve()
+        let good = try connect(to: server)
+        #expect(good.isLoginConfirmed)
+        // Now macOS has a good one, as long as this is connected.
+        let wrongPassword = try connect(to: server, password: "wrong secret")
+        #expect(!wrongPassword.isLoginConfirmed)
+        wrongPassword.disconnect()
+        let wrongUser = try connect(
+            to: .init(
+                host: "127.0.0.1", port: server.port, share: "backups", folder: "a", user: "nobody"),
+            on: server)
+        #expect(!wrongUser.isLoginConfirmed)
+        wrongUser.disconnect()
+        good.disconnect()
+        // macOS removes the good one with a normal end, but not always at once.
+        do {
+            let last = try connect(to: server, password: "wrong secret")
+            #expect(!last.isLoginConfirmed)
+            last.disconnect()
+        } catch let problem as ShareProblem { #expect(problem == .loginRefused) }
     }
 
     @Test func noticesThatItMayNotWrite() throws {
         try FileManager.default.createDirectory(
             at: repository.appending(path: "locks"), withIntermediateDirectories: true)
         let server = try serve(readOnly: true)
-        let mount = try connect(to: share(server))
+        let mount = try connect(to: server)
         try mount.look()
         #expect(throws: ShareProblem.noPermission) {
             _ = try mount.run(
                 "/bin/mkdir", ["-p", mount.backupFolder + "/new"], limit: 240
             ).map { if $0.code != 0 { throw ShareProblem(toolErrors: $0.errors) } }
         }
+        #expect(Repository(restic: restic(on: mount)).writeRefusal == EACCES)
         mount.disconnect()
+
+        let other = try serve(as: "other")
+        let writable = try connect(to: share(other, name: "other"), on: other)
+        #expect(Repository(restic: restic(on: writable)).writeRefusal == nil)
+        writable.disconnect()
     }
 
     @Test func aStopEndsTheWaitForASilentServer() throws {
@@ -284,15 +316,34 @@ struct ShareTests {
         server.freeze()
         #expect(throws: RepositoryError.restic(.stopped, reason: "stop")) {
             try ShareMount.connect(
-                to: share, password: SambaServer.password, in: parent, shouldStop: { "stop" })
+                to: share, password: server.password, in: parent, shouldStop: { "stop" })
         }
         var limits = ShareLimits()
         limits.connecting = 2
-        #expect(throws: ShareProblem.silent) { try connect(to: share, limits: limits) }
+        #expect(throws: ShareProblem.silent) { try connect(to: share, on: server, limits: limits) }
         server.thaw()
         // Nothing turns up later.
         sleep(3)
         #expect(try mounted().isEmpty)
+    }
+
+    /// macOS goes on with a connection that we have given up. If its folder were gone by then, nothing could disconnect it
+    /// again, and there would be one more after every try.
+    @Test func aConnectionThatComesTooLateIsRemovedByTheNextOne() throws {
+        let server = try serve()
+        var limits = ShareLimits()
+        limits.connecting = 3
+        try server.setSlowAfterLogin(true)
+        #expect(throws: ShareProblem.silent) { try connect(to: server, limits: limits) }
+        let folder = try #require(
+            try FileManager.default.subpathsOfDirectory(atPath: parent.path)
+                .first { $0.hasSuffix("/mount") }, "The folder is gone.")
+        try server.setSlowAfterLogin(false)
+        try wait(for: "macOS did not go on, so nothing was tested.") { try !mounted().isEmpty }
+        #expect(try mounted().first?.hasSuffix(folder) == true)
+
+        try connect(to: server).disconnect()
+        try wait(for: "The late connection stayed.") { try mounted().isEmpty }
     }
 
     // MARK: - Never a backup on this Mac
@@ -302,7 +353,7 @@ struct ShareTests {
         let server = try serve()
         var limits = ShareLimits()
         limits.disconnecting = 0
-        let mount = try connect(to: share(server), limits: limits)
+        let mount = try connect(to: server, limits: limits)
         let backup = try startSlowBackup(on: mount)
         // Otherwise it could give up before the folder is gone, and nothing would be tested.
         try #require(try signal(SIGSTOP, toResticOn: mount))
@@ -324,7 +375,7 @@ struct ShareTests {
         let share = try share(server)
         try scratch.createQuickRepository(at: repository.path)
         try scratch.writeRandomFile("source", megabytes: 80)
-        var crashed: ShareMount? = try connect(to: share)
+        var crashed: ShareMount? = try connect(to: share, on: server)
         let mountPoint = try #require(crashed).mountPoint
         let restic = scratch.restic()
         let child = try #require(crashed).start(
@@ -339,7 +390,7 @@ struct ShareTests {
         // Its lock goes and the share stays, as when a program ends without a word.
         crashed = nil
 
-        let next = try connect(to: share)
+        let next = try connect(to: share, on: server)
         try next.look()
         #expect(try mounted() == [next.mountPoint.path])
         try wait(for: "restic did not end.") { child.waitForExit(seconds: 0.1) }
@@ -357,7 +408,7 @@ struct ShareTests {
         let server = try serve()
         try scratch.createQuickRepository(at: repository.path)
         try scratch.write("hello", to: "source/a.txt")
-        var mount = try connect(to: share(server))
+        var mount = try connect(to: server)
         defer { mount.disconnect() }
         let source = scratch.path(of: "source")
         #expect(try restic(on: mount).run(["backup", source], onLine: { _ in }).code == 0)
@@ -365,7 +416,7 @@ struct ShareTests {
 
         let file = repository.appending(path: "snapshots/\(id)")
         try #require(chmod(file.path, 0o600) == 0 && truncate(file.path, 0) == 0)
-        mount = try mount.renewed(password: SambaServer.password)
+        mount = try mount.renewed(password: server.password)
         #expect(throws: RepositoryError.self) {
             try Repository(restic: restic(on: mount)).confirm(snapshotID: id)
         }
@@ -375,7 +426,7 @@ struct ShareTests {
     /// snapshot is fine. Only a check finds it, so the interruption must not go unnoticed.
     @Test func anInterruptionIsNoticedAndACheckFindsWhatIsLost() throws {
         let server = try serve()
-        var mount = try connect(to: share(server))
+        var mount = try connect(to: server)
         defer { mount.disconnect() }
         let backup = try startSlowBackup(on: mount)
         server.kill()
@@ -388,7 +439,7 @@ struct ShareTests {
 
         // Then there is a backup that has lost data.
         guard try backup.exit().code == 0 else { return }
-        mount = try mount.renewed(password: SambaServer.password)
+        mount = try mount.renewed(password: server.password)
         let repository = Repository(restic: restic(on: mount))
         #expect(try repository.snapshots().count == 1)
         #expect {
@@ -409,7 +460,7 @@ struct ShareTests {
         limits.noSign = 30
         limits.stopping = 1
         limits.killing = 1
-        let mount = try connect(to: share(server), limits: limits)
+        let mount = try connect(to: server, limits: limits)
         let backup = try startSlowBackup(on: mount)
         server.freeze()
         defer { server.thaw() }
@@ -434,11 +485,57 @@ struct ShareTests {
         #expect(left.isEmpty)
     }
 
+    /// While macOS disconnects by force, it does not list the share any more, but whoever touches its folder is held up,
+    /// and not even SIGKILL ends that.
+    @Test func disconnectingFromASilentServerHasALimit() throws {
+        let server = try serve()
+        var limits = ShareLimits()
+        limits.disconnecting = 2
+        let mount = try connect(to: server, limits: limits)
+        try mount.makeFolder()
+        server.freeze()
+        defer { server.thaw() }
+        let start = ContinuousClock.now
+        #expect(!mount.disconnect())
+        // Without the limit, it took 47 seconds.
+        #expect(start.duration(to: .now) < .seconds(20))
+        #expect(mount.wasInterrupted)
+        server.thaw()
+        try wait(for: "The share stayed connected.") { try mounted().isEmpty }
+        #expect(FileManager.default.fileExists(atPath: mount.mountPoint.path))
+    }
+
+    /// Otherwise nobody would check a backup whose connection broke when everything seemed to be done.
+    @Test func aNewConnectionKnowsOfAnInterruptionOfTheOldOne() throws {
+        let server = try serve()
+        var limits = ShareLimits()
+        let first = try connect(to: server, limits: limits)
+        let second = try first.renewed(password: server.password)
+        #expect(!second.wasInterrupted)
+        second.disconnect()
+
+        // No time for the normal way, so it is disconnected by force.
+        limits.disconnecting = 0
+        let third = try connect(to: server, limits: limits)
+        let last = try third.renewed(password: server.password)
+        #expect(last.wasInterrupted)
+        last.disconnect()
+    }
+
     // MARK: - scripts/try-share.sh
+
+    /// On a full server, there can be room for the folder but not for the file in it.
+    @Test func theTrialLeavesNoFolderThatItCouldNotMark() throws {
+        let server = try serve(refused: OwnFolder.marker)
+        let mount = try connect(to: server)
+        defer { mount.disconnect() }
+        #expect(throws: (any Error).self) { try OwnFolder().make(on: mount) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: served.path).isEmpty)
+    }
 
     @Test func theTrialRemovesOnlyItsOwnFolder() throws {
         let server = try serve()
-        let mount = try connect(to: share(server))
+        let mount = try connect(to: server)
         defer { mount.disconnect() }
         let own = OwnFolder()
         #expect(try !own.remove(on: mount))
@@ -460,7 +557,7 @@ struct ShareTests {
 
         try ours.write(to: mark)
         // macOS remembers for a while that the file is gone.
-        let next = try mount.renewed(password: SambaServer.password)
+        let next = try mount.renewed(password: server.password)
         defer { next.disconnect() }
         #expect(try own.remove(on: next))
         #expect(

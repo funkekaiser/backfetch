@@ -27,7 +27,7 @@ enum TryShare {
                 lines: String(decoding: input, as: UTF8.self).split(
                     separator: "\n", omittingEmptySubsequences: false
                 ).prefix(4).map(String.init))
-            // First, so that "clean" can still find what a crash leaves on the server.
+            // First, so that "clean" can still sign in after a crash.
             try access.save()
             try trial(access, part, work)
         case "job":
@@ -38,28 +38,52 @@ enum TryShare {
         case "clean":
             try ShareMount.removeLeftovers(in: Trial.parent())
             guard let access = try Access.saved() else { return }
-            do {
-                try Trial.cleanUp(access)
-            } catch {
-                say(
-                    "NOTE   The folder “\(access.folder.name)” may still be on the server. Delete it in Finder. "
-                        + access.hidingNames(in: Trial.words(error)))
-            }
+            // If nothing was made there, we do not sign in again: too many wrong passwords can lock a user out.
+            let hasFolder = FileManager.default.fileExists(atPath: Trial.note(in: work).path)
+            if hasFolder { removeFolder(access, work) }
             try Access.forget()
+        case "disconnect":
+            try disconnect()
         default: throw Unexpected("Use scripts/try-share.sh.")
+        }
+    }
+
+    private static func removeFolder(_ access: Access, _ work: URL) {
+        do {
+            try Trial.cleanUp(access)
+            // For the script: macOS is not still waiting for the server.
+            try Data().write(to: work.appending(path: "server-answers"))
+        } catch {
+            say(
+                "NOTE   The folder “\(access.folder.name)” may still be on the server. Delete it in Finder. "
+                    + access.hidingNames(in: Trial.words(error)))
+        }
+    }
+
+    /// Removes what is still connected. macOS can finish a connection after the program that wanted it is gone, so it looks
+    /// for some time.
+    private static func disconnect() throws {
+        let parent = try Trial.parent()
+        for _ in 0..<10 {
+            try ShareMount.removeLeftovers(in: parent)
+            sleep(1)
+        }
+        guard try ShareMount.connected(in: parent).isEmpty else {
+            throw Unexpected("The shared folder is still connected.")
         }
     }
 
     private static func trial(_ access: Access, _ part: String, _ work: URL) throws {
         let restic = Bundle.main.bundleURL.appending(path: "Contents/Helpers/restic")
         try Trial(
-            access: access, part: part, work: work.appending(path: "work-\(part)"), restic: restic
+            access: access, part: part, work: work.appending(path: "work-\(part)"),
+            note: Trial.note(in: work), restic: restic
         ).run()
     }
 
     /// At once, because somebody is waiting for it.
     static func say(_ text: String) {
-        print(text)
-        fflush(stdout)
+        // In one piece, because two threads speak.
+        FileHandle.standardOutput.write(Data((text + "\n").utf8))
     }
 }

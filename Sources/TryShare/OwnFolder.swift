@@ -8,15 +8,21 @@ struct OwnFolder: Codable, Sendable {
     var id = UUID()
     var name: String { "Backfetch Test \(id.uuidString.prefix(8))" }
 
-    private static let marker = "made-by-backfetch-share-test"
-    /// Somebody may have to answer a question of macOS first.
-    private static let limit: TimeInterval = 5 * 60
+    static let marker = "made-by-backfetch-share-test"
 
     /// Makes it. Fails if there is one with this name.
     func make(on mount: ShareMount) throws {
         let folder = mount.path(of: name)
+        let marker = "\(folder)/\(Self.marker)"
         try run(mount, "/bin/mkdir", ["--", folder])
-        try withMarker { try run(mount, "/bin/cp", ["--", $0, "\(folder)/\(Self.marker)"]) }
+        do {
+            try withMarker { try run(mount, "/bin/cp", ["--", $0, marker]) }
+        } catch {
+            // We have just made it, but without our mark, nobody would know that later.
+            try? run(mount, "/bin/rm", ["-f", "--", marker])
+            try? run(mount, "/bin/rmdir", ["--", folder])
+            throw error
+        }
     }
 
     /// Removes it with everything in it, but only if it has our file with our ID. Returns whether it was there.
@@ -30,7 +36,8 @@ struct OwnFolder: Codable, Sendable {
         }
         try withMarker { marker in
             let result = try mount.run(
-                "/usr/bin/cmp", ["-s", "--", marker, "\(folder)/\(Self.marker)"], limit: Self.limit)
+                "/usr/bin/cmp", ["-s", "--", marker, "\(folder)/\(Self.marker)"],
+                limit: mount.limits.firstLook)
             guard result?.code == 0 else { throw NotOurs(name: name) }
         }
         try run(mount, "/bin/rm", ["-rf", "--", folder])
@@ -38,7 +45,7 @@ struct OwnFolder: Codable, Sendable {
     }
 
     private func run(_ mount: ShareMount, _ program: String, _ arguments: [String]) throws {
-        guard let result = try mount.run(program, arguments, limit: Self.limit) else {
+        guard let result = try mount.run(program, arguments, limit: mount.limits.firstLook) else {
             throw ShareProblem.noFirstAnswer
         }
         guard result.code == 0 else { throw ShareProblem(toolErrors: result.errors) }

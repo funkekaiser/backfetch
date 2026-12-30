@@ -1,5 +1,5 @@
 /// Why a shared folder cannot be used.
-public enum ShareProblem: Error, Equatable, Sendable, CustomStringConvertible {
+public enum ShareProblem: DetailedError, Equatable {
     /// Wrong user name or password.
     case loginRefused
     /// There is no shared folder with this name, or not for this user.
@@ -10,8 +10,6 @@ public enum ShareProblem: Error, Equatable, Sendable, CustomStringConvertible {
     case notOffered
     /// There is no way to the server.
     case notFound
-    /// Any other code of macOS.
-    case other(Int32)
     /// macOS lists another shared folder in our place.
     case otherShare
     /// macOS does not let us use files on servers.
@@ -20,87 +18,116 @@ public enum ShareProblem: Error, Equatable, Sendable, CustomStringConvertible {
     case noFirstAnswer
     /// The server does not let this user write, or not even look.
     case noPermission
+    /// There is no more space on the server, or not for this user.
+    case full
     /// The backup folder is not there.
     case folderMissing
     /// No sign of life for a long time while restic was working.
     case stoppedAnswering
     /// The connection is gone.
     case interrupted
+    /// Anything else, in the words of macOS.
+    case unknown(String)
 
     /// What a code of macOS means when it connects a shared folder.
     ///
-    /// 60 is "timed out", but came within a second for an unknown name, and only after 87 seconds from a server that
-    /// is silent. We do not wait that long, see ``silent``.
-    public init(code: Int32, share: String) {
+    /// 60 is "timed out", but comes within about a second for an unknown name. From a server that is silent, it was seen
+    /// after 60 to 87 seconds.
+    ///
+    /// - Parameter seconds: how long macOS took to say so.
+    public init(code: Int32, share: String, after seconds: Double) {
         self =
             switch code {
             case 80: .loginRefused
-            case 60: .noSuchShare(share)
+            case 60: seconds < 20 ? .noSuchShare(share) : .silent
             case 61: .notOffered
             case 65: .notFound
-            default: .other(code)
+            default: .unknown("macOS could not connect the shared folder (code \(code)).")
             }
     }
 
     /// What it means if one of the small programs of macOS, such as `ls`, cannot use the backup folder.
     public init(toolErrors: String) {
+        func says(_ words: String...) -> Bool { words.contains { toolErrors.contains($0) } }
         self =
-            if toolErrors.contains("Operation not permitted") {
+            if says("Operation not permitted") {
                 .blockedByMacOS
-            } else if toolErrors.contains("Permission denied")
-                || toolErrors.contains("Read-only file system")
-            {
+            } else if says("Permission denied", "Read-only file system") {
                 .noPermission
-            } else if toolErrors.contains("No such file or directory") {
+            } else if says("No space left on device", "Disc quota exceeded") {
+                .full
+            } else if says("No such file or directory") {
                 .folderMissing
-            } else {
+            } else if says(
+                "Input/output error", "Device not configured", "Socket is not connected",
+                "Operation timed out", "Broken pipe", "Connection reset by peer")
+            {
                 .interrupted
+            } else {
+                .unknown(toolErrors.isEmpty ? "There was no message." : toolErrors)
             }
     }
 
-    /// Whether to wait quietly, as for a disk that is not connected: the server is just not there.
-    public var canWait: Bool {
+    /// For the user.
+    public var description: String {
+        let safety =
+            switch self {
+            case .folderMissing, .unknown: Explanation.mayBeHarmed
+            default: Explanation.noHarm
+            }
+        return "\(whatHappened) \(safety) \(whatToDo)"
+    }
+
+    /// The same for setup, when there are no older backups yet.
+    public var textInSetup: String { "\(whatHappened) \(whatToDo)" }
+
+    /// What macOS said.
+    public var details: String? { if case .unknown(let words) = self { words } else { nil } }
+
+    private var whatHappened: String {
         switch self {
-        case .silent, .notOffered, .notFound: true
-        default: false
+        case .loginRefused: "The server did not accept the user name or password."
+        case .noSuchShare(let name):
+            "There is no shared folder “\(name)” on this server, or this user may not open it."
+        case .silent: "The server does not answer. It may be asleep or switched off."
+        case .notOffered: "This computer was found, but it does not offer shared folders."
+        case .notFound: "The server was not found."
+        case .otherShare:
+            "macOS connected another shared folder than the one that was asked for."
+        case .blockedByMacOS: "macOS does not allow Backfetch to use network volumes."
+        case .noFirstAnswer: "macOS or the server did not answer."
+        case .noPermission: "The server does not let this user save files in the shared folder."
+        case .full: "The server is full."
+        case .folderMissing: "The backup folder is no longer in its place."
+        case .stoppedAnswering: "The server stopped answering during the backup."
+        case .interrupted: "The connection to the server was interrupted."
+        case .unknown:
+            "Backfetch could not use the shared folder, and does not know why."
         }
     }
 
-    /// For the user.
-    public var description: String { textInSetup + " Your older backups were not changed." }
-
-    /// The same for setup, when there are no older backups yet.
-    public var textInSetup: String {
+    private var whatToDo: String {
         switch self {
-        case .loginRefused:
-            "The server did not accept the user name or password. Enter them again."
-        case .noSuchShare(let name):
-            "There is no shared folder “\(name)” on this server, or this user may not open it. Check the name."
-        case .silent: "The server does not answer. It may be asleep or switched off."
-        case .notOffered:
-            "This computer was found, but it does not offer shared folders. Turn on file sharing (SMB) there."
+        case .loginRefused: "Enter them again."
+        case .noSuchShare: "Check the name, and on the server what this user may open."
+        case .silent: "Check that it is switched on, and try again."
+        case .notOffered: "Turn on file sharing (SMB) there."
         case .notFound:
-            "The server was not found. Is this Mac in the same network? Also check that Backfetch is allowed in "
-                + "System Settings > Privacy & Security > Local Network."
-        case .other(let code):
-            "macOS could not connect the shared folder (code \(code)). Try to connect it in Finder, with Go > "
-                + "Connect to Server."
-        case .otherShare:
-            "macOS connected another shared folder than the one that was asked for. Check the names of the server and "
-                + "of the shared folder."
+            "Check that this Mac is in the same network, and that Backfetch is allowed in System Settings > "
+                + "Privacy & Security > Local Network."
+        case .otherShare: "Check the names of the server and of the shared folder."
         case .blockedByMacOS:
-            "macOS does not allow Backfetch to use network volumes. Allow it in System Settings > Privacy & "
-                + "Security > Files and Folders."
+            "Allow it in System Settings > Privacy & Security > Files and Folders."
         case .noFirstAnswer:
-            "macOS or the server did not answer. If macOS shows a question about Backfetch, click Allow and try again."
-        case .noPermission:
-            "This user may not save files in the shared folder. Allow writing on the server."
+            "If macOS shows a question about Backfetch, click Allow and try again."
+        case .noPermission: "Allow writing on the server."
+        case .full: "Make room there, but change nothing in the backup folder."
         case .folderMissing:
-            "The backup folder is no longer in its place. If it was moved or renamed, put it back."
-        case .stoppedAnswering:
-            "The server stopped answering during the backup. The next backup connects again by itself."
-        case .interrupted:
-            "The connection to the server was interrupted. The next backup connects again by itself."
+            "If it was moved or renamed, put it back. If it was deleted, add a new backup location in Settings."
+        case .stoppedAnswering, .interrupted: "The next backup connects again by itself."
+        case .unknown:
+            "Try to connect it in Finder, with Go > Connect to Server. If that does not help, ask for help and include "
+                + "the details."
         }
     }
 }

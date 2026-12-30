@@ -10,7 +10,6 @@ final class ShareWatch: Sendable {
         var lastAsked: SuspendingClock.Instant?
         var isSilent = false
         var wasInterrupted = false
-        var space: FullDisk.Space?
     }
     private let state = Mutex(State())
     private let limits: ShareLimits
@@ -20,8 +19,8 @@ final class ShareWatch: Sendable {
     /// Whether the server did not answer for too long. Call it about once a second while restic works. From time to
     /// time it asks again, on a thread of its own, and never twice at the same time.
     ///
-    /// - Parameter ask: waits for the answer, but at most for ``ShareLimits/noSign``. Nil if there was none.
-    func isSilent(asking ask: @escaping @Sendable () -> FullDisk.Space?) -> Bool {
+    /// - Parameter ask: waits for the answer, but at most for ``ShareLimits/noSign``. False if there was none.
+    func isSilent(asking ask: @escaping @Sendable () -> Bool) -> Bool {
         let now = SuspendingClock.now
         let (isSilent, isDue) = state.withLock { state in
             let isDue =
@@ -35,13 +34,12 @@ final class ShareWatch: Sendable {
         return isSilent
     }
 
-    private func record(_ space: FullDisk.Space?, since start: SuspendingClock.Instant) {
+    private func record(_ isThere: Bool, since start: SuspendingClock.Instant) {
         let duration = start.duration(to: .now)
         state.withLock { state in
             state.isAsking = false
-            if let space { state.space = space }
-            if space == nil || duration >= .seconds(limits.slowSign) { state.wasInterrupted = true }
-            if space == nil, duration >= .seconds(limits.noSign) { state.isSilent = true }
+            if !isThere || duration >= .seconds(limits.slowSign) { state.wasInterrupted = true }
+            if !isThere, duration >= .seconds(limits.noSign) { state.isSilent = true }
         }
     }
 
@@ -50,9 +48,6 @@ final class ShareWatch: Sendable {
 
     /// Whether data may be missing at the server that it had already confirmed. Then a check has to follow.
     var wasInterrupted: Bool { state.withLock { $0.wasInterrupted } }
-
-    /// As the server last said it.
-    var space: FullDisk.Space? { state.withLock { $0.space } }
 }
 
 extension FullDisk.Space {

@@ -40,6 +40,8 @@ import Testing
         mount.disconnect()
         #expect(exists(mount.mountPoint))
         #expect(mkdir(mount.backupFolder, 0o700) != 0 && errno == EACCES)
+        // For example by a program that removes empty folders.
+        #expect(rmdir(mount.mountPoint.path) != 0 && errno == EACCES)
 
         // Another connection may not remove it either, also after the program that made it is gone.
         try ShareMount.removeLeftovers(in: parent, limits: limits)
@@ -141,14 +143,14 @@ import Testing
         var asked: Int { state.withLock { $0.asked } }
         func beSilent() { state.withLock { $0.isSilent = true } }
 
-        func ask(limit: TimeInterval) -> FullDisk.Space? {
+        func ask(limit: TimeInterval) -> Bool {
             let isSilent = state.withLock { state in
                 state.asked += 1
                 return state.isSilent
             }
-            guard isSilent else { return .init(free: 1, size: 2) }
+            guard isSilent else { return true }
             Thread.sleep(forTimeInterval: limit)
-            return nil
+            return false
         }
     }
 
@@ -169,7 +171,6 @@ import Testing
             #expect(!watch.isSilent { server.ask(limit: 0) })
             return server.asked >= 3
         }
-        wait { watch.space == .init(free: 1, size: 2) }
         #expect(!watch.wasInterrupted)
     }
 
@@ -189,9 +190,9 @@ import Testing
         var limits = ShareLimits()
         limits.slowSign = 0
         let watch = ShareWatch(limits: limits)
-        #expect(!watch.isSilent { .init(free: 1, size: 2) })
+        #expect(!watch.isSilent { true })
         wait { watch.wasInterrupted }
-        #expect(!watch.isSilent { nil })
+        #expect(!watch.isSilent { false })
     }
 
     @Test func readsTheSpaceOnTheServer() {

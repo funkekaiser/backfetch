@@ -290,18 +290,21 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 - **Our own process never opens anything on the share,** because macOS can hold it up there without a limit. Only children do:
   restic and small programs of macOS. `ShareMount` starts them all, so it knows who is still alive.
 - **The folder where it is mounted** is outside of the home folder, has a new name for each connection, and nobody can write
-  in it. It is removed only if every child has ended and the share is gone. Otherwise it stays, empty, until the Mac is
-  restarted. A restic that has lost its server would make a missing folder again, write the backup to this Mac and end
-  well ([tested](restic-findings.md#shared-folders)).
+  in it. It is removed only if every child has ended and macOS has said that there is no connection: it refused one, or a
+  normal disconnect worked. Otherwise it stays, empty, until the Mac is restarted. A restic that has lost its server would
+  make a missing folder again, write the backup to this Mac and end well. And macOS can finish a connection that we have
+  given up, which nothing could disconnect without its folder ([both tested](restic-findings.md#shared-folders)).
 - **What was written over one connection counts only when it is seen over a new one** (`renewed`), because macOS answers from
   its memory.
 - `ShareWatch` asks the server for its space once a minute, with a child, while restic works. Without an answer for 5
   minutes, restic is stopped. A slow answer, an error that restic had at the server or a share that has to be disconnected by
-  force is an interruption (`wasInterrupted`). After one, only a check can tell whether the server has lost something.
+  force is an interruption (`wasInterrupted`). After one, only a check can tell whether the server has lost something. A new
+  connection takes this over from the old one.
+- **Whether the password is right** is only known if `isLoginConfirmed` says so, because macOS can use another login.
 - **Whoever hangs is killed,** and the share is disconnected by force. Nobody waits for that to finish: macOS goes on with it
   even when we have ended. The next connection does the same for what a crash has left. A lock on the folder tells whether
   somebody still uses it.
-- `ShareProblem` in Core turns the codes of macOS into words and says whether to wait quietly.
+- `ShareProblem` in Core turns the codes of macOS into words.
 
 ## Decisions
 

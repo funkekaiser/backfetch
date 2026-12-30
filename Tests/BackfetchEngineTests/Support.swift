@@ -18,7 +18,15 @@ final class Scratch: Sendable {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
-    deinit { try? FileManager.default.removeItem(at: url) }
+    deinit {
+        // What a shared folder leaves is protected.
+        let shares = url.appending(path: "shares")
+        for path in (try? FileManager.default.subpathsOfDirectory(atPath: shares.path)) ?? []
+        where path.hasSuffix("/mount") {
+            chmod(shares.appending(path: path).deletingLastPathComponent().path, 0o700)
+        }
+        try? FileManager.default.removeItem(at: url)
+    }
 
     func write(_ text: String, to path: String) throws {
         let file = url.appending(path: path)

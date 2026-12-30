@@ -9,25 +9,38 @@ import Synchronization
 /// While the server is silent, whoever touches a file there is held up inside macOS, and not even SIGKILL ends that. So
 /// this process never opens anything on the share. Only children do, and nobody waits for one without a limit.
 ///
-/// **The folder where the share is mounted is only removed when every child has ended.** A restic that is still alive
-/// would make it again, write the backup to this Mac and call that a success. As long as the folder is there, that cannot
-/// happen, because nobody may write in it. So it can stay behind, empty, until the Mac is restarted.
+/// **The folder where the share is mounted is only removed when every child has ended and macOS has said that nothing is
+/// mounted there.** A restic that is still alive would make it again, write the backup to this Mac and call that a success.
+/// As long as the folder is there, that cannot happen, because nobody may write in it. And macOS can still be working on a
+/// connection that we have given up, or on an end by force: without its folder, the share could not be disconnected any
+/// more. So the folder can stay behind, empty, until the Mac is restarted.
 ///
 /// macOS answers from its memory what was written over the same connection, even if the server has lost it. So what
 /// counts has to be seen over a new one, see ``renewed(password:shouldStop:)``.
 package final class ShareMount: Sendable {
     package let share: Destination.Share
     let mountPoint: URL
-    let limits: ShareLimits
+    package let limits: ShareLimits
     private let parent: URL
     private let folder: URL
     /// Held as long as this process uses the share. The system releases it when the process ends, however it ends.
     private let lock: Int32
     private let watch: ShareWatch
 
+    /// What macOS has said.
+    private enum Connection {
+        /// There is none.
+        case none
+        /// Nothing yet, or nothing any more: there can be one now, or later.
+        case unknown
+        case connected
+    }
+
     private struct State {
         /// Those that may still be running.
         var children: [ChildProcess] = []
+        var connection = Connection.none
+        var isLoginConfirmed = false
         var isClosed = false
         var isForced = false
     }
@@ -55,8 +68,8 @@ package final class ShareMount: Sendable {
 
     /// Connects a shared folder. Throws a ``ShareProblem`` if that is not possible.
     ///
-    /// It says nothing about whether macOS lets us use the files, see ``look()``. A wrong password can go unnoticed
-    /// while this Mac is signed in to the same server otherwise, for example in Finder.
+    /// It says nothing about whether macOS lets us use the files, see ``look()``, or whether user and password are right,
+    /// see ``isLoginConfirmed``.
     ///
     /// - Parameters:
     ///   - parent: the folder for all connections.
@@ -92,8 +105,11 @@ package final class ShareMount: Sendable {
         lock = open(folder.path, O_RDONLY | O_CLOEXEC)
         guard lock >= 0 else { throw POSIXFailure("open") }
         // Waits only for somebody who has just looked for leftovers. Nothing is mounted here yet, so that takes no time.
-        guard flock(lock, LOCK_EX) == 0, mkdir(mountPoint.path, 0o500) == 0 else {
-            let failure = POSIXFailure("flock or mkdir")
+        guard flock(lock, LOCK_EX) == 0, mkdir(mountPoint.path, 0o500) == 0,
+            // So that nobody else removes the folder in it by mistake.
+            chmod(folder.path, 0o500) == 0
+        else {
+            let failure = POSIXFailure("flock, mkdir or chmod")
             close(lock)
             throw failure
         }
@@ -115,18 +131,26 @@ package final class ShareMount: Sendable {
             kNetFSMountAtMountDirKey: true, kNetFSSoftMountKey: true,
             kNetFSMountFlagsKey: Int(MNT_DONTBROWSE | MNT_NOSUID | MNT_NODEV),
         ]
+        let storedLogins = StoredLogins.names()
         let answer = ShareAnswer()
+        let start = SuspendingClock.now
+        state.withLock { $0.connection = .unknown }
         var request: AsyncRequestID?
         let code = NetFSMountURLAsync(
             address as CFURL, mountPoint as CFURL, share.user as CFString, password as CFString,
             opening, mounting, &request, Self.answers
         ) { code, _, _ in answer.give(code) }
-        guard code == 0 else { throw ShareProblem(code: code, share: share.share) }
-        let start = SuspendingClock.now
+        guard code == 0 else { throw refusal(code, since: start) }
         while true {
             if let code = answer.wait(seconds: 0.5) {
-                guard code != 0 else { return }
-                throw ShareProblem(code: code, share: share.share)
+                guard code == 0 else { throw refusal(code, since: start) }
+                // If ours was good, macOS has stored it now. If it took another one, that was there before.
+                let isNew = storedLogins.map { StoredLogins.names()?.isSubset(of: $0) == false }
+                state.withLock { state in
+                    state.connection = .connected
+                    state.isLoginConfirmed = isNew ?? false
+                }
+                return
             }
             let reason = shouldStop()
             guard reason != nil || start.duration(to: .now) >= .seconds(limits.connecting) else {
@@ -138,6 +162,13 @@ package final class ShareMount: Sendable {
         }
     }
 
+    /// Remembers that there is no connection.
+    private func refusal(_ code: Int32, since start: SuspendingClock.Instant) -> ShareProblem {
+        state.withLock { $0.connection = .none }
+        return ShareProblem(
+            code: code, share: share.share, after: start.duration(to: .now) / .seconds(1))
+    }
+
     private func checkConnection() throws {
         let found = try Volumes.mounted().filter { $0.mountPoint == mountPoint.path }
         guard found.count == 1, let volume = found.first, volume.type == "smbfs",
@@ -145,13 +176,24 @@ package final class ShareMount: Sendable {
         else { throw ShareProblem.otherShare }
     }
 
+    /// Whether the server has certainly accepted this user with this password.
+    ///
+    /// If it refuses them, macOS tries all logins that it has stored, also those of other users, and does not say so. That
+    /// cannot be turned off. If this one was stored before, for example because the share is open in Finder, nobody knows
+    /// which password was used.
+    package var isLoginConfirmed: Bool { state.withLock { $0.isLoginConfirmed } }
+
     /// Disconnects, and connects anew. Only what is seen over the new connection counts, good news and bad news alike.
+    ///
+    /// The new one also knows whether the old one was interrupted, up to its end. If there is no new one, ask the old one.
     package func renewed(
         password: String, shouldStop: () -> String? = { nil }
     ) throws -> ShareMount {
         disconnect()
-        return try Self.connect(
+        let next = try Self.connect(
             to: share, password: password, in: parent, limits: limits, shouldStop: shouldStop)
+        if wasInterrupted { next.recordInterruption() }
+        return next
     }
 
     // MARK: - Using it
@@ -204,16 +246,13 @@ package final class ShareMount: Sendable {
     /// Why restic has to be stopped, or nil. Ask it about once a second while restic works.
     func reasonToStop() -> String? {
         // Not held by this object, or a question without an answer would keep it.
-        watch.isSilent(asking: { [weak self] in self?.space() })
+        watch.isSilent(asking: { [weak self] in self?.space() != nil })
             ? ShareProblem.stoppedAnswering.description : nil
     }
 
-    /// Whether the connection was interrupted at any time. The server may then have lost data that it had already
-    /// confirmed, and only a check finds that.
+    /// Whether this connection or one before it was interrupted at any time. The server may then have lost data that it had
+    /// already confirmed, and only a check finds that.
     package var wasInterrupted: Bool { watch.wasInterrupted }
-
-    /// The last known space on the server, from the signs of life.
-    package var lastSpace: FullDisk.Space? { watch.space }
 
     func recordInterruption() { watch.recordInterruption() }
 
@@ -272,35 +311,51 @@ package final class ShareMount: Sendable {
     /// - Returns: whether nothing is left of it on this Mac.
     @discardableResult
     package func disconnect(isStopping: Bool = false) -> Bool {
-        let (isFirst, isForced, children) = state.withLock { state in
+        let before = state.withLock { state in
             defer { state.isClosed = true }
-            return (!state.isClosed, state.isForced, state.children)
+            return state
         }
-        guard isFirst else { return false }
+        guard !before.isClosed else { return false }
         defer { flock(lock, LOCK_UN) }
 
         let limit =
-            isForced ? 0 : isStopping ? limits.disconnectingAfterStop : limits.disconnecting
+            before.isForced ? 0 : isStopping ? limits.disconnectingAfterStop : limits.disconnecting
         let end = SuspendingClock.now + .seconds(limit)
-        func remaining() -> TimeInterval {
-            max(0, SuspendingClock.now.duration(to: end) / .seconds(1))
-        }
-
         var haveAllEnded = true
-        for child in children where !child.waitForExit(seconds: remaining()) {
+        for child in before.children where !child.waitForExit(seconds: Self.seconds(until: end)) {
             haveAllEnded = false
         }
-        if !isForced, isMounted {
+        let isGone =
+            switch before.connection {
+            case .none: true
+            case .unknown: false
             // While somebody uses it, macOS would refuse.
-            let unmount = haveAllEnded ? try? Self.unmount(mountPoint, byForce: false) : nil
-            if unmount?.waitForExit(seconds: remaining()) != true || isMounted {
-                unmount?.send(SIGKILL)
-                force()
+            case .connected: haveAllEnded && !before.isForced && unmountNormally(until: end)
             }
+        if !isGone, !before.isForced { force() }
+        // The rule that protects from a backup on this Mac, see above. It is not enough that macOS does not list the share:
+        // while an end by force is under way, it does not do so either, and even `rmdir` would be held up.
+        return haveAllEnded && isGone && Self.removeFolder(folder)
+    }
+
+    /// Whether macOS has said in time that the share is disconnected.
+    private func unmountNormally(until end: SuspendingClock.Instant) -> Bool {
+        guard let child = try? Self.unmount(mountPoint, byForce: false) else { return false }
+        guard child.waitForExit(seconds: Self.seconds(until: end)) else {
+            child.send(SIGKILL)
+            return false
         }
-        // The rule that protects from a backup on this Mac, see above.
-        guard haveAllEnded, !isMounted else { return false }
-        return rmdir(mountPoint.path) == 0 && rmdir(folder.path) == 0
+        return child.exitCode == 0 && !isMounted
+    }
+
+    private static func seconds(until end: SuspendingClock.Instant) -> TimeInterval {
+        max(0, SuspendingClock.now.duration(to: end) / .seconds(1))
+    }
+
+    /// Never with contents. There should be none.
+    private static func removeFolder(_ folder: URL) -> Bool {
+        chmod(folder.path, 0o700) == 0 && rmdir(folder.appending(path: "mount").path) == 0
+            && rmdir(folder.path) == 0
     }
 
     /// Also true if macOS does not say.
@@ -333,9 +388,7 @@ package final class ShareMount: Sendable {
                 let mountPoint = folder.appending(path: "mount")
                 let isMounted = mounted.contains(mountPoint.path)
                 if isOver, !isMounted {
-                    // Never with their contents. There should be none.
-                    rmdir(mountPoint.path)
-                    rmdir(folder.path)
+                    _ = removeFolder(folder)
                 } else if isMounted, let lock = lockIfFree(folder) {
                     if let child = try? unmount(mountPoint, byForce: true) {
                         unmounts.append((child, lock))
@@ -348,11 +401,16 @@ package final class ShareMount: Sendable {
         }
         let end = SuspendingClock.now + .seconds(limits.leftovers)
         for unmount in unmounts {
-            _ = unmount.child.waitForExit(
-                seconds: max(0, SuspendingClock.now.duration(to: end) / .seconds(1)))
+            _ = unmount.child.waitForExit(seconds: seconds(until: end))
             flock(unmount.lock, LOCK_UN)
             close(unmount.lock)
         }
+    }
+
+    /// The folders of all shares that are connected there. Never waits for a server.
+    package static func connected(in parent: URL) throws -> [String] {
+        let parent = try prepared(parent)
+        return try Volumes.mounted().map(\.mountPoint).filter { $0.hasPrefix(parent.path + "/") }
     }
 
     // MARK: - Folders

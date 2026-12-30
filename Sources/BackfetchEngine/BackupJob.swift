@@ -64,9 +64,13 @@ public struct BackupJob: Sendable {
     ///   - shouldStop: asked about once a second, from several threads. A returned reason stops the backup,
     ///     which has then failed. While it waits for its turn, that is no attempt, so the status stays as it was. Once
     ///     there is a snapshot, it only stops the tidy-up, unless the destination no longer answers.
+    ///   - isOnHotspot: whether this Mac is online only through a hotspot. Then a backup to a server or cloud storage does
+    ///     not begin, or stops, and is not a failure. Asked like `shouldStop`. Nil if the user has asked for the backup,
+    ///     who gets it with any connection.
     public func run(
         onProgress: @escaping @Sendable (BackupProgress) -> Void = { _ in },
-        shouldStop: @escaping @Sendable () -> String? = { nil }
+        shouldStop: @escaping @Sendable () -> String? = { nil },
+        isOnHotspot: (@Sendable () -> Bool)? = nil
     ) throws -> Status {
         let asked = now()
         let stop = StopRequest(grace: stopGrace, shouldStop)
@@ -76,14 +80,10 @@ public struct BackupJob: Sendable {
             let progress = ProgressReport(store: store, onProgress: onProgress)
             defer { progress.end() }
             // It can have been removed a moment ago.
-            if case .folder(let folder) = try configuration().destination,
-                case .notConnected? = try? Volumes.locate(folder)
-            {
-                // Without waiting, because there is nothing to wait for.
-                let time = now()
-                return try save(
-                    readStatus(now: time),
-                    with: .init(asked: asked, start: time, end: time, outcome: .waitingForDisk))
+            let destination = try configuration().destination
+            // Without waiting for a turn, because there is nothing to do in it.
+            if let status = try waiting(at: destination, asked: asked, isOnHotspot) {
+                return status
             }
             var line = WaitingLine(saved: saved, id: id, patience: patience)
             let status = try BackupLock.inTurn(
@@ -91,10 +91,43 @@ public struct BackupJob: Sendable {
                 givesWay: { line.givesWay(now: now()) }
             ) {
                 progress.enter(.preparing)
-                return try takeTurn(asked: asked, progress: progress, stop: stop)
+                return try takeTurn(
+                    asked: asked, progress: progress, stop: stop, isOnHotspot: isOnHotspot)
             }
             return try status ?? readStatus(now: now())
         }
+    }
+
+    /// Takes note of it if the destination is away or not to be used now. Otherwise nil.
+    private func waiting(
+        at destination: Destination, asked: Date, _ isOnHotspot: (@Sendable () -> Bool)?
+    ) throws -> Status? {
+        let outcome: Status.Outcome
+        switch destination {
+        case .folder(let folder):
+            guard case .notConnected? = try? Volumes.locate(folder) else { return nil }
+            outcome = .waitingForDisk
+        case .sftp, .s3:
+            guard isOnHotspot?() == true else { return nil }
+            outcome = .waitingForWiFi
+        }
+        let time = now()
+        return try save(
+            readStatus(now: time),
+            with: .init(asked: asked, start: time, end: time, outcome: outcome))
+    }
+
+    /// Why a backup stops when the connection becomes a hotspot. Never shown.
+    private static let hotspot = "It waits for Wi-Fi."
+
+    /// Whether something did not work only because the connection has become a hotspot. The change can also break the
+    /// connection before restic is stopped, and there are many words for that. A cause that is known for sure is a real
+    /// one. Whatever else it was, the next try on Wi-Fi shows it.
+    private static func isHotspot(_ why: Explanation, _ stop: StopRequest) -> Bool {
+        guard stop.now() == hotspot else { return false }
+        if why.words == hotspot { return true }
+        guard let details = why.details else { return false }
+        return [nil, .noConnection].contains(KnownCause(in: details))
     }
 
     /// As the settings are now. The user can have changed them during the wait.
@@ -108,9 +141,20 @@ public struct BackupJob: Sendable {
 
     /// The backup and everything that belongs to it. No other backup runs meanwhile.
     private func takeTurn(
-        asked: Date, progress: ProgressReport, stop: StopRequest
+        asked: Date, progress: ProgressReport, stop: StopRequest,
+        isOnHotspot: (@Sendable () -> Bool)?
     ) throws -> Status {
         let configuration = try configuration()
+        // The connection can have changed during the wait.
+        if let status = try waiting(at: configuration.destination, asked: asked, isOnHotspot) {
+            return status
+        }
+        var stop = stop
+        if let isOnHotspot, !configuration.destination.isDisk {
+            stop = StopRequest(grace: stopGrace) { [stop] in
+                stop.now() ?? (isOnHotspot() ? Self.hotspot : nil)
+            }
+        }
         // Only now, because files can change during the wait.
         let start = now()
         var status = try readStatus(now: start)
@@ -137,7 +181,11 @@ public struct BackupJob: Sendable {
         if case .failed(let reason, let details) = attempt.outcome {
             if let stopReason = stop.now() {
                 // It can also have failed for another reason just before the stop.
-                if reason == stopReason { attempt.outcome = .stopped }
+                if Self.isHotspot(Explanation(reason, details: details), stop) {
+                    attempt.outcome = .waitingForWiFi
+                } else if reason == stopReason {
+                    attempt.outcome = .stopped
+                }
             } else {
                 attempt.outcome = Self.failure(
                     Self.explanation(
@@ -335,7 +383,7 @@ public struct BackupJob: Sendable {
         {
             tidyUp(
                 stoppable, after: backup, configuration, missing: missing, status: &status,
-                attempt: &attempt, progress: progress)
+                attempt: &attempt, progress: progress, stop: stop)
         } else if backup.mustBeFree != nil, status.damage == nil, !backup.suggestsDamage {
             // What failed backups have written could be all that fills the disk, and block every backup until the
             // next tidy-up. No backup is removed. If it fails, the next one tries again.
@@ -393,7 +441,7 @@ public struct BackupJob: Sendable {
     private func tidyUp(
         _ repository: Repository, after backup: FinishedBackup, _ configuration: Configuration,
         missing: () throws -> Int64, status: inout Status, attempt: inout Status.Attempt,
-        progress: ProgressReport
+        progress: ProgressReport, stop: StopRequest
     ) {
         progress.enter(.checking)
         let now = attempt.start
@@ -410,6 +458,8 @@ public struct BackupJob: Sendable {
                     progress.enter(.makingRoom)
                 })
             status.planTidyUp(now: now, inDays: 7)
+        } catch RepositoryError.restic(.stopped, reason: Self.hotspot) {
+            // Still due, with the next backup.
         } catch RepositoryError.restic(.stopped, _) {
             status.recordStoppedTidyUp(
                 now: now, isDamageSuspected: backup.suggestsDamage,
@@ -421,6 +471,8 @@ public struct BackupJob: Sendable {
         } catch let error as RepositoryError where error == .spaceDidNotAppear {
             // Tomorrow it would remove more backups for nothing.
             status.planTidyUp(now: now, problem: Explanation(error), inDays: 7)
+        } catch  where Self.isHotspot(Explanation(error), stop) {
+            // The same.
         } catch {
             var why = Self.explanation(Explanation(error), at: configuration.destination)
             var days = 1.0

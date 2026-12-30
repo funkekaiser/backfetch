@@ -27,6 +27,12 @@ The short version is in the [README](../README.md#what-it-does-not-cover).
 - **A server or storage plan that is full to the last byte.** Then "Restore…" may not work either, because restic cannot
   write its lock there. "Browse Backups in Finder" needs no lock.
 
+## On a phone's hotspot
+
+**Backups to a server or cloud storage wait for Wi-Fi,** also for days. The menu says so, and after a week without a complete
+backup you are reminded. "Back Up Now" makes one all the same. Backfetch relies on macOS to know that a connection is a
+hotspot. It may not notice that with some phones, or with a VPN, and then backs up as usual.
+
 ## Files in iCloud and other clouds
 
 - **Files that are only in iCloud and too large for the free space on this Mac.** To back up a file,

@@ -45,7 +45,7 @@ launchd passes on. A test fails if anything else in the code starts one.
 
 The job starts every hour, at login and when a disk is connected. It backs up if there is a request or if
 `Schedule` says that it is time, and otherwise ends at once. It is also time if the last try was waiting for its disk,
-so connecting it is enough. Without a known ID, `run` ends with an error and never opens a window. After failures it is time after 1, 2, then every 4 hours, counted from the start of the
+so connecting it is enough, or for Wi-Fi. Without a known ID, `run` ends with an error and never opens a window. After failures it is time after 1, 2, then every 4 hours, counted from the start of the
 last try. If that ended less than 5 minutes ago, it is not time yet, so that others get their turn. On mains power it keeps the Mac awake meanwhile. After a stop it ends within 60 seconds, whatever hangs.
 
 **The job, the app and Terminal send each other nothing.** The job writes its state to small files, and the
@@ -136,7 +136,9 @@ window with made-up data, light and dark, without opening one.
    below happens in that turn.
 2. Turn the choice of the user into sources and exclusions, with the names that are in `~/Library` now. If it
    cannot be listed, the backup has failed. Find the destination and open the repository. A disconnected disk
-   ends here as "waiting". Remove stale locks and choose the newest readable snapshot as the parent.
+   ends here as "waiting". So does a server or cloud storage while `Hotspot` says that this Mac is online only through one,
+   unless there was a request. That is looked at before the wait for the turn, right after it, and then about once a
+   second, as another reason to stop. Remove stale locks and choose the newest readable snapshot as the parent.
 3. Scan the sources for iCloud-only files, and for local files that may have changed without restic noticing
    it. If a folder does not answer within 60 seconds, for example because macOS is asking the user about it,
    the backup has failed and names it. A refusal is an answer: the backup goes on, is incomplete and names

@@ -81,6 +81,18 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] Every window with VoiceOver.
 - [ ] Somebody who does not know the app sets it up without help.
 
+## Hotspot
+
+With made-up files and a server or cloud storage. macOS decides what a hotspot is, so only a real phone shows this.
+
+- [ ] iPhone over Wi-Fi: at the next full hour, the menu says "Waiting for Wi-Fi", the dog sleeps, and there is no
+      notification. "Back Up Now" backs up. The same over USB and Bluetooth, and with an Android phone.
+- [ ] Changing from Wi-Fi to the hotspot during an hourly backup: it stops within a minute and waits. The same during one
+      that was started with "Back Up Now": that goes on, or fails if the connection breaks.
+- [ ] Back on Wi-Fi: the next backup starts by itself at the next full hour.
+- [ ] With a cable and the hotspot at the same time, and with a VPN over the hotspot.
+- [ ] A disk is backed up as usual meanwhile, and restoring from the server works.
+
 ## Automatic checks and releases
 
 - [ ] Certificate, key for notarising, and the protected environment `release` are set up.

@@ -62,6 +62,8 @@ backs up to one after the other. During a long first backup, the others wait.
 **Connect a disk at least once a week.** If a location has had no complete backup for longer than that, Backfetch
 reminds you, and then once a week.
 
+**On a phone's hotspot,** backups to servers and cloud storage wait for Wi-Fi. "Back Up Now" does not.
+
 You can add and remove them in the settings, also the oldest and the last one. Each has a recovery sheet of its own, and all
 have the same key. If you remove one, the backups there stay. When you restore, you choose from which one.
 

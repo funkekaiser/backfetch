@@ -11,6 +11,40 @@ struct RealProgramTests {
 
     init() throws { program = try RealProgram() }
 
+    /// "Back Up Now" does not care about the connection. The hourly start does, but only for a server.
+    @Test func onAHotspotAServerWaitsUnlessTheUserAsks() throws {
+        let hotspot = ["BACKFETCH_TEST_HOTSPOT": "1"]
+        func outcome() throws -> Status.Outcome? {
+            let result = try program.run(
+                "run", program.id().uuidString, environment: hotspot)
+            #expect(result.code == 0, "\(result.output)")
+            return try program.status()?.lastAttempt?.outcome
+        }
+        #expect(try outcome() == .complete(vanished: []))
+
+        let key = try #require(
+            SSHHostKey(
+                rawValue:
+                    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH"
+            ))
+        // Nothing listens there.
+        let server = SavedDestination(
+            destination: .sftp(
+                try .init(user: "me", host: "127.0.0.1", port: 1, path: "a", hostKey: key)),
+            repositoryID: "none")
+        try program.saved.change { settings in
+            for old in settings.destinations { settings.remove(old.id) }
+            settings.add(server)
+        }
+        #expect(try outcome() == .waitingForWiFi)
+        try BackupRequest.make(in: program.store())
+        guard case .failed(_, let details?) = try outcome() else {
+            Issue.record("it did not try")
+            return
+        }
+        #expect(KnownCause(in: details) == .noConnection, "\(details)")
+    }
+
     @Test func backUpChangeBackUpAndRestore() async throws {
         #expect(try program.run("cli", "status").output.contains("No backup yet."))
         try program.write("first", to: "Fotos/Köln [1].txt")

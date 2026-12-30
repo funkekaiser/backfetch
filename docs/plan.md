@@ -91,6 +91,19 @@ the home folder, also on another partition or in a disk image that is stored the
 folder. A disconnected disk means "waiting", not "failed", until the last backup is too old. If it is pulled out during a backup, that one has
 failed.
 
+**On a hotspot:** while this Mac is online only through a phone's hotspot, or whatever else macOS calls an expensive
+connection, backups to servers and cloud storage wait, with their clean-up. A first backup could use up the data of a
+whole month. Disks go on as usual, a cable counts before the hotspot, and restoring is never held up.
+
+- The menu says "Waiting for Wi-Fi". Like a disk that is away, that is no problem until the last complete backup is over
+  a week old, or there has been none a week after the location was added.
+- If the connection becomes a hotspot during a backup, that stops and has not failed. If it is noticed only by a broken
+  connection, that is no failure either, unless the reason is certainly another one.
+- "Back Up Now" does not care about it, and there is no setting. If macOS does not say what the connection is, the backup is
+  made.
+- The job looks again every hour, and needs no turn for that. So a server that waits holds up nobody.
+- Low Data Mode changes nothing. It can be on for the Wi-Fi at home, so it would need other words and an own way out.
+
 **When something is in the way:**
 
 - If nobody answers when macOS asks about a folder, the backup has failed after 60 seconds. A refused folder
@@ -292,6 +305,8 @@ Besides those in [limits.md](limits.md):
   downloads iCloud-only files again.
 - Once a problem is solved, such as a disk that was pulled out or a missing connection, the next automatic try can
   still be 4 hours away, or almost 5 after a try that did not begin with the hourly start. "Back up now" does not wait.
+- If every check of a server is cut off by a hotspot, nobody hears of it. The backups themselves are made.
+- If the connection breaks some seconds before the hotspot takes over, that backup counts as failed.
 - A backup that ends while a restore from the same place is running gets no label, so it is kept for good.
 - The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next
   clean-up.

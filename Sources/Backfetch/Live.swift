@@ -45,6 +45,17 @@ enum Live {
         #endif
     }
 
+    /// Tells whether this Mac is online only through a hotspot.
+    static func hotspot() -> @Sendable () -> Bool {
+        #if DEBUG
+            if TestSurroundings.current?.usesRealServices == false {
+                let isOn = ProcessInfo.processInfo.environment["BACKFETCH_TEST_HOTSPOT"] == "1"
+                return { isOn }
+            }
+        #endif
+        return Hotspot().isInUse
+    }
+
     /// In how many seconds the job has to end after a stop. A little sooner than launchd would kill it.
     static var stopLimit: TimeInterval {
         #if DEBUG

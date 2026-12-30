@@ -25,11 +25,12 @@ enum JobStart {
         let store = backend.live(id).store
         let wasRequested = try BackupRequest.take(from: store)
         guard try wasRequested || isDue(store) else { return }
+        let hotspot = wasRequested ? nil : Live.hotspot()
         let job = BackupJob(
             root: backend.root, id: id, secrets: backend.secrets, restic: backend.restic,
             cacheDirectory: backend.cacheDirectory, home: backend.home)
         try Power.keepingAwake("Backfetch is backing up") {
-            _ = try job.run(shouldStop: stop.reason)
+            _ = try job.run(shouldStop: stop.reason, isOnHotspot: hotspot)
         }
     }
 

@@ -784,6 +784,10 @@ private final class RandomHistory {
     private func giveUpDamagedFile() throws {
         switch damage {
         case .missing(let file):
+            // One that was killed may not have come that far.
+            let name = file.split(separator: "/").last ?? ""
+            let (_, lines) = try run(["check", "--no-lock"])
+            if lines.contains(where: { $0.contains("pack \(name): does not exist") }) { return }
             log.append("  \(file) is not needed any more")
             try FileManager.default.removeItem(atPath: scratch.path(of: "away"))
             if let id = file.split(separator: "/").last.map(String.init) { forgetAbout([id]) }

@@ -96,9 +96,21 @@ public enum RestoreResult: Equatable, Sendable {
         guard case .incomplete(let missed, let reason) = self else { return nil }
         let raw = [reason?.details].compactMap { $0 } + missed.compactMap(\.rawReason)
         let causes = raw.lazy.compactMap { KnownCause(in: $0) }
+        // With exFAT or FAT32, a file cannot have a second name (a hard link). Anything else that went wrong is more
+        // important.
+        let isOnlyLinks =
+            !missed.isEmpty && reason?.words != Self.diskIsGone
+            && missed.allSatisfy {
+                $0.reason.hasPrefix("link ")
+                    && $0.reason.hasSuffix(": operation not supported")
+            }
         let advice =
             if reason?.words == Self.diskIsGone {
                 Self.diskIsGone
+            } else if isOnlyLinks {
+                "Some files have several names, and the disk with the new folder can only keep one of them. The names "
+                    + "listed here are missing, but not what is in these files. To get all names, restore to a folder "
+                    + "on this Mac or to a disk formatted for Mac."
             } else if raw.contains(where: FullDisk.isMentioned) {
                 "There was not enough space. Free up some, both on this Mac and on the disk with the new folder, or "
                     + "choose a folder on another disk. Then try again."
@@ -118,7 +130,7 @@ public enum RestoreResult: Equatable, Sendable {
         var details: [String] = []
         for text in raw where details.count < 5 && !details.contains(text) { details.append(text) }
         let warning =
-            if raw.isEmpty {
+            if raw.isEmpty || isOnlyLinks {
                 ""
             } else if missed.isEmpty {
                 "Files in it can be damaged or cut off, even if they look right. "

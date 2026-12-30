@@ -101,6 +101,8 @@ message. The next backup has it, if it is in its place then.
   not fit beside that, Backfetch does not begin and says how much is missing. It stops if other programs take the space
   meanwhile. On another disk, only the files themselves have to fit. Space that macOS could still free by itself, for
   example from local Time Machine snapshots, does not count.
+- **Files with several names (hard links) need a folder on this Mac or a disk formatted for Mac.** On a disk with exFAT or
+  FAT32, only one of the names is restored. Backfetch lists the others.
 
 ## Damage and access
 

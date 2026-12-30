@@ -77,6 +77,35 @@ struct RestoreResultTests {
         #expect(RestoreResult.complete.afterLosingTheDisk == .complete)
     }
 
+    /// Real output for a disk with exFAT, with shorter paths. To try it again, or with another backup, would never help.
+    @Test(arguments: [false, true])
+    func aDiskThatKnowsNoSecondNameIsNotTheFaultOfTheBackup(hasOtherError: Bool) throws {
+        let link = """
+            {"message_type":"error","error":{"message":"link /new/hard/one /new/hard/two: operation not supported"},\
+            "during":"restore","item":"/hard/two"}
+            """
+        let other =
+            #"{"message_type":"error","error":{"message":"read: no"},"during":"restore","item":"/a"}"#
+        let end =
+            #"{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}"#
+        let result = RestoreResult(
+            lines: [link] + (hasOtherError ? [other] : []) + [summary, end], exitCode: 1,
+            target: "/new", absent: [])
+        guard case .incomplete(let missed, _) = result else {
+            Issue.record("expected incomplete, got \(result)")
+            return
+        }
+        #expect(missed.first?.path == "/hard/two")
+        let words = try #require(result.explanation?.words)
+        #expect(words.contains("several names") != hasOtherError)
+        #expect(words.contains("damaged or cut off") == hasOtherError)
+        #expect(words.contains("does not know why") == hasOtherError)
+        #expect(result.explanation?.details?.contains("operation not supported") == true)
+        // The lost disk comes first.
+        let lost = try #require(result.afterLosingTheDisk.explanation?.words)
+        #expect(lost.contains("was disconnected") && !lost.contains("several names"))
+    }
+
     /// Files that were cut off or damaged look like the others.
     @Test func onlyACompleteRestoreGetsThePlainName() {
         let folder = URL(filePath: "/new/Restored", directoryHint: .isDirectory)

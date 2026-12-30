@@ -105,9 +105,9 @@ import Testing
         defer { mount.disconnect() }
         var restic = scratch.restic()
         restic.repository = mount.repository
-        #expect(Repository(restic: restic).isOnDisk)
+        #expect(Repository(restic: restic).folder == mount.backupFolder)
         restic.share = mount
-        #expect(!Repository(restic: restic).isOnDisk)
+        #expect(Repository(restic: restic).folder == nil)
     }
 
     // MARK: - Children

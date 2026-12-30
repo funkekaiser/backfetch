@@ -162,6 +162,18 @@ struct VolumeTests {
         }
     }
 
+    /// The log of the system is open to others, and restic names files.
+    @Test(arguments: [
+        (RepositoryError.restic(.other(1), reason: "secret.txt"), "restic: other(1)"),
+        (.restic(.stopped, reason: "secret.txt"), "restic: stopped"),
+        (.noAnswer(reason: "secret.txt"), "no answer"),
+        (.unexpectedOutput("secret.txt"), "unexpected output"),
+        (.damaged("secret.txt"), "RepositoryError"),
+    ])
+    func publiclyOnlyTheKindOfAFailureIsLogged(error: RepositoryError, kind: String) {
+        #expect(VolumeRepository.kind(of: error) == kind)
+    }
+
     /// macOS asks for a long list in hundreds of parts, and everything else waits while one is made.
     @Test func makesTheListOfAFolderOnlyOnce() {
         let folder = VolumeNode(

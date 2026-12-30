@@ -93,11 +93,10 @@ extension Repository {
     /// What the file consists of. Nil if that part of the backup is damaged.
     private func content(of copy: FileCopy) throws -> [String]? {
         let folder = (copy.file.path as NSString).deletingLastPathComponent
-        let (exit, lines) = try output(
-            ["cat", "--no-lock", "tree", "\(copy.snapshot.id):\(folder)"],
-            timeLimit: Self.browsingLimit)
+        let lines: [String]
         do {
-            try Self.throwIfFailed(exit, lines)
+            lines = try run(
+                ["cat", "--no-lock", "tree", "\(copy.snapshot.id):\(folder)"], Self.browsingLimit)
         } catch RepositoryError.restic(.other, _) {
             // Throws if the destination is gone.
             _ = try snapshotIDs()

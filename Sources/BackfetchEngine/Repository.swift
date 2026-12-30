@@ -77,35 +77,40 @@ public struct Repository: Sendable {
     /// - Parameter id: the full ID. Abbreviations and "latest" are refused.
     @discardableResult
     public func confirm(snapshotID id: String) throws -> Snapshot {
-        let found = try list(["--", id])
+        try confirm(snapshotID: id, timeLimit: shortCommandLimit)
+    }
+
+    private func confirm(snapshotID id: String, timeLimit: TimeInterval) throws -> Snapshot {
+        let found = try list(["--", id], timeLimit)
         guard let snapshot = found.first, found.count == 1, snapshot.id == id else {
             throw RepositoryError.unexpectedOutput("There is no snapshot with the ID \(id).")
         }
         return snapshot
     }
 
-    /// All snapshots that can be read, for choosing a parent, and whether there are others. A damaged one must
+    /// All snapshots that can be read, for choosing a parent, and the IDs of the others. A damaged one must
     /// not stop new backups.
-    func readableSnapshots() throws -> (snapshots: [Snapshot], areSomeUnreadable: Bool) {
+    func readableSnapshots() throws -> (snapshots: [Snapshot], unreadable: [String]) {
         do {
-            return (try snapshots(), false)
+            return (try snapshots(), [])
         } catch RepositoryError.restic(.other, _), RepositoryError.unexpectedOutput,
             RepositoryError.noAnswer
         {
             // Probably one of them is damaged. restic then shows none, or tries for 15 minutes to read
             // it. So they are read one by one. If the destination is gone, this fails as well.
         }
-        let ids = try snapshotIDs()
-        let found = try ids.flatMap { id in
+        var found: [Snapshot] = []
+        var unreadable: [String] = []
+        for id in try snapshotIDs() {
             do {
-                return try list(["--", id], min(30, shortCommandLimit))
+                found.append(try confirm(snapshotID: id, timeLimit: min(30, shortCommandLimit)))
             } catch RepositoryError.restic(.other, _), RepositoryError.unexpectedOutput,
                 RepositoryError.noAnswer
             {
-                return []
+                unreadable.append(id)
             }
         }
-        return (found, found.count < ids.count)
+        return (found, unreadable)
     }
 
     /// The IDs of all snapshots, also of damaged ones.
@@ -334,8 +339,11 @@ public struct Repository: Sendable {
 
     // MARK: - Running restic
 
-    /// Whether the repository is in a folder of this Mac, and not on a server.
-    var isOnDisk: Bool { restic.share == nil && restic.repository.hasPrefix("local:") }
+    /// The folder with the repository, or nil if it is on a server.
+    var folder: String? {
+        let path = restic.repository.trimmingPrefix("local:")
+        return restic.share == nil && path.hasPrefix("/") ? String(path) : nil
+    }
 
     /// Whether the repository is in a folder that we can read but not change. restic would not say
     /// so, but keep trying for 15 minutes to create a lock there.
@@ -343,10 +351,11 @@ public struct Repository: Sendable {
 
     /// Why nothing can be written if it ``isReadOnly``: `EROFS` for the whole disk, `EACCES` only for us.
     var writeRefusal: Int32? {
-        let folder = restic.repository.trimmingPrefix("local:")
         // Our own process never opens anything there.
-        if let share = restic.share { return share.isReadOnly(folder + "/locks") ? EACCES : nil }
-        guard folder.hasPrefix("/"), access(folder + "/locks", W_OK) != 0 else { return nil }
+        if let share = restic.share {
+            return share.isReadOnly(share.backupFolder + "/locks") ? EACCES : nil
+        }
+        guard let folder, access(folder + "/locks", W_OK) != 0 else { return nil }
         let code = errno
         return code == EROFS || code == EACCES ? code : nil
     }
@@ -396,8 +405,9 @@ public struct Repository: Sendable {
         throw RepositoryError.restic(failure, reason: reason)
     }
 
+    /// The output of a command. Throws if it fails.
     @discardableResult
-    private func run(_ arguments: [String], _ timeLimit: TimeInterval? = nil) throws -> [String] {
+    func run(_ arguments: [String], _ timeLimit: TimeInterval? = nil) throws -> [String] {
         let (exit, lines) = try output(arguments, timeLimit: timeLimit)
         try Self.throwIfFailed(exit, lines)
         return lines

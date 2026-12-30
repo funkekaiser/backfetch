@@ -217,26 +217,20 @@ final class VolumeTree: @unchecked Sendable {
         else { return }
         isReadingList = true
         jobs.add(isForContents: false) { [repository, lastAttempt] in
-            let found = try? repository.use { repository in
-                let (snapshots, areSomeUnreadable) = try repository.readableSnapshots()
-                return (snapshots, all: areSomeUnreadable ? try repository.snapshotIDs() : nil)
-            }
+            let found = try? repository.use { try $0.readableSnapshots() }
             // After the list, because a backup saves its result before its label.
             let lastAttempt = lastAttempt()
             return {
                 self.isReadingList = false
                 self.lastList = .now
-                guard let (snapshots, all) = found else { return }
+                guard let (snapshots, unreadable) = found else { return }
                 self.isListOutdated = false
-                let readable = Set(snapshots.map(\.id))
                 // One that has become unreadable stays, and says so when somebody opens it. It must not disappear
                 // without a word, like one that was removed.
-                let unreadable = self.snapshots.filter {
-                    all?.contains($0.id) == true && !readable.contains($0.id)
-                }
-                self.snapshots = snapshots + unreadable
+                let old = self.snapshots.filter { unreadable.contains($0.id) }
+                self.snapshots = snapshots + old
                 self.showBackups(lastAttempt)
-                self.onList(all != nil)
+                self.onList(!unreadable.isEmpty)
             }
         }
     }
@@ -305,9 +299,7 @@ extension Repository {
     func tree(
         in snapshotID: String, folder: String, timeLimit: TimeInterval
     ) throws -> [TreeEntry] {
-        let (exit, lines) = try output(
-            ["cat", "--no-lock", "tree", "\(snapshotID):\(folder)"], timeLimit: timeLimit)
-        try Self.throwIfFailed(exit, lines)
+        let lines = try run(["cat", "--no-lock", "tree", "\(snapshotID):\(folder)"], timeLimit)
         // Warnings can come before or after the one line with the list.
         guard let json = lines.first(where: { $0.hasPrefix("{\"nodes\"") }) else {
             throw RepositoryError.unexpectedOutput(lines.last ?? "")

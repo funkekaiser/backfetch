@@ -12,10 +12,10 @@ struct OpenedBackups: StoredBackups {
 
     func snapshots() async throws -> [Snapshot] {
         try await withRepository { repository in
-            let (snapshots, areSomeUnreadable) = try repository.readableSnapshots()
+            let (snapshots, unreadable) = try repository.readableSnapshots()
             let ours = snapshots.filter(\.isOurs).sorted { $0.time > $1.time }
             // One damaged backup must not keep the user from restoring the others.
-            if areSomeUnreadable { throw UnreadableBackups(others: ours) }
+            if !unreadable.isEmpty { throw UnreadableBackups(others: ours) }
             return ours
         }
     }
@@ -49,7 +49,7 @@ struct OpenedBackups: StoredBackups {
                     do {
                         return try repository.restore(paths, from: snapshotID, into: folder)
                     } catch RepositoryError.restic(.other, let reason?)
-                        where repository.isOnDisk && FullDisk.hasStoppedLock(reason: reason)
+                        where repository.folder != nil && FullDisk.hasStoppedLock(reason: reason)
                     {
                         return try restoreWithoutLock(
                             paths, from: snapshotID, into: folder, repository)

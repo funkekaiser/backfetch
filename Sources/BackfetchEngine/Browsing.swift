@@ -13,9 +13,7 @@ extension Repository {
         guard let folder = ResticPattern.cleanAbsolutePath(folder) else {
             throw RestoreError.invalidPath(folder)
         }
-        let (exit, lines) = try output(
-            ["ls", "--json", "--no-lock", "--", snapshotID, folder], timeLimit: timeLimit)
-        try Self.throwIfFailed(exit, lines)
+        let lines = try run(["ls", "--json", "--no-lock", "--", snapshotID, folder], timeLimit)
         let items: [BackedUpItem]
         do {
             items = try lines.compactMap { try BackedUpItem(line: $0) }

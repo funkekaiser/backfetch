@@ -77,15 +77,6 @@ enum NFSMount {
 
     /// Never waits for the server.
     static func isMounted(_ folder: URL) -> Bool {
-        let count = getfsstat(nil, 0, MNT_NOWAIT)
-        guard count > 0 else { return false }
-        var buffer = Array(repeating: statfs(), count: Int(count) + 16)
-        let size = Int32(buffer.count * MemoryLayout<statfs>.stride)
-        let filled = getfsstat(&buffer, size, MNT_NOWAIT)
-        return buffer.prefix(Int(max(filled, 0))).contains {
-            withUnsafeBytes(of: $0.f_mntonname) {
-                $0.prefix { $0 != 0 }.elementsEqual(folder.path.utf8)
-            }
-        }
+        (try? Volumes.mounted())?.contains { $0.mountPoint == folder.path } ?? false
     }
 }

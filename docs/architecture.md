@@ -289,7 +289,8 @@ from an NFS server without an extension or an administrator, so a small one runs
 - `VolumeServer` answers macOS, `VolumeTree` has the lists of folders, and `VolumeContents` the contents of files.
   All of them share one lock. What needs restic waits without it, and the call is answered later.
 - `VolumeRepository` is the way to the backups. If restic fails, it looks whether the disk is at another place or the keys
-  have changed, and then tries once more with these.
+  have changed, and then tries once more with these. Each failure is in the log of the system, with only its kind visible to
+  everybody, because Finder just says that something cannot be read.
 - `VolumeJobs` runs at most three processes of restic, without a lock on the repository, so that backups and clean-ups
   never wait. Lists come from `restic cat tree`, whose format is internal to restic: `TreeEntry` refuses what it does
   not know, and a test with a real backup fails if it changes.

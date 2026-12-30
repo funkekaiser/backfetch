@@ -292,14 +292,11 @@ public struct BackupJob: Sendable {
         if let code = repository.writeRefusal {
             throw ReadOnlyDestination(isForbidden: code == EACCES)
         }
-        let folder: String? =
-            if case .folder = configuration.destination {
-                String(repository.restic.repository.trimmingPrefix("local:"))
-            } else { nil }
+        let folder = repository.folder
         var stoppable = repository
         stoppable.shouldStop = stop.now
         try stoppable.unlockStale()
-        let (snapshots, areSomeUnreadable) = try stoppable.readableSnapshots()
+        let (snapshots, unreadable) = try stoppable.readableSnapshots()
         let parent = Snapshot.parent(from: snapshots, host: configuration.host, now: start)
 
         // The real time, because it is compared with the dates of files.
@@ -316,7 +313,7 @@ public struct BackupJob: Sendable {
                     progress: progress, stop: stop)
             }
         backup.folder = folder
-        if areSomeUnreadable { backup.suggestsDamage = true }
+        if !unreadable.isEmpty { backup.suggestsDamage = true }
         if backup.suggestsDamage { status.suspectDamage(now: start) }
         switch backup.resticResult {
         case .failed(let reason, let details):

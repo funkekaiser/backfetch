@@ -143,10 +143,10 @@ struct RepositoryTests {
             fi
             """)
         slow.shortCommandLimit = 5
-        let (snapshots, areSomeUnreadable) = try slow.readableSnapshots()
-        #expect(snapshots.map(\.id) == [intact] && areSomeUnreadable)
+        let (snapshots, unreadable) = try slow.readableSnapshots()
+        #expect(snapshots.map(\.id) == [intact] && unreadable == [bad])
         #expect(try scratch.calls(of: "snapshots") == 3)
-        #expect(try !repository.readableSnapshots().areSomeUnreadable)
+        #expect(try repository.readableSnapshots().unreadable.isEmpty)
         #expect(Set(try repository.snapshots().map(\.id)) == [intact, bad])
     }
 

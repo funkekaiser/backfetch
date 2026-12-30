@@ -232,6 +232,7 @@ server.
   - `tccd` shows one question at a time, and the next one waits. For us, that was a question that nobody had answered for a
     day. `sandboxd` passes on the requests for network volumes one after the other, so all others wait behind the first
     that needs an answer. This order was read from the stacks of `tccd`, the log and the code of the system library.
+    Not tested: whether an answer to the question ends the wait at once, and whether a volume can be removed meanwhile.
   - SIGKILL ends such a wait, unlike one for a silent server.
 - **`restic init` needs 5 to 25 seconds** over a share of the same Mac, because it makes 256 folders.
 - **On a full server,** restic tries again and again for more than 6 minutes.

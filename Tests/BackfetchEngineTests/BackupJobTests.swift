@@ -100,6 +100,29 @@ struct BackupJobTests {
         #expect(try scratch.calls(of: "check") == 1 && scratch.calls(of: "forget") == 0)
     }
 
+    /// If only the app noticed, a backup that is cut off again and again would be news each time: the start of the next one
+    /// would hide the one before.
+    @Test func theNextBackupTakesNoteOfOneThatWasCutOff() throws {
+        try setUp()
+        var job = job
+        let first = Date.now - 7200
+        job.now = { first }
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+        try changeStatus { $0.beginTurn(at: first + 3600) }
+        job.now = { first + 7000 }
+        let store = store
+        let seen = Mutex<Status?>(nil)
+        let status = try job.run(onProgress: {
+            if $0.phase == .backingUp {
+                let now = try? store.read(Status.self, from: FileName.status)
+                seen.withLock { $0 = $0 ?? now }
+            }
+        })
+        let before = seen.withLock { $0?.lastAttempt }
+        #expect(before?.outcome == .stopped && before?.start == first + 3600)
+        #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+    }
+
     @Test func aCompleteBackupIsLabelledAndRemembered() throws {
         let repository = try setUp()
         let status = try job.run()

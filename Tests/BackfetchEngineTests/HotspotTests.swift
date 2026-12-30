@@ -56,6 +56,17 @@ extension BackupJobTests {
         #expect(try repository.snapshots().count == 2)
     }
 
+    /// The wait does not hide that the backup before it was cut off, for example by a power cut.
+    @Test func aBackupThatWasCutOffIsNotForgottenOnAHotspot() throws {
+        _ = try setUpServer()
+        let job = try serverJob()
+        _ = try job.run()
+        try changeStatus { $0.beginTurn(at: .now) }
+        let status = try job.run(isOnHotspot: { true })
+        #expect(status.lastAttempt?.outcome == .waitingForWiFi)
+        #expect(status.lastTry?.outcome == .stopped)
+    }
+
     @Test func aDiskDoesNotCareAboutAHotspot() throws {
         try setUp()
         #expect(try job.run(isOnHotspot: { true }).lastAttempt?.outcome == .complete(vanished: []))

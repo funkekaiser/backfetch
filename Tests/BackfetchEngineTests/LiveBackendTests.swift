@@ -48,16 +48,18 @@ struct LiveBackendTests {
         }
     }
 
-    /// A crash or a power cut in the middle of a backup that had its turn after a wait. It no longer waits.
-    @Test(arguments: [.waitingForWiFi, .waitingForDisk] as [Status.Outcome])
-    func aBackupThatWasCutOffDoesNotWait(wait: Status.Outcome) async throws {
+    /// A crash or a power cut in the middle of a backup, whatever came of the one before. It no longer waits, and all is
+    /// not well either.
+    @Test(
+        arguments: [.waitingForWiFi, .waitingForDisk, .complete(vanished: [])] as [Status.Outcome])
+    func aBackupThatWasCutOffIsNoticed(last: Status.Outcome) async throws {
         try test.setUp()
         let time = Date.now - 3600
         var status = Status()
         status.record(.init(start: time - 60, end: time - 50, outcome: .complete(vanished: [])))
         // It became a hotspot during that turn.
         status.beginTurn(at: time)
-        status.record(.init(start: time, end: time + 9, outcome: wait))
+        status.record(.init(start: time, end: time + 9, outcome: last))
         try test.store.write(status, to: FileName.status)
         #expect(try await destination.situation() == .idle(status))
 
@@ -67,8 +69,8 @@ struct LiveBackendTests {
         #expect(situation.status?.lastAttempt?.outcome == .stopped)
         #expect(situation.words(now: .now).hasPrefix("The last backup was stopped before"))
         #expect(situation.needsAttention(now: .now))
-        // The next one waits again.
-        status.record(.init(start: .now, end: .now, outcome: wait))
+        // The next one says how things are.
+        status.record(.init(start: .now, end: .now, outcome: last))
         try test.store.write(status, to: FileName.status)
         #expect(try await destination.situation() == .idle(status))
     }

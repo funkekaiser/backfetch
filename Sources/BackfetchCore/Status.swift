@@ -204,18 +204,19 @@ extension Status {
         return status
     }
 
-    /// Whether a backup had its turn after the wait and nothing is known about what came of it. If none is running, it was
-    /// cut off, for example by a power cut.
-    public func hasTurnAfterWait(now: Date) -> Bool {
-        guard let turnStart, let lastAttempt, lastAttempt.outcome.isWaiting else { return false }
+    /// Whether a backup had its turn after the last attempt and nothing is known about what came of it. If none is
+    /// running, it was cut off, for example by a power cut. False before the first attempt: "No backup yet" says enough.
+    public func hasTurnWithoutResult(now: Date) -> Bool {
+        guard let turnStart, let lastAttempt else { return false }
         // A date in the future means that the clock was wrong.
         return turnStart > lastAttempt.start && turnStart <= now
     }
 
-    /// The same status for the user once such a backup was cut off. It no longer waits, and says so like one that was
-    /// stopped when the Mac was switched off.
-    public func shownAsCutOff(now: Date) -> Status {
-        guard hasTurnAfterWait(now: now), let turnStart else { return self }
+    /// The same status once such a backup was cut off. It counts like one that was stopped when the Mac was switched off.
+    /// The app uses it at once. The next job saves it, or the start of its own turn would hide it, and the same problem
+    /// would be news again after each of them.
+    public func notingCutOff(now: Date) -> Status {
+        guard hasTurnWithoutResult(now: now), let turnStart else { return self }
         var status = self
         status.record(.init(start: turnStart, end: turnStart, outcome: .stopped))
         return status

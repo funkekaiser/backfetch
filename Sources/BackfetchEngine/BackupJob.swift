@@ -211,12 +211,15 @@ public struct BackupJob: Sendable {
         .failed(reason: why.words, details: why.details)
     }
 
+    /// Only for the start of an attempt, because it takes note of a backup before that was cut off.
+    ///
     /// If the file cannot be used, it is kept under another name, and we begin with an empty status, or there
     /// would never be a backup again. The tidy-up is then due, so the repository is checked at once. Known
     /// damage is taken over if at least that can be read, as in a status from another version.
     private func readStatus(now: Date) throws -> Status {
         do {
-            return try store.read(Status.self, from: FileName.status) ?? Status()
+            return (try store.read(Status.self, from: FileName.status) ?? Status())
+                .notingCutOff(now: now)
         } catch is UnreadableFile {
             let record = try? store.read(Status.CheckRecord.self, from: FileName.status)
             let status = record.map(Status.init) ?? Status()

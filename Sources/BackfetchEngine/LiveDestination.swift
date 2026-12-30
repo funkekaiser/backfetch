@@ -32,12 +32,12 @@ public struct LiveDestination: DestinationBackend {
             throw UnreadableStatus(reason: error.details ?? error.reason)
         }
         // It can also have begun just now.
-        if !isRunning, status.hasTurnAfterWait(now: .now) {
+        if !isRunning, status.hasTurnWithoutResult(now: .now) {
             isRunning = try BackupLock.isHeld(in: store)
         }
         guard isRunning else {
             return .idle(
-                status.shownAsCutOff(now: .now).shown(withSizeLimit: destination.sizeLimit))
+                status.notingCutOff(now: .now).shown(withSizeLimit: destination.sizeLimit))
         }
         // It is only for showing, and gone at the end of a backup.
         let progress = try? store.read(BackupProgress.self, from: FileName.progress)

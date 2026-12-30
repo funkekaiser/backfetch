@@ -254,7 +254,7 @@ struct BrowseTests {
     // MARK: With everything real
 
     /// The app with real backups to two locations. The volume is hidden from Finder. GitHub's Macs may not mount one.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] == nil))
+    @Test(.endsHangs, .enabled(if: ProcessInfo.processInfo.environment["CI"] == nil))
     func showsTheBackupsOfTheChosenLocation() async throws {
         let program = try RealProgram()
         _ = try program.addDestination(named: "Second")
@@ -272,6 +272,13 @@ struct BrowseTests {
         #expect(app.browse.work == .done)
         let volume = try #require(mac.openedInFinder.first)
         #expect(volume.lastPathComponent == "Backups on Second")
+        do {
+            try await waitForAccess(to: volume)
+        } catch {
+            // Or removing the folder would hang too.
+            await app.browse.removeAll()
+            throw error
+        }
         let files = FileManager.default
         let day = try #require(try files.contentsOfDirectory(atPath: volume.path).first)
         let time = try #require(

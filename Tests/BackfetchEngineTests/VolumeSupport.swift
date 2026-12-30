@@ -87,7 +87,7 @@ struct MadeUpBackups {
         _ volume: BackupVolume? = nil, _ body: (BackupVolume, URL) async throws -> Void
     ) async throws {
         let volume = volume ?? self.volume()
-        let folder = try await volume.start()
+        let folder = try await volume.startWithAccess()
         do {
             try await body(volume, folder)
         } catch {
@@ -112,6 +112,15 @@ struct MadeUpBackups {
 
     static func names(in folder: URL) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+    }
+}
+
+extension BackupVolume {
+    /// For tests that open something on it. See `waitForAccess()`.
+    func startWithAccess() async throws -> URL {
+        let folder = try await start()
+        try await waitForAccess()
+        return folder
     }
 }
 

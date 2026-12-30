@@ -8,7 +8,8 @@ import Testing
 @testable import BackfetchEngine
 
 /// With the real restic and a real volume, hidden from Finder and in the folder of the test.
-@Suite(.ownThreads, .enabled(VolumeSupport.missing) { await VolumeSupport.isThere() })
+@Suite(
+    .ownThreads, .endsHangs, .enabled(VolumeSupport.missing) { await VolumeSupport.isThere() })
 struct VolumeTests {
     @Test func showsDayThenTimeThenWhat() async throws {
         let backups = try MadeUpBackups()
@@ -268,7 +269,7 @@ struct VolumeTests {
         for number in 1...count { try backups.write("\(number)", to: "Pictures/\(number).jpg") }
         try backups.backUp()
         let volume = backups.volume()
-        let folder = try await volume.start()
+        let folder = try await volume.startWithAccess()
         let pictures = try MadeUpBackups.newest(in: folder).appending(path: "Home Folder/Pictures")
         for number in 1...count {
             #expect(
@@ -292,7 +293,7 @@ struct VolumeTests {
         let backups = try MadeUpBackups()
         try backups.backUp()
         let volume = backups.volume()
-        let folder = try await volume.start()
+        let folder = try await volume.startWithAccess()
         let file = try MadeUpBackups.newest(in: folder)
             .appending(path: "Home Folder/Documents/a.txt")
         let program = Process()
@@ -463,7 +464,7 @@ struct VolumeTests {
         try backups.scratch.write("x", to: "volumes/not ours")
         try await backups.withoutLeftovers(except: ["not ours"]) {
             let volume = backups.volume()
-            let folder = try await volume.start()
+            let folder = try await volume.startWithAccess()
             // The one of a running program stays.
             try VolumeFolder.removeLeftovers(in: backups.volumes)
             #expect(try MadeUpBackups.names(in: folder).count == 1)
@@ -731,7 +732,7 @@ struct VolumeTests {
         backups.runner = try backups.steppingIn(
             #"case "$*" in *" tree "*) touch "$folder/hangs"; exec sleep 600 ;; esac"#)
         let volume = backups.volume()
-        let folder = try await volume.start()
+        let folder = try await volume.startWithAccess()
         let home = try MadeUpBackups.newest(in: folder).appending(path: "Home Folder")
         async let result = onOwnThread { _ in
             open(home.appending(path: "Documents/a.txt").path, O_RDONLY)
@@ -754,7 +755,7 @@ struct VolumeTests {
         backups.runner = try backups.steppingIn(
             #"case "$*" in *" dump "*) touch "$folder/hangs"; exec sleep 600 ;; esac"#)
         let volume = backups.volume(patience: 300)
-        let folder = try await volume.start()
+        let folder = try await volume.startWithAccess()
         let large = try MadeUpBackups.newest(in: folder)
             .appending(path: "Home Folder/Documents/large")
         async let result = onOwnThread { _ in (try? readFile(large)) == nil }

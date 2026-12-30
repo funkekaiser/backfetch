@@ -6,7 +6,8 @@ import Testing
 @testable import BackfetchEngine
 
 /// "Browse Backups in Finder", from the settings to the volume. All volumes are hidden from Finder.
-@Suite(.ownThreads, .enabled(VolumeSupport.missing) { await VolumeSupport.isThere() })
+@Suite(
+    .ownThreads, .endsHangs, .enabled(VolumeSupport.missing) { await VolumeSupport.isThere() })
 struct BrowsingTests {
     private let test: BackupJobTests
     private let backend: LiveBackend
@@ -45,6 +46,7 @@ struct BrowsingTests {
         let volume = try await BackupLock.held(in: store) {
             try await destination.mountBackups()
         }
+        try await volume.waitForAccess()
         let folder = try #require(volume.folder)
         #expect(folder.lastPathComponent == "Backups on \(name)" && !volume.areSomeDamaged)
         let time = try MadeUpBackups.newest(in: folder)
@@ -66,6 +68,7 @@ struct BrowsingTests {
             return
         }
         let volume = try await destination.mountBackups()
+        try await volume.waitForAccess()
         let time = try MadeUpBackups.newest(in: try #require(volume.folder))
         #expect(time.lastPathComponent.hasSuffix(" (incomplete)"))
         let text = String(
@@ -92,6 +95,7 @@ struct BrowsingTests {
         let repository = try test.setUp()
         _ = try test.job.run()
         let volume = try await destination.mountBackups()
+        try await volume.waitForAccess()
         let folder = try #require(volume.folder)
         let time = try MadeUpBackups.newest(in: folder)
         let file = test.scratch.url.appending(path: "new-key")
@@ -118,6 +122,7 @@ struct BrowsingTests {
         try test.makeTidyUpDue()
         #expect(try test.job.run().damage != nil)
         let volume = try await destination.mountBackups()
+        try await volume.waitForAccess()
         #expect(volume.areSomeDamaged)
         let folder = try #require(volume.folder)
         let day = try MadeUpBackups.newest(in: folder).deletingLastPathComponent()

@@ -183,6 +183,7 @@ struct FinderItemTests {
         #expect("/Users/anna".isInside("/Users/anna") && "/Users/anna/a".isInside("/Users/anna"))
         #expect(!"/Users/annabel".isInside("/Users/anna") && !"/Users".isInside("/Users/anna"))
         #expect("/Users".isInside("/"))
+        #expect(!"/\u{FC}/a".isInside("/u\u{308}"))
     }
 }
 

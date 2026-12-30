@@ -12,7 +12,7 @@ public func shown(_ text: String, home: String) -> String {
     // iCloud Drive is in the home folder, so it comes first. Folders of other apps in iCloud have only their
     // technical name, and stay as they are.
     for (folder, name) in [
-        ("\(home)/Library/Mobile Documents/com~apple~CloudDocs", "iCloud Drive"), (home, "~"),
+        ("\(home)/\(ICloudFolder.drive)", "iCloud Drive"), (home, "~"),
     ] {
         var result = ""
         var rest = text[...]

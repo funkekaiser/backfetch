@@ -84,14 +84,10 @@ public struct Configuration: Equatable, Sendable {
         }
         for (index, source) in sources.enumerated() {
             let others = sources.enumerated().filter { $0.offset != index }.map(\.element)
-            if let outer = others.first(where: { Self.contains($0, source) }) {
+            if let outer = others.first(where: source.isInside) {
                 throw InvalidConfiguration("“\(source)” is already part of “\(outer)”.")
             }
         }
-    }
-
-    private static func contains(_ folder: String, _ path: String) -> Bool {
-        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
     }
 }
 

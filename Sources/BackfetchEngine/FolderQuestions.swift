@@ -20,10 +20,9 @@ struct FolderQuestions {
         _ scope: Selection.Scope, shouldStop: () -> String?
     ) throws -> [FolderAccess] {
         let library = "\(home)/Library"
-        let iCloud = "Mobile Documents"
         // The media libraries, the iCloud folders of apps, and the data of apps.
         let deeper =
-            [home, library, "\(library)/\(iCloud)"]
+            [home, library, "\(home)/\(ICloudFolder.all)"]
             + ["Movies", "Music", "Pictures"].map { "\(home)/\($0)" }
         let exclusions = DefaultExclusion.all(home: home).map(\.exclusion)
 
@@ -36,9 +35,11 @@ struct FolderQuestions {
                     path, isListed: isDeeper, shouldStop: shouldStop)
             else { continue }
             result.append(FolderAccess(path: path, answer: answer))
-            let next = folders.filter { path != library || scope == .everything || $0 == iCloud }
-                .map { "\(path)/\($0)" }
-                .filter { folder in !exclusions.contains { $0.matches(folder) } }
+            let next = folders.filter {
+                path != library || scope == .everything || $0 == ICloudFolder.name
+            }
+            .map { "\(path)/\($0)" }
+            .filter { folder in !exclusions.contains { $0.matches(folder) } }
             if isDeeper { waiting += next.sorted(by: >) }
         }
         return result

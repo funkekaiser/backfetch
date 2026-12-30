@@ -17,9 +17,6 @@ public struct Selection: Codable, Equatable, Sendable {
     /// Creates a selection that leaves nothing out.
     public init(scope: Scope = .myFiles) { self.scope = scope }
 
-    /// iCloud Drive, and next to it the iCloud folders of apps.
-    private static let iCloudFolder = "Mobile Documents"
-
     /// Leaves out a file or a folder with everything in it, from the next backup on.
     ///
     /// - Parameters:
@@ -67,7 +64,7 @@ public struct Selection: Codable, Equatable, Sendable {
         var exclusions: [Exclusion] = []
         if scope == .myFiles {
             // A name that cannot be excluded alone is backed up.
-            exclusions = library.filter { $0 != Self.iCloudFolder }
+            exclusions = library.filter { $0 != ICloudFolder.name }
                 .compactMap { try? Self.exclusion(for: "\(home)/Library/\($0)") }
         }
         // Each exclusion is compared with every file, so none is there twice.
@@ -95,7 +92,7 @@ public struct Selection: Codable, Equatable, Sendable {
         func isIn(_ folder: String) -> Bool {
             Exclusion(rawValue: "\(home)/Library/\(folder)")?.matches(path) == true
         }
-        if scope == .myFiles, isIn("*"), !isIn(Self.iCloudFolder) {
+        if scope == .myFiles, isIn("*"), !isIn(ICloudFolder.name) {
             return
                 "It is in the Library folder, which is only backed up if “Everything” is chosen in the settings."
         }

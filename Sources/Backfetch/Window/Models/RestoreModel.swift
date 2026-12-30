@@ -173,8 +173,8 @@ final class RestoreModel {
     func name(of path: String) -> String {
         if path == home { return "Home folder" }
         if path == "/" { return "Everything" }
-        if path == home + "/Library/Mobile Documents" { return "iCloud Drive and apps" }
-        if path == home + "/Library/Mobile Documents/com~apple~CloudDocs" {
+        if path == "\(home)/\(ICloudFolder.all)" { return "iCloud Drive and apps" }
+        if path == "\(home)/\(ICloudFolder.drive)" {
             return "iCloud Drive"
         }
         return (path as NSString).lastPathComponent

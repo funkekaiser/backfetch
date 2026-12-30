@@ -74,7 +74,7 @@ public enum VolumeLayout {
                 Entry(name: "\(homeFolder)\(suffix)", snapshotID: snapshot.id, folder: path),
                 Entry(
                     name: "iCloud Drive\(suffix)", snapshotID: snapshot.id,
-                    folder: "\(path)/Library/Mobile Documents/com~apple~CloudDocs",
+                    folder: "\(path)/\(ICloudFolder.drive)",
                     mayBeMissing: true),
             ]
         }

@@ -25,7 +25,7 @@ public struct DefaultExclusion: Sendable {
     /// can what somebody has put into `.m2/repository` by hand.
     private static let entries: [(path: String, reason: String)] = [
         (".Trash", trash),
-        ("Library/Mobile Documents/com~apple~CloudDocs/.Trash", trash),
+        ("\(ICloudFolder.drive)/.Trash", trash),
         ("Library/Caches", cache),
         ("Library/Containers/*/Data/Library/Caches", cache),
         ("Library/Group Containers/*/Library/Caches", cache),

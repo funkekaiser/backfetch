@@ -177,8 +177,7 @@ extension Selection {
     /// The folders that stand in the way of a complete backup.
     func blocked(in access: [FolderAccess]) -> [FolderAccess] {
         access.filter { folder in
-            folder.answer != .allowed
-                && !leftOut.contains { folder.path == $0 || folder.path.hasPrefix($0 + "/") }
+            folder.answer != .allowed && !leftOut.contains(where: folder.path.isInside)
         }
     }
 }

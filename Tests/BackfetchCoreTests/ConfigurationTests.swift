@@ -14,6 +14,8 @@ struct ConfigurationTests {
 
     @Test func acceptsSeparateSources() throws {
         try configuration(sources: ["/a/b", "/a/bc"], exclusions: ["/a/b/c"]).validate()
+        // For restic, "ü" as one letter and as two are different names.
+        try configuration(sources: ["/\u{FC}", "/u\u{308}/a"]).validate()
     }
 
     @Test(

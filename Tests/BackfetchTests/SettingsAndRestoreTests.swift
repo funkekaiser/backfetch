@@ -6,6 +6,16 @@ import Testing
 
 @MainActor
 struct SettingsModelTests {
+    /// Otherwise a backup would be incomplete without a word before.
+    @Test func aFolderStandsInTheWayUnlessResticLeavesItOut() throws {
+        var selection = Selection()
+        try selection.leaveOut("/Users/a/\u{FC}", home: "/Users/a")
+        let left = FolderAccess(path: "/Users/a/\u{FC}/b", answer: .refused)
+        let other = FolderAccess(path: "/Users/a/u\u{308}/b", answer: .refused)
+        let blocked = selection.blocked(in: [left, other]).map { Array($0.path.utf8) }
+        #expect(blocked == [Array(other.path.utf8)])
+    }
+
     private let backend = TestBackend()
     private let mac = TestMac()
 

@@ -73,11 +73,3 @@ struct FinderItem: Equatable, Sendable {
         return String(cString: real)
     }
 }
-
-extension String {
-    /// Whether this path is the folder or something in it. Compares bytes, as restic does.
-    func isInside(_ folder: String) -> Bool {
-        utf8.elementsEqual(folder.utf8)
-            || utf8.starts(with: (folder.hasSuffix("/") ? folder : folder + "/").utf8)
-    }
-}

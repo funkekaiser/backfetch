@@ -36,11 +36,7 @@ public struct FilesSize: Equatable, Sendable {
     /// The folders whose subfolders are counted one by one. The one around them is too much to leave out, or cannot
     /// be: `~/Library` contains iCloud Drive.
     public static func foldersToSplit(home: String) -> [String] {
-        [
-            "", "/Library", "/Library/Mobile Documents",
-            "/Library/Mobile Documents/com~apple~CloudDocs",
-        ]
-        .map { home + $0 }
+        [home] + ["Library", ICloudFolder.all, ICloudFolder.drive].map { "\(home)/\($0)" }
     }
 
     /// The same after more of ``folders`` were left out, or nil if that has to be measured again.

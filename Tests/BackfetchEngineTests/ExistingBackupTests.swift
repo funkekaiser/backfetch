@@ -303,6 +303,31 @@ struct ExistingBackupTests {
 
     // MARK: - Servers and cloud storage
 
+    /// During a restore from one server, somebody can add another one. With the key of that, the restore would say that
+    /// perhaps somebody else is in the place of the server.
+    @Test func twoServersDoNotTakeEachOthersKey() throws {
+        let setup = fixture.setup()
+        _ = try SSHSetup(folder: fixture.store.folder).publicKey()
+        let folders = try ["A", "B"].map { letter in
+            let hostKey =
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI\(String(repeating: letter, count: 43))"
+            let server = Destination.sftp(
+                try .init(
+                    user: "me", host: "\(letter).example.com", port: 22, path: "a",
+                    hostKey: try #require(SSHHostKey(rawValue: hostKey))))
+            let runner = try setup.connection(to: server, [:]).runner(for: server, password: "x")
+            return (try #require(runner?.workingDirectory), hostKey)
+        }
+        for (folder, hostKey) in folders {
+            let known = folder.appending(path: Destination.SFTP.knownHostsFile)
+            #expect(try String(contentsOf: known, encoding: .utf8).contains(hostKey))
+            // Our own key is in the folder with the settings.
+            let link = folder.appending(path: Destination.SFTP.keyFile)
+            let key = fixture.store.folder.appending(path: Destination.SFTP.keyFile)
+            #expect(link.resolvingSymlinksInPath().path == key.resolvingSymlinksInPath().path)
+        }
+    }
+
     @Test(.enabled(if: Rclone.path != nil, Rclone.missing))
     func restoresFromAServer() async throws {
         try backUpElsewhere()

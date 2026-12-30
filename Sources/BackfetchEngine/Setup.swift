@@ -317,16 +317,18 @@ final class Setup: Sendable {
     }
 
     /// To a place that is not in the list, or not yet.
-    private func connection(
+    func connection(
         to destination: Destination, _ secrets: [String: String]
     ) throws -> Connection {
         var connection = Connection(
             store: installation.root, secrets: TypedSecrets(values: secrets),
             restic: installation.restic, cacheDirectory: installation.cacheDirectory)
-        if case .sftp = destination {
-            // ssh finds the host key of the server there.
+        if case .sftp(let server) = destination {
+            // ssh finds the host key of the server there. Each server has its own, because a restore from one can go on
+            // while another is added.
             connection.store = try JSONStore(
-                folder: installation.root.folder.appending(path: "other-server"))
+                folder: installation.root.folder.appending(
+                    path: "other-server \(server.host) \(server.port)"))
             connection.keyFolder = ".."
         }
         return connection

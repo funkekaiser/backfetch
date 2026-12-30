@@ -19,7 +19,9 @@ struct SnapshotsCommand: AsyncParsableCommand {
 struct RestoreCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "restore", abstract: "Get files and folders back from a backup.",
-        discussion: "They are put into a new folder, so nothing on your Mac is overwritten.")
+        discussion:
+            "They are put into a new folder, so nothing on your Mac is overwritten. macOS first asks for Touch ID or the "
+            + "password of this Mac. \(OwnerCheck.withoutScreen)")
 
     @Argument(help: "The files and folders, with the path that they had.") var paths: [String]
     @Option(help: "A new folder for the restored files. It must not exist yet.") var into: String
@@ -34,6 +36,7 @@ struct RestoreCommand: AsyncParsableCommand {
         let destination = try await from.destination()
         let snapshot = try Self.choose(backup, from: try await destination.readableSnapshots())
         print("Restoring from this backup: \(snapshot.line)")
+        try await Live.confirmRestore()
         let target = URL(filePath: Self.fullPath(into))
         // Whoever ends it with Ctrl-C reads nothing more.
         print(

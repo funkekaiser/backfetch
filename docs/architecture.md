@@ -78,7 +78,9 @@ no new backup starts, and the same hourly repair removes what is left.
 Each has an ID that is made up once. Named after it are its job (`app.backfetch.job.<ID>`), its login in the Keychain, and
 its folder `destinations/<ID>` with the status, the progress, a request, the lock and the host key of its server. The
 recovery key and the SSH key exist once. In Terminal, `status`, `backup` and `stop` are about all destinations. `snapshots`
-and `restore` need `--from <name>` if there are several, and otherwise name them and stop.
+and `restore` need `--from <name>` if there are several, and otherwise name them and stop. `restore` asks for Touch ID or
+the Mac's password once the backup is chosen and before it writes anything, because every program can start it. Over SSH,
+macOS probably cannot ask. The recovery sheet says how to restore with restic there.
 
 **Adding and removing** has one step that decides, which is saving the settings:
 
@@ -115,7 +117,8 @@ in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (
 contains the texts for the questions of macOS, the entitlement for the photo library and all licences. `make licences`
 collects those of restic, of Go and the libraries in it, and of the Swift packages; the licence of a font is put there
 together with the font. The app shows the list that it writes, `credits.json`. `make app` fails, without needing the
-network, if a program, Swift package or font has no licence or the list is out of date. Tests run the real program in a temporary folder,
+network, if a program, Swift package or font has no licence or the list is out of date, or if restic is not signed in the
+way that the app expects. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
 for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, except for the
 made-up data of `--demo`, so none can touch the real settings. They also refuse a folder whose `home` is a link, or is
@@ -353,6 +356,11 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
 | At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
 | A backup that the user has stopped is no alarm in the app, also the very first one, but any other failure is. Only the app remembers that, so after a restart it counts as failed | the job cannot tell "Stop" from a logout |
+| restic is started suspended, and only runs after the check of its signature (`ResticSignature`). Every start with keys goes through `ResticRunner`, also for shared folders | the Keychain gives the recovery key to an app in which only restic was exchanged ([tested](restic-findings.md#macos-permissions-and-keychain)). A file could be exchanged again after a check, a process cannot |
+| That check also refuses a restic that has already used computing time | every program of the user can wake a suspended one. A false one could leave a child that reads the key, and then turn itself into the real restic |
+| Only the signature of the running app decides whether there is a check | builds without a certificate have nothing to compare, and a setting could be changed by the program that the check is against |
+| What restic has to fulfil is found out when the program starts, not when it first needs restic | macOS can no longer say it once the app was updated, and a job can wait for hours for its turn |
+| If the Keychain or the check refuses, Backfetch first looks whether its own file was replaced or removed (`ReplacedApp`) | it then only has to be opened again, and nobody has to type in the key or download anything |
 | `launchctl` and the SSH tools are not started with `Foundation.Process` | its `waitUntilExit` sometimes misses the end and then waits for ever |
 | Whether the app opens at login is in the settings, not only in the file for launchd | a repair could not tell a file that was lost from one that is not wanted |
 | The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |

@@ -23,6 +23,10 @@ New features add their own lines here when they are built.
 - [ ] Hourly backups go on for some days, also after sleep and a restart, and without the app being open.
 - [ ] Notifications appear, for example when a folder is refused.
 - [ ] Showing the recovery key asks for Touch ID or the Mac password.
+- [ ] `backfetch restore` in Terminal asks for them too. After "Cancel" there is no new folder. Over SSH, it ends at once
+      with a message and does not hang.
+- [ ] Replacing the app in Finder with a newer version, once while it is open and once while a backup waits for its turn. If
+      something is refused, the message asks to quit Backfetch and open it again, not to enter the key.
 - [ ] The menu opens and closes quickly, also during a backup.
 - [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
       "Done" work with the keyboard too, and the links open.
@@ -102,6 +106,8 @@ With made-up files and a server or cloud storage. macOS decides what a hotspot i
 
 - [ ] Certificate, key for notarising, and the protected environment `release` are set up.
 - [ ] A first tag makes a signed and notarised draft for both kinds of processor.
+- [ ] With the certificate of the developer account, a copy of the app with another program in place of
+      `Contents/Helpers/restic` refuses it. This was only tried with a self-signed certificate.
 - [ ] The workflow stops, and makes no draft, if the tests, the signature or the notarising fail.
 - [ ] After a release, the version before it says "New version available" in the menu, and "Open Page" shows it.
       After a pre-release, it says nothing.

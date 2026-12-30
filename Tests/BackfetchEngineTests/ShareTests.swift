@@ -401,6 +401,22 @@ struct ShareTests {
         #expect(try mounted().isEmpty)
     }
 
+    /// It is started in another place than for a disk.
+    @Test func anotherProgramInPlaceOfResticNeverRuns() throws {
+        let server = try serve()
+        let mount = try connect(to: server)
+        var restic = try scratch.fakeRestic("touch '\(scratch.path(of: "started"))'")
+        restic.repository = mount.repository
+        restic.share = mount
+        restic.signature = {
+            ResticSignature(requirement: #"identifier "app.backfetch.restic""#)
+        }
+        #expect(throws: ChangedApp.self) { try restic.run(["snapshots"], onLine: { _ in }) }
+        #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "started")))
+        // Nothing is left that would keep it from being disconnected.
+        #expect(mount.disconnect())
+    }
+
     // MARK: - Never a backup that the server has lost
 
     /// Over the same connection, macOS still showed the snapshot from its memory.

@@ -33,7 +33,19 @@ enum Live {
             launchJobs: LaunchJobs(
                 program: app.appending(path: "Contents/MacOS/Backfetch"),
                 folder: .libraryDirectory.appending(path: "LaunchAgents")),
-            home: home, confirmOwner: OwnerCheck.ask)
+            home: home, confirmOwner: { try await OwnerCheck.ask(to: .showKey) })
+    }
+
+    /// Asks the user before Terminal restores something: any program can start the command. Throws if they do not confirm.
+    static func confirmRestore() async throws {
+        #if DEBUG
+            // Never a real question. A test can say what the answer is.
+            if ProcessInfo.processInfo.environment["BACKFETCH_TEST_OWNER_REFUSES"] == "1" {
+                throw OwnerNotConfirmed(.restore, reason: "refused by the test")
+            }
+        #else
+            try await OwnerCheck.ask(to: .restore)
+        #endif
     }
 
     /// Not in a development build, which would ask for permission to show them.

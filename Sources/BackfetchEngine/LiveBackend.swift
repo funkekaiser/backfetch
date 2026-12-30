@@ -52,6 +52,8 @@ public struct LiveBackend: Backend {
         self.launchJobs = launchJobs
         self.home = home
         self.setup = setup
+        // At the start, because it can no longer be found out once the app was updated. Whoever starts restic gets the error.
+        _ = try? ResticSignature.ofThisApp()
     }
 
     /// See ``Backend/destination(_:)``.

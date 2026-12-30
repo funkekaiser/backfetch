@@ -49,6 +49,8 @@ Store, whose sandbox conflicts with backing up the whole home folder.
   folder says so. It does not begin if it would fill the disk of this Mac.
 - Only files that were iCloud-only before the backup are evicted again (the local copy is removed), and only
   once restic has finished them and if they have not changed.
+- restic gets keys only if it is signed with the same certificate as the running app. Builds without a certificate cannot
+  check that.
 - Passwords and keys are never in arguments, logs or settings. The exception is the SSH key: ssh needs a
   file, without a passphrase, because a background job cannot ask for one.
 
@@ -214,7 +216,8 @@ settings controls.
   the list. Whoever goes back and chooses another place begins again with what the settings leave out: the new place may
   have room for everything, and no other page would show what is missing.
 - **The recovery sheet** holds what a restore without this Mac needs, except the login at the storage
-  provider. Showing the key again needs Touch ID or the Mac password. The settings
+  provider. Showing the key again needs Touch ID or the Mac password, and so does `backfetch restore` in Terminal, which
+  therefore probably does not work over SSH. The settings
   first try whether it opens the backups, and refuse to show a wrong one. There is no "change key" button: the
   data stays encrypted with the same inner key, so if somebody else may have the sheet, only new backups with a new key
   help. A further destination gets the key that is there. [removing.md](removing.md) has the steps.

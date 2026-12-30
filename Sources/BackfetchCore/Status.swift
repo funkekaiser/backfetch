@@ -566,6 +566,10 @@ extension Status {
         "This Mac was online through a hotspot. The next backup starts within an hour of being back on Wi-Fi, or at once "
         + "with “Back Up Now”."
 
+    /// Where to go on. For the window that this button opens, it has to be taken out.
+    public static let whereMissedFilesAre =
+        " “Show Missed Files…” in the Backfetch menu says why, and what you can do."
+
     private static func text(
         for attempt: Attempt, now: Date, isDamaged: Bool = false, isBrief: Bool = false
     ) -> String {
@@ -585,7 +589,7 @@ extension Status {
             let others = missed.count > 3 ? " and \(missed.count - 3) more" : ""
             return
                 "The last backup is incomplete (\(age)). Not backed up properly: \(names)\(others)."
-                + " “Show Missed Files…” in the Backfetch menu says why, and what you can do."
+                + whereMissedFilesAre
         case .stopped:
             return
                 "The last backup was stopped before it was finished (\(age)). This happens, for example, when the Mac "

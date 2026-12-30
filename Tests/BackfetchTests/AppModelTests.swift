@@ -427,6 +427,9 @@ struct AppModelTests {
         let model = await model(.idle(status))
         #expect(model.text.contains("Old backups are also not being removed."))
         #expect(model.one.missedFilesText.contains("Make room."))
+        // It stands in the window that this button opens.
+        #expect(model.text.contains("“Show Missed Files…”"))
+        #expect(!model.one.missedFilesText.contains("“Show Missed Files…”"))
     }
 
     @Test func aProblemOfBackfetchItselfKeepsItsRest() async {
@@ -446,6 +449,7 @@ struct AppModelTests {
         let damaged = await model(.idle(status))
         #expect(damaged.one.missedFilesText.contains(Status.damageWarning))
         #expect(!damaged.one.missedFilesText.contains("Data is gone."))
+        #expect(!damaged.one.missedFilesText.contains("“Show Missed Files…”"))
         // The menu only has the most important, and what is copied has everything.
         #expect(damaged.one.isDamaged && damaged.needsAttention)
         #expect(damaged.text == "\(Status.damageWarning) There is no complete backup yet.")

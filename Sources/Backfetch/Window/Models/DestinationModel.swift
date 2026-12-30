@@ -419,7 +419,9 @@ final class DestinationModel: Identifiable {
         let last = state.status.map { "\n\n\($0.lastCompleteText(now: now))." } ?? ""
         // With damage, no backup can be relied on.
         // It says nothing about all other files: restic does not name everything that goes wrong.
-        let others = hasOtherProblem ? "\(details)\n\n" : ""
+        let others =
+            hasOtherProblem
+            ? "\(details.replacing(Status.whereMissedFilesAre, with: ""))\n\n" : ""
         return """
             \(others)\(number) \(files) not backed up properly. Backfetch tries again with the next backup. If one can never be backed up, you can \
             leave it out, and Backfetch no longer warns you about it.\(hasOtherProblem ? "" : last)

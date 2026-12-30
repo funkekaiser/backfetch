@@ -16,7 +16,7 @@ extension BackupJobTests {
         let early = scratch.path(of: "too early")
         var job = job
         // Looks at whatever restic is asked to do after the backup.
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = backup ]; then
               '\(scratch.restic().executable.path)' "$@"

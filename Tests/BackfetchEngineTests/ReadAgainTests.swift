@@ -23,7 +23,7 @@ extension BackupJobTests {
         evict: @escaping @Sendable (URL) -> Void = { _ in }
     ) throws -> BackupJob {
         var job = job
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             """
             overwrite() { printf "$2" | dd of="$1" conv=notrunc 2>/dev/null; }
             overwrite_keeping_time() {

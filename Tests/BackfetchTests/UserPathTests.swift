@@ -207,7 +207,7 @@ struct UserPathTests {
     /// As after an update, when macOS no longer lets the app read it.
     @Test func theKeyIsLostAndEnteredAgain() async throws {
         let key = try await setUp()
-        try backend.secrets.remove(SecretName.recoveryKey)
+        try backend.installation.secrets.remove(SecretName.recoveryKey)
         try await backUp()
         #expect(app.needsAttention && app.text.contains("no longer in the keychain"))
         let settings = SettingsModel(app)

@@ -26,6 +26,12 @@ final class SetupFixture: Sendable {
         }
     }
 
+    func installation(restic: URL? = nil) -> Installation {
+        Installation(
+            root: store, secrets: secrets, restic: restic ?? scratch.restic().executable,
+            cacheDirectory: scratch.url.appending(path: "cache"), home: scratch.path(of: "home"))
+    }
+
     /// Like starting the app again: nothing in memory is left.
     ///
     /// - Parameter allowsAnyDisk: because the folder `disk` is on the disk of the home folder.
@@ -36,19 +42,16 @@ final class SetupFixture: Sendable {
         confirmOwner: @escaping @Sendable () async throws -> Void = {}
     ) -> Setup {
         Setup(
-            root: store, secrets: secrets,
-            restic: restic ?? scratch.restic().executable,
-            cacheDirectory: scratch.url.appending(path: "cache"),
-            home: scratch.path(of: "home"), questions: questions, limit: limit,
+            installation: installation(restic: restic), questions: questions, limit: limit,
             refuseDiskInUse: allowsAnyDisk ? { @Sendable _ in } : nil, confirmOwner: confirmOwner)
     }
 
     /// The app with this setup, also as after a new start.
     func backend(setup: Setup? = nil) -> LiveBackend {
-        LiveBackend(
-            root: store, secrets: secrets, restic: scratch.restic().executable,
-            cacheDirectory: scratch.url.appending(path: "cache"), launchJobs: launchd.jobs,
-            home: scratch.path(of: "home"), setup: setup ?? self.setup())
+        var backend = LiveBackend(
+            installation: installation(), launchJobs: launchd.jobs, confirmOwner: {})
+        backend.setup = setup ?? self.setup()
+        return backend
     }
 
     var savedKey: RecoveryKey {
@@ -88,10 +91,8 @@ final class SetupFixture: Sendable {
         let settings = try #require(try settings())
         return try !settings.destinations.isEmpty
             && settings.destinations.allSatisfy {
-                try saved.connection(
-                    to: $0.id, secrets: secrets, restic: scratch.restic().executable,
-                    cacheDirectory: scratch.url.appending(path: "cache")
-                ).repository(for: settings.configuration(for: $0)) != nil
+                try installation().connection(to: $0.id)
+                    .repository(for: settings.configuration(for: $0)) != nil
             }
     }
 

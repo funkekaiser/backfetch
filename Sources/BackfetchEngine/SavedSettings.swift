@@ -110,18 +110,3 @@ private struct SecretsOfDestination: SecretStore {
     }
     func remove(_ account: String) throws { try all.remove(name(account)) }
 }
-
-extension SavedSettings {
-    /// To a destination in the list.
-    ///
-    /// - Parameter secrets: those of all destinations.
-    func connection(
-        to id: UUID, secrets: any SecretStore, restic: URL, cacheDirectory: URL
-    ) throws -> Connection {
-        var connection = Connection(
-            store: try createStore(of: id), secrets: secrets.entries(of: id), restic: restic,
-            cacheDirectory: cacheDirectory)
-        connection.keyFolder = Self.keyFolder
-        return connection
-    }
-}

@@ -165,7 +165,7 @@ extension BackupJobTests {
         let marker = scratch.path(of: "waiting")
         var job = job
         job.stopGrace = 1
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = \(command) ] \\
               && [ $(grep -cx \(command) '\(scratch.path(of: "calls"))') = \(call) ]; then
@@ -193,7 +193,7 @@ extension BackupJobTests {
         let repository = try setUp()
         let marker = scratch.path(of: "finished")
         var job = job
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = snapshots ] && grep -qx backup '\(scratch.path(of: "calls"))'; then
               touch '\(marker)'
@@ -236,7 +236,7 @@ extension BackupJobTests {
         }
         var job = job
         let marker: String
-        (job.restic, marker) = try resticThatIsStopped(
+        (job.installation.restic, marker) = try resticThatIsStopped(
             after: "'\(scratch.restic().executable.path)' \"$@\"", code: code)
         let outcome = try job.run(shouldStop: {
             FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
@@ -268,7 +268,7 @@ extension BackupJobTests {
                 + #""during":"archival","item":"\#(gone)"}"#
         var job = job
         let marker: String
-        (job.restic, marker) = try resticThatIsStopped(
+        (job.installation.restic, marker) = try resticThatIsStopped(
             after: "echo '\(line)' >&2; '\(scratch.restic().executable.path)' \"$@\"", code: 130)
         let outcome = try job.run(shouldStop: {
             FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
@@ -284,7 +284,7 @@ extension BackupJobTests {
         let repository = try setUp()
         var job = job
         let marker: String
-        (job.restic, marker) = try resticThatIsStopped(
+        (job.installation.restic, marker) = try resticThatIsStopped(
             after: "'\(scratch.restic().executable.path)' \"$@\"", code: 130)
         job.diskSpace = { _ in
             let isFull = FileManager.default.fileExists(atPath: marker)
@@ -300,7 +300,7 @@ extension BackupJobTests {
         let repository = try setUp()
         var job = job
         let marker: String
-        (job.restic, marker) = try resticThatIsStopped(after: "", code: code)
+        (job.installation.restic, marker) = try resticThatIsStopped(after: "", code: code)
         let outcome = try job.run(shouldStop: {
             FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
         }).lastAttempt?.outcome

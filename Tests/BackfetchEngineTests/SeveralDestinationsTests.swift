@@ -100,7 +100,7 @@ struct SeveralDestinationsTests {
             let results = try await withThrowingTaskGroup(of: Status.self) { group in
                 for index in ids.indices {
                     var job = job(index)
-                    job.restic = restic
+                    job.installation.restic = restic
                     group.addTask { [job] in try await onOwnThread { _ in try job.run() } }
                 }
                 return try await group.reduce(into: []) { $0.append($1) }
@@ -245,7 +245,7 @@ struct SeveralDestinationsTests {
     @Test func oneThatHangsHoldsTheOthersUpUntilItIsStopped() async throws {
         let marker = scratch.path(of: "hangs")
         var hanging = job(0)
-        hanging.restic = try scratch.wrappedRestic(
+        hanging.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = backup ]; then
               trap 'exit 130' INT
@@ -524,7 +524,7 @@ struct SeveralDestinationsTests {
         var slow = job(0)
         let marker = scratch.path(of: "slow")
         // As over a slow line: it still finishes its files.
-        slow.restic = try scratch.wrappedRestic(
+        slow.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = backup ]; then
               trap 'sleep 13; touch \(marker)-done; exit 130' INT
@@ -548,7 +548,7 @@ struct SeveralDestinationsTests {
     @Test func aBackupThatDoesNotStopIsKilledInTime() throws {
         let marker = scratch.path(of: "deaf")
         var deaf = job(0)
-        deaf.restic = try scratch.wrappedRestic(
+        deaf.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = backup ]; then
               trap '' INT

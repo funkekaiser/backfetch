@@ -24,7 +24,7 @@ extension BackupJobTests {
     /// - Parameter script: can step in, see ``Scratch/wrappedRestic(_:)``.
     private func serverJob(_ script: String = "") throws -> BackupJob {
         var job = job
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             """
             [ "$1" = --repo ] && shift 2
             while [ "$1" = -o ]; do shift 2; done

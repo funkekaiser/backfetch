@@ -30,17 +30,18 @@ struct BackupJobTests {
 
     var job: BackupJob {
         BackupJob(
-            root: root, id: id, secrets: secrets, restic: scratch.restic().executable,
-            cacheDirectory: scratch.url.appending(path: "cache"), home: source)
+            installation: Installation(
+                root: root, secrets: secrets, restic: scratch.restic().executable,
+                cacheDirectory: scratch.url.appending(path: "cache"), home: source), id: id)
     }
 
     /// The app for the same settings, with a made-up launchd.
     func backend(restic: URL? = nil, launchd: FakeLaunchd? = nil) throws -> LiveBackend {
-        LiveBackend(
-            root: root, secrets: secrets, restic: restic ?? job.restic,
-            cacheDirectory: job.cacheDirectory,
-            launchJobs: try (launchd ?? FakeLaunchd(in: scratch)).jobs, home: source,
-            confirmOwner: {})
+        var installation = job.installation
+        installation.restic = restic ?? installation.restic
+        return LiveBackend(
+            installation: installation,
+            launchJobs: try (launchd ?? FakeLaunchd(in: scratch)).jobs, confirmOwner: {})
     }
 
     /// Does what setup will do, and returns the repository.
@@ -50,7 +51,8 @@ struct BackupJobTests {
         let destination = Destination.folder(
             try Volumes.destination(for: scratch.url.appending(path: "repo")))
         let connection = Connection(
-            store: root, secrets: secrets, restic: job.restic, cacheDirectory: job.cacheDirectory)
+            store: root, secrets: secrets, restic: job.installation.restic,
+            cacheDirectory: job.installation.cacheDirectory)
         let repository = Repository(
             restic: try #require(
                 try connection.runner(for: destination, password: "test-password")))
@@ -87,7 +89,7 @@ struct BackupJobTests {
     @Test func aStatusThatCannotBeSavedDoesNotStopTheBackup() throws {
         let repository = try setUp()
         var job = job
-        job.restic = try scratch.wrappedRestic("")
+        job.installation.restic = try scratch.wrappedRestic("")
         let folder = store.folder.path
         defer { chmod(folder, 0o700) }
         #expect(throws: (any Error).self) {
@@ -141,7 +143,7 @@ struct BackupJobTests {
         // restic does not open an unchanged file again.
         #expect(utimes(refused, nil) == 0)
         var job = job
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = backup ]; then
               '\(scratch.restic().executable.path)' "$@"
@@ -171,7 +173,7 @@ struct BackupJobTests {
         let folder = scratch.path(of: "source/folder")
         let refused = folder + "/file.txt"
         var job = job
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = backup ]; then
               echo '{"message_type":"error","error":{"message":"lstat \(refused): permission denied"},\
@@ -229,7 +231,7 @@ struct BackupJobTests {
         changed.host = "another Mac"
         try save(changed)
         var job = job
-        job.restic = try scratch.wrappedRestic("")
+        job.installation.restic = try scratch.wrappedRestic("")
         #expect(throws: NotSetUp.self) { try job.run() }
         #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "calls")))
         #expect(try repository.snapshots().isEmpty)
@@ -296,7 +298,7 @@ struct BackupJobTests {
         try Data(#"{"lastAttempt":{"new":1},"damage":"pack x does not exist"}"#.utf8)
             .write(to: store.folder.appending(path: FileName.status))
         var job = job
-        job.restic = try scratch.wrappedRestic("[ $command != check ] || exit 1")
+        job.installation.restic = try scratch.wrappedRestic("[ $command != check ] || exit 1")
         let status = try job.run()
         #expect(status.lastAttempt?.outcome == .incomplete(missed: []))
         #expect(status.damage == "pack x does not exist" && status.lastComplete == nil)
@@ -387,7 +389,7 @@ struct BackupJobTests {
         try scratch.setICloudOnly("source/cloud", true)
         try scratch.createSparseFile("source/big", gigabytes: 40)
         var job = job
-        job.restic = try scratch.wrappedRestic("")
+        job.installation.restic = try scratch.wrappedRestic("")
         job.iCloud = .standIn
         job.eviction.system = .standIn
         let outOfSpace = try #require(
@@ -430,7 +432,7 @@ struct BackupJobTests {
         try scratch.write("inside", to: "source/folder/inside.txt")
         let arguments = scratch.path(of: "arguments")
         var job = job
-        job.restic = try scratch.wrappedRestic(
+        job.installation.restic = try scratch.wrappedRestic(
             "if [ $command = backup ]; then printf '%s\\n' \"$@\" > '\(arguments)'; fi")
         job.iCloud = .standIn
         job.eviction.system = .standIn

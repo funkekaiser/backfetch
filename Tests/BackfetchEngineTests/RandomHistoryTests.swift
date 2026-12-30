@@ -206,8 +206,8 @@ private final class RandomHistory {
         restic = scratch.restic()
         let secrets = InMemorySecretStore()
         try secrets.add("test-password", for: SecretName.recoveryKey)
-        job = BackupJob(
-            root: settings.root, id: id, secrets: secrets,
+        let installation = Installation(
+            root: settings.root, secrets: secrets,
             // Every call leaves a line. "control" is what goes wrong this time.
             restic: try scratch.fakeRestic(
                 """
@@ -225,6 +225,7 @@ private final class RandomHistory {
                 """
             ).executable,
             cacheDirectory: scratch.url.appending(path: "cache"), home: scratch.path(of: "home"))
+        job = BackupJob(installation: installation, id: id)
         job.iCloud = .standIn
         job.eviction = .standIn()
         // In the past, all files are newer than the last backup, and are read again each time. In the

@@ -3,55 +3,29 @@ import Foundation
 
 /// Does what ``Backend`` describes, on this Mac.
 public struct LiveBackend: Backend {
-    /// Our own folder, with the settings.
-    public let root: JSONStore
-    /// Where the recovery key and the logins are.
-    public let secrets: any SecretStore
-    /// The restic program.
-    public var restic: URL
-    /// restic's cache.
-    public var cacheDirectory: URL
+    /// What it works with.
+    public var installation: Installation
     /// Starts and stops the backups.
     public var launchJobs: LaunchJobs
-    /// The full path of the home folder.
-    public let home: String
     /// The same one in all copies of this value, because it remembers the destination between two steps.
-    let setup: Setup
+    var setup: Setup
     /// Where the volumes with the backups are mounted.
     var volumes = BackupVolume.usualParent
     /// Tests must not open anything in Finder.
     var hidesVolumes = false
 
-    var saved: SavedSettings { SavedSettings(root: root) }
+    var saved: SavedSettings { installation.saved }
 
     /// Creates a value. Nothing is started yet.
     ///
     /// - Parameter confirmOwner: returns if the user may see the recovery key, see ``OwnerCheck``.
     public init(
-        root: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
-        launchJobs: LaunchJobs, home: String,
+        installation: Installation, launchJobs: LaunchJobs,
         confirmOwner: @escaping @Sendable () async throws -> Void
     ) {
-        self.init(
-            root: root, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
-            launchJobs: launchJobs, home: home,
-            setup: Setup(
-                root: root, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory,
-                home: home, confirmOwner: confirmOwner))
-    }
-
-    /// For tests.
-    init(
-        root: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
-        launchJobs: LaunchJobs, home: String, setup: Setup
-    ) {
-        self.root = root
-        self.secrets = secrets
-        self.restic = restic
-        self.cacheDirectory = cacheDirectory
+        self.installation = installation
         self.launchJobs = launchJobs
-        self.home = home
-        self.setup = setup
+        setup = Setup(installation: installation, confirmOwner: confirmOwner)
         // At the start, because it can no longer be found out once the app was updated. Whoever starts restic gets the error.
         _ = try? ResticSignature.ofThisApp()
     }
@@ -163,7 +137,7 @@ public struct LiveBackend: Backend {
 
     /// Only for a destination that is off the list. The folder last, because it is all that tells the next try.
     private func forget(_ id: UUID) throws {
-        let secrets = secrets.entries(of: id)
+        let secrets = installation.secrets.entries(of: id)
         for name in [SecretName.s3KeyID, SecretName.s3Secret] { try secrets.remove(name) }
         try saved.removeFolder(of: id)
     }
@@ -248,12 +222,12 @@ public struct LiveBackend: Backend {
 
     /// See ``Backend/sheetReminder()``.
     public func sheetReminder() async throws -> SheetReminder? {
-        try root.read(SheetReminder.self, from: FileName.sheetReminder)
+        try installation.root.read(SheetReminder.self, from: FileName.sheetReminder)
     }
 
     /// See ``Backend/save(_:)``.
     public func save(_ reminder: SheetReminder) async throws {
-        try root.write(reminder, to: FileName.sheetReminder)
+        try installation.root.write(reminder, to: FileName.sheetReminder)
     }
 
     /// If it cannot be saved, the question only comes too early. That must not get in the way of the sheet.
@@ -261,7 +235,7 @@ public struct LiveBackend: Backend {
     /// With several destinations, the question is about all sheets, so having seen one is no answer.
     func beginYear() {
         guard (try? saved.current())?.destinations.count == 1 else { return }
-        try? root.write(SheetReminder(seen: .now), to: FileName.sheetReminder)
+        try? installation.root.write(SheetReminder(seen: .now), to: FileName.sheetReminder)
     }
 
     /// See ``Backend/removeOldVolumes()``.

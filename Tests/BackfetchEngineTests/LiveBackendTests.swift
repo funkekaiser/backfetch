@@ -434,7 +434,8 @@ struct LiveBackendTests {
         _ = try test.job.run()
         var backend = backend
         // Slow enough to be seen.
-        backend.restic = try test.scratch.wrappedRestic(#"set -- --limit-download 30000 "$@""#)
+        backend.installation.restic = try test.scratch.wrappedRestic(
+            #"set -- --limit-download 30000 "$@""#)
         let id = try #require(try await backend.live(test.id).snapshots().first).id
         let seen = Mutex<[RestoreProgress]>([])
         let target = test.scratch.url.appending(path: "restored")
@@ -468,7 +469,8 @@ struct LiveBackendTests {
         try test.scratch.writeRandomFile("source/large", megabytes: 60)
         _ = try test.job.run()
         var backend = backend
-        backend.restic = try test.scratch.wrappedRestic(#"set -- --limit-download 10000 "$@""#)
+        backend.installation.restic = try test.scratch.wrappedRestic(
+            #"set -- --limit-download 10000 "$@""#)
         let id = try #require(try await backend.live(test.id).snapshots().first).id
         let seen = Mutex<[Bool]>([])
         _ = try await backend.live(test.id).restore(
@@ -484,7 +486,7 @@ struct LiveBackendTests {
         try test.setUp()
         var backend = backend
         let marker = test.scratch.path(of: "waiting")
-        backend.restic = try test.scratch.wrappedRestic(
+        backend.installation.restic = try test.scratch.wrappedRestic(
             """
             if [ $command = snapshots ]; then
               trap 'exit 130' INT

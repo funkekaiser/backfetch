@@ -50,7 +50,7 @@ extension BackupJobTests {
         _ hour: Double, _ script: String = "", _ change: (inout BackupJob) -> Void = { _ in }
     ) throws -> Status {
         var job = job
-        job.restic = try scratch.wrappedRestic("export RESTIC_PACK_SIZE=4\n" + script)
+        job.installation.restic = try scratch.wrappedRestic("export RESTIC_PACK_SIZE=4\n" + script)
         let time = Self.start + hour * 3600
         job.now = { time }
         if hour == 0 { try changeStatus { $0.planTidyUp(now: time, inDays: 7) } }

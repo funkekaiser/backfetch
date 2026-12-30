@@ -20,7 +20,7 @@ struct TryOutTests {
 
     @Test func hasNamesOfItsOwn() throws {
         let backend = try backend(in: folder)
-        let secrets = try #require(backend.secrets as? KeychainStore)
+        let secrets = try #require(backend.installation.secrets as? KeychainStore)
         #expect(secrets.service == "app.backfetch.try-out")
         #expect(secrets.service != KeychainStore().service)
         #expect(backend.launchJobs.name == "app.backfetch.try-out")
@@ -30,8 +30,9 @@ struct TryOutTests {
                 "BACKFETCH_TEST_FOLDER": folder.path, "BACKFETCH_TEST_REAL_SERVICES": "1",
             ])
         for place in [
-            backend.root.folder, backend.cacheDirectory, backend.launchJobs.folder,
-            backend.launchJobs.program, URL(filePath: backend.home),
+            backend.installation.root.folder, backend.installation.cacheDirectory,
+            backend.launchJobs.folder,
+            backend.launchJobs.program, URL(filePath: backend.installation.home),
         ] {
             #expect(place.path.hasPrefix("\(folder.path)/"))
         }
@@ -50,7 +51,7 @@ struct TryOutTests {
     /// The tests must not use the real Keychain and launchd by mistake.
     @Test func testsKeepTheirStandIns() throws {
         let backend = try program.backend()
-        #expect(!(backend.secrets is KeychainStore))
+        #expect(!(backend.installation.secrets is KeychainStore))
         #expect(backend.launchJobs.launchctl == folder.appending(path: "launchctl"))
     }
 
@@ -71,7 +72,7 @@ struct TryOutTests {
 
         try files.removeItem(at: home)
         try files.createDirectory(at: home, withIntermediateDirectories: false)
-        #expect(try backend(in: folder).home == home.path)
+        #expect(try backend(in: folder).installation.home == home.path)
     }
 
     /// With made-up accounts, because the real home folder has another name.

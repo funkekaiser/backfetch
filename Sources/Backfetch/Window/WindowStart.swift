@@ -19,7 +19,8 @@ enum WindowStart {
             let backend = try Live.backend()
             run(
                 backend: backend,
-                mac: RealMac(home: backend.home, showsNotifications: Live.showsNotifications),
+                mac: RealMac(
+                    home: backend.installation.home, showsNotifications: Live.showsNotifications),
                 newVersion: NewVersion(current: AppVersion.number))
         } catch {
             // Without its folder it can do nothing, not even show how things are.

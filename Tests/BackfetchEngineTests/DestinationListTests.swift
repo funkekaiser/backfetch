@@ -592,10 +592,7 @@ struct DestinationListTests {
         let old = try await add(0)
         let backend = open()
         func backUp(to id: UUID) throws -> Status {
-            try BackupJob(
-                root: fixture.store, id: id, secrets: fixture.secrets, restic: backend.restic,
-                cacheDirectory: backend.cacheDirectory, home: backend.home
-            ).run()
+            try BackupJob(installation: backend.installation, id: id).run()
         }
         #expect(try backUp(to: old).lastAttempt?.outcome == .complete(vanished: []))
         let new = try await add(1)

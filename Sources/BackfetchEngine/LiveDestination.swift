@@ -189,9 +189,7 @@ public struct LiveDestination: DestinationBackend {
         // First, so that no folder is made for one that is not in the list.
         let (settings, destination) = try saved.listed(id)
         return OpenedBackups(
-            connection: try saved.connection(
-                to: id, secrets: backend.secrets, restic: backend.restic,
-                cacheDirectory: backend.cacheDirectory),
+            connection: try backend.installation.connection(to: id),
             mayLock: true, configuration: settings.configuration(for: destination))
     }
 }

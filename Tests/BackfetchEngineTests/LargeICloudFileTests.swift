@@ -22,7 +22,7 @@ extension BackupJobTests {
 
     private func smallMac() throws -> BackupJob {
         var job = job
-        job.restic = try scratch.wrappedRestic("")
+        job.installation.restic = try scratch.wrappedRestic("")
         job.iCloud = .standIn
         job.eviction = .standIn()
         job.freeSpace = { DownloadPlan.floor + 500 }
@@ -176,7 +176,7 @@ extension BackupJobTests {
         #expect(try roomy.run().lastAttempt?.outcome == .complete(vanished: []))
         try overwriteKeepingTime(scratch.path(of: "source/one.txt"), "two")
         var small = try smallMac()
-        small.restic = try scratch.wrappedRestic(
+        small.installation.restic = try scratch.wrappedRestic(
             "if [ $command = rewrite ]; then echo 'Fatal: damaged' >&2; exit 1; fi")
         #expect(try missed(try small.run()).map(\.path) == [scratch.path(of: "source/large")])
         #expect(try scratch.calls(of: "rewrite") == 1)
@@ -270,7 +270,7 @@ extension BackupJobTests {
         roomy.freeSpace = { DownloadPlan.floor + 1_000_000 }
         _ = try roomy.run()
         var small = try smallMac()
-        small.restic = try scratch.wrappedRestic(
+        small.installation.restic = try scratch.wrappedRestic(
             "if [ $command = ls ]; then echo 'Fatal: tree is damaged' >&2; exit 1; fi")
         #expect(try missed(try small.run()).map(\.path) == [scratch.path(of: "source/large")])
         #expect(try filesInSnapshot(repository) == bytes(["one.txt"]))
@@ -282,7 +282,7 @@ extension BackupJobTests {
         try createLargeFile("large")
         let marker = scratch.path(of: "waiting")
         var small = try smallMac()
-        small.restic = try scratch.wrappedRestic(
+        small.installation.restic = try scratch.wrappedRestic(
             """
             if [ $command = ls ]; then
               trap 'exit 130' INT

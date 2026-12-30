@@ -46,7 +46,7 @@ final class RealProgram: Sendable {
         try writeScript(Self.launchd, to: "launchctl")
         if !isSetUp { return }
         try write("one", to: "one.txt")
-        try backend().secrets.add("test-password", for: SecretName.recoveryKey)
+        try backend().installation.secrets.add("test-password", for: SecretName.recoveryKey)
         var settings = BackupSettings(
             host: try ThisMac.id(), sources: [source.path], exclusions: [])
         settings.add(

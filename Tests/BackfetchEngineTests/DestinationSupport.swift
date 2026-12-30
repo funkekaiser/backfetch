@@ -40,8 +40,9 @@ extension Scratch {
                 host: try ThisMac.id(),
                 sources: [source], exclusions: []), id: id)
         let job = BackupJob(
-            root: root, id: id, secrets: secrets, restic: restic().executable,
-            cacheDirectory: url.appending(path: "cache"), home: path(of: "home"))
+            installation: Installation(
+                root: root, secrets: secrets, restic: restic().executable,
+                cacheDirectory: url.appending(path: "cache"), home: path(of: "home")), id: id)
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
         try write("second, and longer", to: "source/ü.txt")
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))

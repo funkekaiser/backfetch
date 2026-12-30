@@ -26,14 +26,16 @@ enum Live {
     private static func realBackend() throws -> LiveBackend {
         let app = Bundle.main.bundleURL
         return LiveBackend(
-            root: try JSONStore(folder: .applicationSupportDirectory.appending(path: "Backfetch")),
-            secrets: KeychainStore(),
-            restic: app.appending(path: "Contents/Helpers/restic"),
-            cacheDirectory: .cachesDirectory.appending(path: "Backfetch"),
+            installation: Installation(
+                root: try JSONStore(
+                    folder: .applicationSupportDirectory.appending(path: "Backfetch")),
+                secrets: KeychainStore(),
+                restic: app.appending(path: "Contents/Helpers/restic"),
+                cacheDirectory: .cachesDirectory.appending(path: "Backfetch"), home: home),
             launchJobs: LaunchJobs(
                 program: app.appending(path: "Contents/MacOS/Backfetch"),
                 folder: .libraryDirectory.appending(path: "LaunchAgents")),
-            home: home, confirmOwner: { try await OwnerCheck.ask(to: .showKey) })
+            confirmOwner: { try await OwnerCheck.ask(to: .showKey) })
     }
 
     /// Asks the user before Terminal restores something: any program can start the command. Throws if they do not confirm.
@@ -105,12 +107,13 @@ enum Live {
             try checkHome()
             let root = try JSONStore(folder: folder.appending(path: "Application Support"))
             return LiveBackend(
-                root: root,
-                secrets: usesRealServices
-                    ? KeychainStore(service: Self.tryOutName) : TestSecrets(store: root),
-                restic: folder.appending(path: "restic"),
-                cacheDirectory: folder.appending(path: "cache"),
-                launchJobs: launchJobs, home: home, confirmOwner: {})
+                installation: Installation(
+                    root: root,
+                    secrets: usesRealServices
+                        ? KeychainStore(service: Self.tryOutName) : TestSecrets(store: root),
+                    restic: folder.appending(path: "restic"),
+                    cacheDirectory: folder.appending(path: "cache"), home: home),
+                launchJobs: launchJobs, confirmOwner: {})
         }
 
         private var launchJobs: LaunchJobs {

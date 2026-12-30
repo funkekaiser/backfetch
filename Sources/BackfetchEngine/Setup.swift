@@ -9,13 +9,7 @@ import Synchronization
 /// Until ``finishSetup(keyGroups:selection:sizeLimit:)``, only the keychain remembers anything. So a setup that was broken
 /// off begins again, and finds its empty repository by the key that opens it.
 public final class Setup: Sendable {
-    /// Our own folder.
-    private let root: JSONStore
-    /// Those of all destinations.
-    private let secrets: any SecretStore
-    private let restic: URL
-    private let cacheDirectory: URL
-    private let home: String
+    private let installation: Installation
     private let questions: FolderQuestions
     private let confirmOwner: @Sendable () async throws -> Void
     /// Throws if the folder is on the disk of the home folder or of a destination in the list.
@@ -39,34 +33,25 @@ public final class Setup: Sendable {
     /// Creates a value. Nothing is started yet.
     ///
     /// - Parameters:
-    ///   - root: our own folder.
-    ///   - secrets: where the recovery key and the logins of all destinations are saved.
-    ///   - restic: the restic program.
-    ///   - cacheDirectory: restic's cache.
-    ///   - home: the full path of the home folder.
+    ///   - installation: what it works with.
     ///   - questions: only tests have their own.
     ///   - confirmOwner: returns if the user may see the key, see ``OwnerCheck``. Never left out, or a test could
     ///     ask a real question.
     init(
-        root: JSONStore, secrets: any SecretStore, restic: URL,
-        cacheDirectory: URL, home: String,
+        installation: Installation,
         questions: FolderQuestions? = nil, limit: TimeInterval = 120,
         refuseDiskInUse: (@Sendable (URL) throws -> Void)? = nil,
         confirmOwner: @escaping @Sendable () async throws -> Void
     ) {
-        self.root = root
-        self.secrets = secrets
-        self.restic = restic
-        self.cacheDirectory = cacheDirectory
-        self.home = home
-        self.questions = questions ?? FolderQuestions(home: home)
+        self.installation = installation
+        self.questions = questions ?? FolderQuestions(home: installation.home)
         self.limit = limit
         self.confirmOwner = confirmOwner
         self.refuseDiskInUse =
             refuseDiskInUse ?? {
-                try Volumes.refuseDisk(ofHome: URL(filePath: home), for: $0)
+                try Volumes.refuseDisk(ofHome: URL(filePath: installation.home), for: $0)
                 // Unreadable settings do not say where the backups are, and those from another Mac do not matter.
-                let settings = try? SavedSettings(root: root).current()
+                let settings = try? installation.saved.current()
                 for case .folder(let other) in (settings?.destinations ?? []).map(\.destination) {
                     try Volumes.refuseDisk(ofOther: other, for: $0)
                 }
@@ -77,10 +62,11 @@ public final class Setup: Sendable {
 
     /// See ``Backend/sshKeys(host:port:)``.
     public func sshKeys(host: String, port: Int) async throws -> SSHKeys {
-        try await onOwnThread { [root] _ in
+        try await onOwnThread { [installation] _ in
             // First the server, because its address is what can be wrong.
             let server = try SSHSetup.scanHostKey(host: host, port: port)
-            return SSHKeys(ours: try SSHSetup(folder: root.folder).publicKey(), server: server)
+            return SSHKeys(
+                ours: try SSHSetup(folder: installation.root.folder).publicKey(), server: server)
         }
     }
 
@@ -96,7 +82,7 @@ public final class Setup: Sendable {
 
     /// See ``Backend/filesSize(_:)``.
     public func filesSize(_ selection: Selection) async throws -> FilesSize {
-        try await onOwnThread { [home, questions] shouldStop in
+        try await onOwnThread { [questions, home = installation.home] shouldStop in
             let names = try Library.names(
                 home: home, system: questions.system, limit: questions.limit,
                 shouldStop: shouldStop)
@@ -172,7 +158,7 @@ public final class Setup: Sendable {
         shouldStop: @escaping @Sendable () -> String?
     ) throws {
         do {
-            let connection = try savedConnection(to: destination.id, secrets)
+            let connection = try installation.connection(to: destination.id)
             guard
                 let runner = try connection.runner(
                     for: destination.destination, password: key.text)
@@ -237,12 +223,16 @@ public final class Setup: Sendable {
                 if settings.selection == nil, !leftOut.isEmpty {
                     throw SetupProblem.cannotLeaveOutMore
                 }
-                for path in leftOut { try settings.selection?.leaveOut(path, home: home) }
+                for path in leftOut {
+                    try settings.selection?.leaveOut(path, home: installation.home)
+                }
             } else {
                 settings.opensAtLogin = try saved.current()?.opensAtLogin
             }
         } catch is DamagedSettings {
-            if try root.has(FileName.config) { try root.keepCopy(of: FileName.config, now: .now) }
+            if try installation.root.has(FileName.config) {
+                try installation.root.keepCopy(of: FileName.config, now: .now)
+            }
         }
         // Two setups can have been under way at the same time, on one disk or even with the same empty repository.
         if isListed(new.repositoryID) { throw RepositoryError.alreadyExists }
@@ -254,9 +244,10 @@ public final class Setup: Sendable {
         }
         settings.add(new)
         // Something that every backup would refuse has to come out now.
-        try settings.configuration(for: new).applyingSelection(home: home, library: []).validate()
+        try settings.configuration(for: new).applyingSelection(home: installation.home, library: [])
+            .validate()
 
-        let secrets = secrets.entries(of: new.id)
+        let secrets = installation.secrets.entries(of: new.id)
         do {
             // First, so that a destination in the list always has its login.
             for (name, secret) in login { try secrets.add(secret, for: name) }
@@ -279,8 +270,8 @@ public final class Setup: Sendable {
             if case .s3 = destination.destination, let s3Keys {
                 typed.merge(try Self.secrets(s3Keys)) { $1 }
             }
-            let secrets = self.secrets.entries(of: id)
-            var connection = try self.savedConnection(to: id, self.secrets)
+            let secrets = self.installation.secrets.entries(of: id)
+            var connection = try self.installation.connection(to: id)
             connection.secrets = TypedSecrets(values: typed, saved: secrets)
             connection.shouldStop = shouldStop
             guard
@@ -330,22 +321,17 @@ public final class Setup: Sendable {
         }
     }
 
-    /// To a destination in the list, with our own SSH key.
-    private func savedConnection(to id: UUID, _ secrets: any SecretStore) throws -> Connection {
-        try saved.connection(
-            to: id, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
-    }
-
     /// To a place that is not in the list, or not yet.
     private func connection(
         to destination: Destination, _ secrets: [String: String]
     ) throws -> Connection {
         var connection = Connection(
-            store: root, secrets: TypedSecrets(values: secrets), restic: restic,
-            cacheDirectory: cacheDirectory)
+            store: installation.root, secrets: TypedSecrets(values: secrets),
+            restic: installation.restic, cacheDirectory: installation.cacheDirectory)
         if case .sftp = destination {
             // ssh finds the host key of the server there.
-            connection.store = try JSONStore(folder: root.folder.appending(path: "other-server"))
+            connection.store = try JSONStore(
+                folder: installation.root.folder.appending(path: "other-server"))
             connection.keyFolder = ".."
         }
         return connection
@@ -435,7 +421,7 @@ public final class Setup: Sendable {
             guard isForNewBackups else { return destination }
             guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
             try refuseDiskInUse(folder)
-            try Volumes.refuseFolder(inHome: URL(filePath: home), for: folder)
+            try Volumes.refuseFolder(inHome: URL(filePath: installation.home), for: folder)
             try Volumes.refuseFolder(inBackup: folder)
             // Now, because creating the repository could stop halfway, and nobody could use that folder again.
             if Volumes.space(at: folder.path)?.isBelowMargin == true {
@@ -509,7 +495,7 @@ public final class Setup: Sendable {
 
     // MARK: - Settings and keys
 
-    private var saved: SavedSettings { SavedSettings(root: root) }
+    private var saved: SavedSettings { installation.saved }
 
     /// For the steps of a new setup, which is the way out if the settings are damaged.
     private func usableSettings() throws -> BackupSettings? {
@@ -517,7 +503,7 @@ public final class Setup: Sendable {
     }
 
     private func savedKey() throws -> RecoveryKey {
-        guard let text = try secrets.secret(for: SecretName.recoveryKey) else {
+        guard let text = try installation.secrets.secret(for: SecretName.recoveryKey) else {
             throw MissingSecret.recoveryKey
         }
         return try RecoveryKey(typed: text)
@@ -533,7 +519,7 @@ public final class Setup: Sendable {
                 throw SetupProblem.missingKey
             }
             let key = RecoveryKey.random()
-            try secrets.add(key.text, for: SecretName.recoveryKey)
+            try installation.secrets.add(key.text, for: SecretName.recoveryKey)
             newKey.withLock { $0 = key }
             return key
         } catch let failure as KeychainFailure {

@@ -11,7 +11,7 @@ import Testing
 extension BackupJobTests {
     private func job(_ script: String) throws -> BackupJob {
         var job = job
-        job.restic = try scratch.wrappedRestic(script)
+        job.installation.restic = try scratch.wrappedRestic(script)
         return job
     }
 
@@ -390,7 +390,7 @@ extension BackupJobTests {
         #expect(saved.lastComplete != nil && saved.isTidyUpDue(now: .now))
 
         var next = job
-        next.root = interrupted
+        next.installation.root = interrupted
         var changed = try configuration()
         changed.destination = .folder(try .init(volume: UUID(), path: "repo"))
         try copied.save(only: changed, id: id)

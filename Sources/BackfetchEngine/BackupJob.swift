@@ -4,18 +4,10 @@ import Foundation
 
 /// One backup from start to end. This is what the background job runs.
 public struct BackupJob: Sendable {
-    /// Our own folder, with the settings.
-    public var root: JSONStore
+    /// What it works with.
+    public var installation: Installation
     /// The destination in the list to which the backup goes.
     public var id: UUID
-    /// Where the recovery key and the logins of all destinations are.
-    public var secrets: any SecretStore
-    /// The restic program.
-    public var restic: URL
-    /// restic's cache.
-    public var cacheDirectory: URL
-    /// The full path of the home folder, for the ``Selection`` in the settings.
-    public var home: String
 
     var iCloud = FileSystem.real
     var eviction = Eviction()
@@ -39,19 +31,12 @@ public struct BackupJob: Sendable {
     var now: @Sendable () -> Date = { .now }
 
     /// Creates a job. Nothing is started yet.
-    public init(
-        root: JSONStore, id: UUID, secrets: any SecretStore, restic: URL, cacheDirectory: URL,
-        home: String
-    ) {
-        self.root = root
+    public init(installation: Installation, id: UUID) {
+        self.installation = installation
         self.id = id
-        self.secrets = secrets
-        self.restic = restic
-        self.cacheDirectory = cacheDirectory
-        self.home = home
     }
 
-    private var saved: SavedSettings { SavedSettings(root: root) }
+    private var saved: SavedSettings { installation.saved }
     private var store: JSONStore { saved.store(of: id) }
 
     /// Waits for its turn, makes a backup, now and then tidies up, and saves the status. Blocks the calling thread.
@@ -87,7 +72,7 @@ public struct BackupJob: Sendable {
             }
             var line = WaitingLine(saved: saved, id: id, patience: patience)
             let status = try BackupLock.inTurn(
-                in: root, onWait: { progress.enter(.waiting) }, shouldStop: stop.now,
+                in: installation.root, onWait: { progress.enter(.waiting) }, shouldStop: stop.now,
                 givesWay: { line.givesWay(now: now()) }
             ) {
                 progress.enter(.preparing)
@@ -279,8 +264,7 @@ public struct BackupJob: Sendable {
     ) throws -> FinishedBackup? {
         let configuration = try applyingSelection(of: configuration, stop: stop)
         try configuration.validate()
-        var connection = try saved.connection(
-            to: id, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
+        var connection = try installation.connection(to: id)
         connection.shouldStop = stop.now
         guard var repository = try connection.repository(for: configuration) else { return nil }
         repository.restic.timeToStop = stop.timeLeft
@@ -341,8 +325,8 @@ public struct BackupJob: Sendable {
         // Settings with fixed sources.
         if configuration.selection == nil { return configuration }
         let names = try Library.names(
-            home: home, system: iCloud, limit: folderLimit, shouldStop: stop.now)
-        return try configuration.applyingSelection(home: home, library: names)
+            home: installation.home, system: iCloud, limit: folderLimit, shouldStop: stop.now)
+        return try configuration.applyingSelection(home: installation.home, library: names)
     }
 
     /// Labels the snapshot and tidies up if that is due, also if the backup disk was too full for a snapshot.
@@ -402,8 +386,7 @@ public struct BackupJob: Sendable {
         guard stop.now() == nil, status.isTidyUpDue(now: now) else { return }
         progress.enter(.checking)
         do {
-            let connection = try saved.connection(
-                to: id, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
+            let connection = try installation.connection(to: id)
             guard
                 var repository = try connection.unopenedRepository(at: configuration.destination)
             else { return }

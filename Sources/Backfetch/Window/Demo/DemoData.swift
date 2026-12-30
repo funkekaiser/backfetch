@@ -16,6 +16,8 @@
         case fullDisk = "full-disk"
         case diskMissing = "disk-missing"
         case hotspot
+        /// Something was wrong before.
+        case hotspotFailed = "hotspot-failed"
         case damaged
         case unreadable
         case damagedSettings = "damaged-settings"
@@ -49,6 +51,7 @@
             case .fullDisk: [.fullDisk]
             case .diskMissing: [.diskMissing]
             case .hotspot: [.waitingForWiFi]
+            case .hotspotFailed: [.failedBeforeWiFi]
             case .damaged: [.damaged]
             case .unreadable: [.unreadable]
             case .complete, .backupsOff, .turnedOff, .sheetReminder: [.complete]
@@ -70,7 +73,7 @@
     /// What one destination can show.
     enum DemoPart {
         case firstBackup, complete, running, waiting, checking, incomplete, failed, diskMissing
-        case fullDisk, waitingForWiFi
+        case fullDisk, waitingForWiFi, failedBeforeWiFi
         case damaged, unreadable, firstWaiting, firstOverdue, noBackup
     }
 
@@ -218,6 +221,7 @@
                 .running(.init(phase: .waiting), before(part, now: now))
             case .checking: .running(.init(phase: .checking), before(part, now: now))
             case .complete, .incomplete, .failed, .fullDisk, .diskMissing, .waitingForWiFi,
+                .failedBeforeWiFi,
                 .damaged,
                 .noBackup:
                 .idle(before(part, now: now))
@@ -252,6 +256,10 @@
                     now: now, problem: Explanation(RepositoryError.spaceDidNotAppear), inDays: 1)
             case .diskMissing: record(0.4, .waitingForDisk)
             case .waitingForWiFi: record(0.4, .waitingForWiFi)
+            case .failedBeforeWiFi:
+                let why = Explanation(restic: "Stat: Access Denied.", exitCode: 1)
+                record(1.4, .failed(reason: why.words, details: why.details))
+                record(0.4, .waitingForWiFi)
             case .damaged:
                 status.damage = "pack df8db4c5: does not exist"
                 record(0.4, .incomplete(missed: Array(missed.prefix(1))))

@@ -101,7 +101,9 @@
                 try await save(app, "quit-restored-\(name)")
             }
 
-            for scene in [DemoScene.incomplete, .damaged, .failed, .fullDisk, .unreadable] {
+            for scene in [
+                DemoScene.incomplete, .damaged, .failed, .fullDisk, .unreadable, .hotspotFailed,
+            ] {
                 let app = try await model(scene)
                 guard let destination = app.only else { throw CannotDraw(name: scene.rawValue) }
                 let view = DetailsView(

@@ -49,6 +49,8 @@ Store, whose sandbox conflicts with backing up the whole home folder.
   folder says so. It does not begin if it would fill the disk of this Mac.
 - Only files that were iCloud-only before the backup are evicted again (the local copy is removed), and only
   once restic has finished them and if they have not changed.
+- restic gets keys only if it is signed with the same certificate as the running app. Builds without a certificate cannot
+  check that.
 - Passwords and keys are never in arguments, logs or settings. The exception is the SSH key: ssh needs a
   file, without a passphrase, because a background job cannot ask for one.
 

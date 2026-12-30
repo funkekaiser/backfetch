@@ -19,9 +19,12 @@ final class ChildProcess: Sendable {
 
     /// Starts the program. It gets exactly these arguments and variables, and no open files except
     /// the pipes.
+    ///
+    /// - Parameter signature: if there is one, the program is checked before it runs. If it is another one, it never runs
+    ///   and this throws.
     init(
         executable: String, arguments: [String], environment: [String: String],
-        workingDirectory: String?
+        workingDirectory: String?, signature: ResticSignature? = nil
     ) throws {
         let (stdin, stdout, stderr) = (Pipe(), Pipe(), Pipe())
         input = stdin.fileHandleForWriting
@@ -55,7 +58,9 @@ final class ChildProcess: Sendable {
         sigemptyset(&none)
         posix_spawnattr_setsigdefault(&attributes, &all)
         posix_spawnattr_setsigmask(&attributes, &none)
-        let flags = POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+        var flags = POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+        // Not the file: that can be exchanged between a check and the start.
+        if signature != nil { flags |= POSIX_SPAWN_START_SUSPENDED }
         try Self.check(
             posix_spawnattr_setflags(&attributes, Int16(flags)), "posix_spawnattr_setflags")
 
@@ -70,6 +75,16 @@ final class ChildProcess: Sendable {
         self.id = id
         // Our copies of the child's ends. While they are open, reading would never end.
         for handle in streams { try? handle.close() }
+        if let signature {
+            do {
+                try signature.check(id)
+            } catch {
+                kill(id, SIGKILL)
+                Self.wait(for: id)
+                throw error
+            }
+            kill(id, SIGCONT)
+        }
         Thread.detachNewThread { self.reap() }
     }
 
@@ -96,12 +111,15 @@ final class ChildProcess: Sendable {
         // First wait without removing the entry, so that the ID stays ours until we hold the lock.
         var info = siginfo_t()
         while waitid(P_PID, id_t(id), &info, WEXITED | WNOWAIT) != 0, errno == EINTR {}
-        status.withLock { status in
-            var value: Int32 = 0
-            while waitpid(id, &value, 0) < 0, errno == EINTR {}
-            status = value
-        }
+        status.withLock { $0 = Self.wait(for: id) }
         ended.signal()
+    }
+
+    @discardableResult
+    private static func wait(for id: pid_t) -> Int32 {
+        var status: Int32 = 0
+        while waitpid(id, &status, 0) < 0, errno == EINTR {}
+        return status
     }
 
     private static func check(_ code: Int32, _ call: String) throws {

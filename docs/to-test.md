@@ -102,6 +102,8 @@ With made-up files and a server or cloud storage. macOS decides what a hotspot i
 
 - [ ] Certificate, key for notarising, and the protected environment `release` are set up.
 - [ ] A first tag makes a signed and notarised draft for both kinds of processor.
+- [ ] With the certificate of the developer account, a copy of the app with another program in place of
+      `Contents/Helpers/restic` refuses it. This was only tried with a self-signed certificate.
 - [ ] The workflow stops, and makes no draft, if the tests, the signature or the notarising fail.
 - [ ] After a release, the version before it says "New version available" in the menu, and "Open Page" shows it.
       After a pre-release, it says nothing.

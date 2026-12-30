@@ -282,13 +282,13 @@ package final class ShareMount: Sendable {
     /// Starts a child that may use the share. All have to be started here, so that ``disconnect(isStopping:)`` knows them.
     func start(
         executable: String, arguments: [String], environment: [String: String],
-        workingDirectory: String?
+        workingDirectory: String?, signature: ResticSignature? = nil
     ) throws -> ChildProcess {
         try state.withLock { state in
             guard !state.isClosed else { throw ShareProblem.interrupted }
             let child = try ChildProcess(
                 executable: executable, arguments: arguments, environment: environment,
-                workingDirectory: workingDirectory)
+                workingDirectory: workingDirectory, signature: signature)
             state.children.removeAll { $0.waitForExit(seconds: 0) }
             state.children.append(child)
             return child

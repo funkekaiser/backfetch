@@ -115,7 +115,8 @@ in `Contents/Resources`, signed with the hardened runtime. It has no Dock icon (
 contains the texts for the questions of macOS, the entitlement for the photo library and all licences. `make licences`
 collects those of restic, of Go and the libraries in it, and of the Swift packages; the licence of a font is put there
 together with the font. The app shows the list that it writes, `credits.json`. `make app` fails, without needing the
-network, if a program, Swift package or font has no licence or the list is out of date. Tests run the real program in a temporary folder,
+network, if a program, Swift package or font has no licence or the list is out of date, or if restic is not signed in the
+way that the app expects. Tests run the real program in a temporary folder,
 with a script in place of `launchctl` and a password that everybody knows. Only debug builds contain the code
 for that, and `make app` fails if it finds it. Debug builds refuse to start without such a folder, except for the
 made-up data of `--demo`, so none can touch the real settings. They also refuse a folder whose `home` is a link, or is
@@ -353,6 +354,9 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
 | At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
 | A backup that the user has stopped is no alarm in the app, also the very first one, but any other failure is. Only the app remembers that, so after a restart it counts as failed | the job cannot tell "Stop" from a logout |
+| restic is started suspended, and only runs after the check of its signature (`ResticSignature`). Every start with keys goes through `ResticRunner`, also for shared folders | the Keychain gives the recovery key to an app in which only restic was exchanged ([tested](restic-findings.md#macos-permissions-and-keychain)). A file could be exchanged again after a check, a process cannot |
+| That check also refuses a restic that has already used computing time | every program of the user can wake a suspended one. A false one could leave a child that reads the key, and then turn itself into the real restic |
+| Only the signature of the running app decides whether there is a check | builds without a certificate have nothing to compare, and a setting could be changed by the program that the check is against |
 | `launchctl` and the SSH tools are not started with `Foundation.Process` | its `waitUntilExit` sometimes misses the end and then waits for ever |
 | Whether the app opens at login is in the settings, not only in the file for launchd | a repair could not tell a file that was lost from one that is not wanted |
 | The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |

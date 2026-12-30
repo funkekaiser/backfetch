@@ -25,6 +25,7 @@ struct BriefMessageTests {
             + [.readRecoveryKey, .readLogin, .change].map {
                 KeychainFailure(status: -25308, attempt: $0)
             }
+            + [ChangedApp(status: -67050)]
         for error in errors {
             #expect(sentences(Explanation(error).brief) <= 3, "\(error)")
         }

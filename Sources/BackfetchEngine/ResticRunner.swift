@@ -29,6 +29,8 @@ public struct ResticRunner: Sendable {
     /// With a slow connection, restic was seen to need 12 to 30 seconds. If it is killed, unfinished files stay in the
     /// repository that nothing ever removes.
     static let usualTimeToStop: TimeInterval = 45
+    /// What restic has to fulfil before it runs, see ``ResticSignature/ofThisApp()``. Only tests have their own.
+    var signature: @Sendable () throws -> ResticSignature? = { try ResticSignature.ofThisApp() }
     /// Also gets each line, before whoever runs the command, for showing how far it has got.
     var onOutput: @Sendable (String) -> Void = { _ in }
 
@@ -133,14 +135,15 @@ public struct ResticRunner: Sendable {
 
     private func start(_ arguments: [String]) throws -> ChildProcess {
         let environment = childEnvironment()
+        let ours = try signature()
         if let share {
             return try share.start(
                 executable: executable.path, arguments: arguments, environment: environment,
-                workingDirectory: workingDirectory?.path)
+                workingDirectory: workingDirectory?.path, signature: ours)
         }
         return try ChildProcess(
             executable: executable.path, arguments: arguments, environment: environment,
-            workingDirectory: workingDirectory?.path)
+            workingDirectory: workingDirectory?.path, signature: ours)
     }
 
     private func childEnvironment() -> [String: String] {

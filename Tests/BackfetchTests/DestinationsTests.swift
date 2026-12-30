@@ -26,6 +26,9 @@ struct DestinationsTests {
     private var noDisk: Situation {
         .idle(.after((now - 3600, .complete(vanished: [])), (now - 60, .waitingForDisk)))
     }
+    private var onHotspot: Situation {
+        .idle(.after((now - 3600, .complete(vanished: [])), (now - 60, .waitingForWiFi)))
+    }
     private var running: Situation {
         .running(DemoData.progress(0.5), .after((now - 60, .complete(vanished: []))))
     }
@@ -42,6 +45,20 @@ struct DestinationsTests {
     private func id(_ index: Int) -> UUID { app.destinations[index].id }
 
     // MARK: How things are
+
+    @Test func aHotspotHoldsUpOnlyTheServers() async throws {
+        try await show(complete, onHotspot, onHotspot)
+        #expect(app.title == "Waiting for Wi-Fi" && app.text == Status.waitingForWiFi)
+        #expect(app.dog == .asleep && !app.needsAttention && app.canBackUp)
+        #expect(
+            app.destinations[1].stateTitle
+                == "Waiting for Wi-Fi. Last complete backup: 1 hour ago")
+        try await show(noDisk, onHotspot, complete)
+        #expect(app.title == "Waiting for “Backup Disk” and “backup.example.com”")
+        try await show(running, onHotspot, onHotspot)
+        #expect(app.title == "Backing up to “Backup Disk”")
+        #expect(mac.notices.isEmpty)
+    }
 
     @Test func onlyIfAllAreFineItSaysBackedUp() async throws {
         try await show(complete, complete, complete)

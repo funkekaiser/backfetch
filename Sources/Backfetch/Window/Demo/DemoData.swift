@@ -12,6 +12,7 @@
         case incomplete
         case failed
         case diskMissing = "disk-missing"
+        case hotspot
         case damaged
         case unreadable
         case damagedSettings = "damaged-settings"
@@ -21,6 +22,7 @@
         /// All have been removed.
         case empty
         case two
+        case twoHotspot = "two-hotspot"
         /// The first backup to the second one, which can take days.
         case twoFirst = "two-first"
         /// A first backup that waits for its turn, and one that has done so for days.
@@ -42,10 +44,12 @@
             case .incomplete: [.incomplete]
             case .failed: [.failed]
             case .diskMissing: [.diskMissing]
+            case .hotspot: [.waitingForWiFi]
             case .damaged: [.damaged]
             case .unreadable: [.unreadable]
             case .complete, .backupsOff, .turnedOff, .sheetReminder: [.complete]
             case .two: [.complete, .complete]
+            case .twoHotspot: [.complete, .waitingForWiFi]
             case .twoFirst: [.complete, .firstBackup]
             case .threeWaiting: [.complete, .running, .firstWaiting]
             case .threeOverdue: [.complete, .running, .firstOverdue]
@@ -62,6 +66,7 @@
     /// What one destination can show.
     enum DemoPart {
         case firstBackup, complete, running, waiting, checking, incomplete, failed, diskMissing
+        case waitingForWiFi
         case damaged, unreadable, firstWaiting, firstOverdue, noBackup
     }
 
@@ -208,7 +213,8 @@
             case .waiting, .firstWaiting, .firstOverdue:
                 .running(.init(phase: .waiting), before(part, now: now))
             case .checking: .running(.init(phase: .checking), before(part, now: now))
-            case .complete, .incomplete, .failed, .diskMissing, .damaged, .noBackup:
+            case .complete, .incomplete, .failed, .diskMissing, .waitingForWiFi, .damaged,
+                .noBackup:
                 .idle(before(part, now: now))
             }
         }
@@ -237,6 +243,7 @@
                 status.planTidyUp(now: now, problem: why, inDays: 0)
                 record(0.4, .failed(reason: why.words, details: why.details))
             case .diskMissing: record(0.4, .waitingForDisk)
+            case .waitingForWiFi: record(0.4, .waitingForWiFi)
             case .damaged:
                 status.damage = "pack df8db4c5: does not exist"
                 record(0.4, .incomplete(missed: Array(missed.prefix(1))))

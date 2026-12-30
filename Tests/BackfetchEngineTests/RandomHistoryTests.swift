@@ -707,7 +707,7 @@ private final class RandomHistory {
         let isFailed =
             switch status.lastAttempt?.outcome {
             case .failed, .stopped: true
-            case .complete, .incomplete, .waitingForDisk, nil: false
+            case .complete, .incomplete, .waitingForDisk, .waitingForWiFi, nil: false
             }
         // A sign of damage brings the next turn forward, and so does a clock that jumps back.
         if problem != nil || damage != nil || status.damage != nil { pauseEnd = nil }
@@ -798,7 +798,7 @@ private final class RandomHistory {
         guard let outcome = status.lastAttempt?.outcome else { throw Violation("no attempt") }
         let number = problem == "crash while labelling" ? 2 : 1
         switch outcome {
-        case .waitingForDisk:
+        case .waitingForDisk, .waitingForWiFi:
             throw Violation("waiting for a disk that is there")
         case .failed, .stopped:
             count("failed backups")

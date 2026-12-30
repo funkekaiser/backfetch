@@ -466,8 +466,15 @@ final class AppModel {
         if let one = waiting.first { return "“\(one)” waits for its turn" }
         let stopped = names { if case .known(.stopped) = $0.shown { true } else { false } }
         if !stopped.isEmpty { return "Backup to \(short(stopped)) stopped" }
+        if isOnlyWaitingForWiFi { return "Waiting for Wi-Fi" }
         let others = names { !$0.isBackedUp }
         return others.isEmpty ? "Backed up" : "Waiting for \(short(others))"
+    }
+
+    /// Whether nothing else keeps any of the destinations from being backed up.
+    private var isOnlyWaitingForWiFi: Bool {
+        let others = destinations.filter { !$0.isBackedUp }
+        return !others.isEmpty && others.allSatisfy { $0.isWaiting(.waitingForWiFi) }
     }
 
     /// All of them if that is short enough for a title.
@@ -512,6 +519,7 @@ final class AppModel {
                 ? problem : "\(problem) Backing up to \(quoted(running)) at the moment."
         }
         if let words = destinations.lazy.compactMap(\.progressWords).first { return words }
+        if isOnlyWaitingForWiFi { return Status.waitingForWiFi }
         let count = destinations.count { $0.isBackedUp }
         if count == destinations.count {
             return "The last backup to each of your \(count) locations was complete."

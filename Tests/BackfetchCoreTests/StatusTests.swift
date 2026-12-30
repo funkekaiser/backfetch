@@ -58,7 +58,7 @@ struct StatusTests {
     @Test(
         arguments: [
             .complete(vanished: ["/a"]), .incomplete(missed: [.init(path: "/a", reason: "no")]),
-            .failed(reason: "no"), .stopped, .waitingForDisk,
+            .failed(reason: "no"), .stopped, .waitingForDisk, .waitingForWiFi,
         ] as [Status.Outcome])
     func survivesBeingSaved(outcome: Status.Outcome) throws {
         var status = status((1.23456, outcome))
@@ -123,6 +123,7 @@ struct StatusTests {
             (#"{"incomplete":{"missed":[]}}"#, .incomplete(missed: [])),
             (#"{"failed":{"reason":"no"}}"#, .failed(reason: "no")),
             (#"{"waitingForDisk":{}}"#, .waitingForDisk),
+            (#"{"waitingForWiFi":{}}"#, .waitingForWiFi),
         ] as [(String, Status.Outcome)])
     func readsAllOutcomesOfTheFirstVersion(json: String, outcome: Status.Outcome) throws {
         let text = """
@@ -239,6 +240,18 @@ struct StatusTests {
             later.record(.init(start: hoursAgo(0.1), end: now, outcome: .waitingForDisk))
             #expect(!later.summary(now: now).contains("failed"))
         }
+    }
+
+    /// Like a disk that is away.
+    @Test func onAHotspotTheLastFailureIsStillNamed() {
+        let text = status(
+            (5, .complete(vanished: [])), (2, .failed(reason: "no space")), (1, .waitingForWiFi)
+        ).summary(now: now)
+        #expect(
+            text
+                == "This Mac was online through a hotspot. The next backup starts within an hour of being back on Wi-Fi, "
+                + "or at once with “Back Up Now”. The last backup failed (2 hours ago): no space. Last complete backup: "
+                + "5 hours ago.")
     }
 
     @Test func aStoppedBackupIsNotCalledFailed() {

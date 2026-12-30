@@ -351,7 +351,8 @@ final class DestinationModel: Identifiable {
         switch situation {
         case .running: return situation.title(now: now)
         case .stopped: return "Stopped. \(last)"
-        case .idle where isWaitingForDisk: return "Not connected. \(last)"
+        case .idle where isWaiting(.waitingForDisk): return "Not connected. \(last)"
+        case .idle where isWaiting(.waitingForWiFi): return "\(situation.title(now: now)). \(last)"
         case .idle, .turnedOff, .notSetUp: return last
         }
     }
@@ -372,9 +373,9 @@ final class DestinationModel: Identifiable {
 
     var isDamaged: Bool { state.status?.damage != nil }
 
-    private var isWaitingForDisk: Bool {
-        guard case .waitingForDisk = state.status?.lastAttempt?.outcome else { return false }
-        return true
+    /// - Parameter outcome: what for.
+    func isWaiting(_ outcome: Status.Outcome) -> Bool {
+        state.status?.lastAttempt?.outcome == outcome
     }
 
     /// Whether something is wrong, also while a backup runs.

@@ -23,13 +23,13 @@ public enum Schedule {
     /// from when it asked for its turn if it was over within the hour, or a backup of ten minutes would skip every
     /// other hour.
     ///
-    /// Also right after one that was waiting for its disk, because connecting the disk starts the job. Not after one
-    /// that was stopped: whoever has stopped it does not want it back at once.
+    /// Also right after one that was waiting for its disk, because connecting the disk starts the job, and
+    /// after one that was waiting for Wi-Fi. Not after one that was stopped: whoever has stopped it does not want it back at once.
     public static func isDue(now: Date, status: Status?) -> Bool {
         guard let status else { return true }
         let last: Date?
         switch status.lastAttempt?.outcome {
-        case .waitingForDisk: return true
+        case .waitingForDisk, .waitingForWiFi: return true
         case .stopped, nil: last = status.lastSnapshot
         case .complete, .incomplete, .failed:
             last = status.lastAttempt.map { attempt in

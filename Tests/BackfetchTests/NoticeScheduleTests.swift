@@ -28,6 +28,8 @@ struct NoticeScheduleTests {
     @Test func neverForNormalBackups() {
         #expect(hours { .known(.idle(status(.complete(vanished: ["/gone"]), at: $0))) }.isEmpty)
         #expect(hours { .known(.idle(status(.waitingForDisk, at: $0))) }.isEmpty)
+        #expect(hours { .known(.idle(status(.waitingForWiFi, at: $0))) }.isEmpty)
+        #expect(hours { _ in .known(.idle(.after((start, .waitingForWiFi)))) }.isEmpty)
         #expect(hours { _ in .known(.notSetUp) }.isEmpty)
         #expect(hours { _ in .loading }.isEmpty)
         #expect(hours { _ in .known(.turnedOff(status(.failed(reason: "a"), at: -200))) }.isEmpty)
@@ -98,8 +100,9 @@ struct NoticeScheduleTests {
         #expect(found == [0, 4])
     }
 
-    @Test func whenTheLastCompleteBackupIsTooOld() {
-        let old = Status.after((start - 60, .complete(vanished: [])), (start, .waitingForDisk))
+    @Test(arguments: [.waitingForDisk, .waitingForWiFi] as [Status.Outcome])
+    func whenTheLastCompleteBackupIsTooOld(outcome: Status.Outcome) {
+        let old = Status.after((start - 60, .complete(vanished: [])), (start, outcome))
         #expect(hours({ _ in .known(.idle(old)) }, count: 400) == [168, 336])
     }
 

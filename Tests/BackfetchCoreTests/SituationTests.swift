@@ -40,6 +40,35 @@ struct SituationTests {
         #expect(Situation.notSetUp.dog(now: now) == .asleep)
     }
 
+    /// Until it has done so for a week. Also before the first complete backup, which a disk has to be there for.
+    @Test func waitingForWiFiIsNoAlarm() {
+        let complete = Status.Outcome.complete(vanished: [])
+        for (status, isAlarm) in [
+            (status((100, complete), (1, .waitingForWiFi)), false),
+            (status((100, complete), (5, .failed(reason: "no")), (1, .waitingForWiFi)), false),
+            (status((169, complete), (1, .waitingForWiFi)), true),
+            (status((1, .waitingForWiFi)).shown(addedOn: now - 6 * 86_400, now: now), false),
+            (status((1, .waitingForWiFi)).shown(addedOn: now - 8 * 86_400, now: now), true),
+        ] {
+            let situation = Situation.idle(status)
+            #expect(situation.dog(now: now) == (isAlarm ? .needsAttention : .asleep), "\(status)")
+            #expect(
+                situation.title(now: now)
+                    == (isAlarm ? "Needs your attention" : "Waiting for Wi-Fi"))
+            #expect(situation.words(now: now).hasPrefix(Status.waitingForWiFi))
+            #expect(situation.words(now: now).contains("overdue") == isAlarm)
+            #expect(status.isCompleteBackupTooOld(now: now) == isAlarm)
+            // The next one has started.
+            let words = Situation.running(.init(phase: .preparing), status).words(now: now)
+            #expect(!words.contains("hotspot") && words.contains("overdue") == isAlarm)
+        }
+        // Damage is never hidden.
+        var damaged = status((5, complete), (1, .waitingForWiFi))
+        damaged.damage = "pack x"
+        #expect(Situation.idle(damaged).dog(now: now) == .needsAttention)
+        #expect(Situation.idle(damaged).words(now: now).hasPrefix(Status.damageWarning))
+    }
+
     @Test func turnedOffIsSaidPlainlyAndIsNoAlarm() {
         let failed = status((200, .complete(vanished: [])), (1, .failed(reason: "no")))
         let off = Situation.turnedOff(failed)

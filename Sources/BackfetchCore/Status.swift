@@ -23,8 +23,8 @@ public struct Status: Codable, Equatable, Sendable {
         }
     }
 
-    /// What came of an attempt: one of the three backup results, or no backup because it was stopped or the disk is
-    /// not there. Snapshot IDs are not kept, because tagging a snapshot changes its ID.
+    /// What came of an attempt: one of the three backup results, or no backup because it was stopped or has to
+    /// wait. Snapshot IDs are not kept, because tagging a snapshot changes its ID.
     public enum Outcome: Codable, Equatable, Sendable {
         /// Everything is backed up, except files that were deleted or moved meanwhile.
         case complete(vanished: [String])
@@ -36,6 +36,13 @@ public struct Status: Codable, Equatable, Sendable {
         case stopped
         /// The backup disk is not connected.
         case waitingForDisk
+        /// This Mac was online only through a hotspot, which often costs money or has little data. Only for a server or
+        /// cloud storage, and only if the user has not asked for the backup.
+        case waitingForWiFi
+
+        /// Whether the location was away, or not to be used at that moment. Nothing is wrong then until the last complete
+        /// backup is too old.
+        public var isWaiting: Bool { self == .waitingForDisk || self == .waitingForWiFi }
 
         /// Takes over the result of a backup that ran.
         ///
@@ -58,15 +65,15 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var lastSnapshot: Date?
     /// Start of the last complete backup. Files changed after this moment may not be in it.
     public private(set) var lastComplete: Date?
-    /// The last attempt that failed or was stopped, if there was no snapshot since. Without the disk, the attempts
-    /// after it only wait.
+    /// The last attempt that failed or was stopped, if there was no snapshot since. The attempts after it can be some
+    /// that only wait.
     private var lastFailure: Attempt?
     /// Set by ``beginTurn(at:)``. Nil also in a status from an older version.
     private var turnStart: Date?
     /// Start of the last turn, also if nothing is known about what came of it. For ``PlaceInLine``.
     var lastTurn: Date? { turnStart ?? lastFailure?.start ?? lastSnapshot }
     /// How many attempts in a row have failed. For ``Schedule``, which only has to know the first three. Neither
-    /// waiting for the disk nor stopping a backup changes it. Nil is none, also in a status from an older version.
+    /// waiting nor stopping a backup changes it. Nil is none, also in a status from an older version.
     private(set) var failures: Int?
     /// When the next tidy-up is due: a check for damage and, only if there is none, the removal of old
     /// backups. Nil if it is due now.
@@ -134,7 +141,7 @@ public struct Status: Codable, Equatable, Sendable {
             failures = min(failures ?? 0, 2) + 1
         case .stopped:
             lastFailure = attempt
-        case .waitingForDisk:
+        case .waitingForDisk, .waitingForWiFi:
             break
         }
     }
@@ -175,13 +182,15 @@ extension Status {
         return status
     }
 
-    /// The same status for the user, who hears of it if there was not even a try for as long as a complete backup may
-    /// be old. Without it, nobody would notice that the first one never gets its turn.
+    /// The same status for the user, who hears of it if the first backup has only waited for as long as a complete one
+    /// may be old. Without it, nobody would notice that it never gets its turn, or that this Mac is never on Wi-Fi.
     ///
     /// - Parameter added: when the destination came into the list.
     public func shown(addedOn added: Date, now: Date) -> Status {
         var status = self
-        if lastAttempt == nil, Self.isTooOld(added, now: now) { status.isFirstBackupOverdue = true }
+        if lastAttempt == nil || isFirstWaitingForWiFi, Self.isTooOld(added, now: now) {
+            status.isFirstBackupOverdue = true
+        }
         return status
     }
 
@@ -257,9 +266,16 @@ extension Status {
         if let nextTidyUp, nextTidyUp > now + Self.day { self.nextTidyUp = nil }
     }
 
-    /// Whether to warn that there is no recent complete backup. Also true if there is none at all.
+    /// Whether to warn that there is no recent complete backup. Also true if there is none at all, unless the first one
+    /// has not waited for Wi-Fi that long yet.
     public func isCompleteBackupTooOld(now: Date) -> Bool {
-        lastComplete.map { Self.isTooOld($0, now: now) } ?? true
+        lastComplete.map { Self.isTooOld($0, now: now) }
+            ?? (!isFirstWaitingForWiFi || isFirstBackupOverdue == true)
+    }
+
+    /// Whether there is no complete backup yet, and nothing can be done about it at the moment.
+    private var isFirstWaitingForWiFi: Bool {
+        lastComplete == nil && lastAttempt?.outcome == .waitingForWiFi
     }
 
     private static func isTooOld(_ date: Date, now: Date) -> Bool {
@@ -271,12 +287,13 @@ extension Status {
     /// The state in a few sentences, the same for all places that show it: the most important problem first, and
     /// none left out. What exactly the check has found means nothing to the user, and is only in ``damage``.
     ///
-    /// - Parameter isRunning: whether the next backup is running or waiting for its turn. It has found its disk then.
+    /// - Parameter isRunning: whether the next backup is running or waiting for its turn. It no longer waits for its disk or for
+    ///   Wi-Fi then.
     public func summary(now: Date, isRunning: Bool = false) -> String {
         var sentences: [String] = []
         if damage != nil { sentences.append(Self.damageWarning) }
         if let lastAttempt = explainedAttempt {
-            if !isRunning || lastAttempt.outcome != .waitingForDisk {
+            if !isRunning || !lastAttempt.outcome.isWaiting {
                 sentences.append(Self.text(for: lastAttempt, now: now, isDamaged: damage != nil))
             }
         } else {
@@ -285,8 +302,8 @@ extension Status {
                 sentences.append("The first one is overdue. If none starts soon, restart the Mac.")
             }
         }
-        // Without the disk, that would not be said any more.
-        if case .waitingForDisk = lastAttempt?.outcome {
+        // While it waits, that would not be said any more.
+        if lastAttempt?.outcome.isWaiting == true {
             if let lastFailure {
                 sentences.append(Self.text(for: lastFailure, now: now, isDamaged: damage != nil))
             } else if let lastSnapshot, lastSnapshot != lastComplete {
@@ -300,6 +317,7 @@ extension Status {
             if isCompleteBackupTooOld(now: now) { sentences.append("A new one is overdue.") }
         } else if lastAttempt != nil {
             sentences.append("There is no complete backup yet.")
+            if isFirstBackupOverdue == true { sentences.append("The first one is overdue.") }
         }
         // Saying the same reason twice helps nobody.
         var isSaid = false
@@ -391,6 +409,11 @@ extension Status {
         + "on this Mac are not affected. To be safe, add another backup location in Settings. Old backups are being "
         + "kept."
 
+    /// Why a server or cloud storage waits. Said in the past, because nobody looks at the connection in between.
+    public static let waitingForWiFi =
+        "This Mac was online through a hotspot. The next backup starts within an hour of being back on Wi-Fi, or at once "
+        + "with “Back Up Now”."
+
     private static func text(
         for attempt: Attempt, now: Date, isDamaged: Bool = false
     ) -> String {
@@ -421,6 +444,8 @@ extension Status {
         case .waitingForDisk:
             return
                 "Connect the backup disk to go on. The next backup then starts by itself."
+        case .waitingForWiFi:
+            return waitingForWiFi
         }
     }
 

@@ -188,7 +188,7 @@ struct NoticeSchedule {
         case nil: problems.insert(.noBackupYet)
         case .failed, .stopped: problems.insert(.failed)
         case .incomplete: problems.insert(.incomplete)
-        case .complete, .waitingForDisk: break
+        case .complete, .waitingForDisk, .waitingForWiFi: break
         }
         if status.damage != nil { problems.insert(.damaged) }
         if status.isTidyUpFailing { problems.insert(.cannotTidyUp) }

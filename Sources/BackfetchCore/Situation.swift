@@ -100,10 +100,12 @@ public enum Situation: Equatable, Sendable {
         case .checking: return "Checking and tidying up"
         case .needsAttention: return "Needs your attention"
         case .asleep:
-            if case .idle(let status) = self, case .waitingForDisk = status.lastAttempt?.outcome {
-                return "Waiting for the backup disk"
+            guard case .idle(let status) = self else { return "Backed up" }
+            switch status.lastAttempt?.outcome {
+            case .waitingForDisk: return "Waiting for the backup disk"
+            case .waitingForWiFi: return "Waiting for Wi-Fi"
+            case .complete, .incomplete, .failed, .stopped, nil: return "Backed up"
             }
-            return "Backed up"
         }
     }
 
@@ -117,7 +119,8 @@ public enum Situation: Equatable, Sendable {
                     "\(Status.damageWarning) New backups are failing too: \(Status.reasonNextToDamage(reason))"
             case .waitingForDisk where !isRunning:
                 return "\(Status.damageWarning) Connect the backup disk to go on."
-            case .complete, .incomplete, .stopped, .waitingForDisk, nil: return Status.damageWarning
+            case .complete, .incomplete, .stopped, .waitingForDisk, .waitingForWiFi, nil:
+                return Status.damageWarning
             }
         }
     }
@@ -166,13 +169,14 @@ public enum Situation: Equatable, Sendable {
 }
 
 extension Status {
-    /// Whether something is wrong that the user should know about at once. A disk that is not connected is
-    /// not, until the last complete backup is too old.
+    /// Whether something is wrong that the user should know about at once. A backup that waits is not, until the last
+    /// complete one is too old.
     public func needsAttention(now: Date) -> Bool {
-        if hasLastingProblem(now: now) || lastComplete == nil { return true }
+        if hasLastingProblem(now: now) { return true }
         switch lastAttempt?.outcome {
         case .incomplete, .failed, .stopped: return true
-        case .complete, .waitingForDisk, nil: return false
+        case .waitingForWiFi: return false
+        case .complete, .waitingForDisk, nil: return lastComplete == nil
         }
     }
 
@@ -191,7 +195,7 @@ extension Status {
         case .stopped: return "The last backup was stopped"
         case .failed: return "The last backup failed"
         case .incomplete: return "The last backup is incomplete"
-        case .complete, .waitingForDisk, nil: break
+        case .complete, .waitingForDisk, .waitingForWiFi, nil: break
         }
         if lastComplete == nil { return "No complete backup yet" }
         if isCompleteBackupTooOld(now: now) { return "The last complete backup is too old" }

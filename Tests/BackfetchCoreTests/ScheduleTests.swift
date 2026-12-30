@@ -23,7 +23,8 @@ struct ScheduleTests {
     /// Connecting the disk starts the job. If it was missing, the job must not end again without a backup.
     @Test(
         arguments: [
-            (.waitingForDisk, true), (.failed(reason: "The backup disk was disconnected."), false),
+            (.waitingForDisk, true), (.waitingForWiFi, true),
+            (.failed(reason: "The backup disk was disconnected."), false),
             (.stopped, false), (.incomplete(missed: []), false),
         ] as [(Status.Outcome, Bool)])
     func anAttemptWithoutABackupIsMadeUpForAtOnce(outcome: Status.Outcome, due: Bool) {
@@ -187,7 +188,7 @@ struct ScheduleTests {
     }
 
     /// Neither is a failure, and neither solves anything.
-    @Test(arguments: [.waitingForDisk, .stopped] as [Status.Outcome])
+    @Test(arguments: [.waitingForDisk, .waitingForWiFi, .stopped] as [Status.Outcome])
     func waitingForTheDiskAndStoppingChangeNothing(outcome: Status.Outcome) {
         var status = Status()
         let hours = tries(hours: 0..<14, &status) {

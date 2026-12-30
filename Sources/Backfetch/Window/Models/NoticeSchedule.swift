@@ -80,7 +80,7 @@ struct NoticeSchedule {
             _ state: DestinationModel.State, _ jobProblem: Explanation?, _ now: Date
         ) {
             if case .known(.turnedOff) = state {
-                text = jobProblem?.words ?? ""
+                text = jobProblem?.brief ?? ""
                 return
             }
             guard let status = state.status else {
@@ -92,16 +92,16 @@ struct NoticeSchedule {
                 title = "Your backup was interrupted"
             case .failed where status.damage == nil: title = "Your backup failed"
             case .incomplete where status.damage == nil: title = "Your backup is incomplete"
-            default: break
+            default: title = status.problemTitle(now: now) ?? title
             }
             // How far a backup is changes all the time. That it only waits is a part of the problem.
-            var words = state.words(now: now)
+            var state = state
             if case .known(.running(_, let before)) = state,
                 case .known(let situation) = state, !situation.isWaiting
             {
-                words = Situation.idle(before).words(now: now)
+                state = .known(.idle(before))
             }
-            text = jobProblem.map { "\($0.words) \(words)" } ?? words
+            text = state.words(now: now, after: jobProblem)
         }
     }
 

@@ -66,6 +66,28 @@ struct NoticeScheduleTests {
         #expect(found == [0, 24, 48])
     }
 
+    /// macOS cuts long ones off, so the title says what is wrong, and the text begins with it.
+    @Test func aNotificationSaysTheMostImportantFirst() throws {
+        func notice(_ status: Status, _ jobProblem: Explanation? = nil) throws -> Notice {
+            var schedule = NoticeSchedule()
+            let subject = NoticeSchedule.Subject(
+                id: UUID(), name: nil, state: .known(.idle(status)), jobProblem: jobProblem,
+                now: start)
+            let notice = schedule.notice(for: [subject], now: start)
+            return try #require(notice)
+        }
+        let long = "It is full. Make room.\n\nOr wait."
+        var full = status(.complete(vanished: []), at: 0)
+        full.planTidyUp(now: start, problem: "\(long)", inDays: 1)
+        let cleanUp = try notice(full)
+        #expect(cleanUp.title == "Old backups are not being removed")
+        #expect(cleanUp.text.hasPrefix("Old backups are not being removed: It is full. Make room."))
+        let failed = status(.failed(reason: long), at: 0)
+        #expect(try !notice(failed).text.contains("Or wait."))
+        let both = try notice(failed, Explanation("Nothing starts. Restart.\n\nOr so."))
+        #expect(both.text == "Nothing starts. Restart. The last backup failed.")
+    }
+
     @Test func neverAboutACleanUpThatWasStopped() {
         let found = hours { hour in
             var status = status(.complete(vanished: []), at: hour)

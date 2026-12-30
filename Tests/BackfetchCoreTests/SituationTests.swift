@@ -75,7 +75,7 @@ struct SituationTests {
         let complete = Status.Outcome.complete(vanished: [])
         let failed = Status.Outcome.failed(reason: "Bad key. Enter it again.\n\nOr so.")
         let gap = Status.Outcome.incomplete(missed: [missed])
-        let next = "The next one waits for Wi-Fi."
+        let next = "The next backup waits for Wi-Fi."
         for (before, title, words) in [
             (
                 status((9, complete), (5, failed)), "The last backup failed",

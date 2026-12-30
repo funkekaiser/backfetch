@@ -373,7 +373,7 @@ extension Status {
         if !isRunning || !attempt.outcome.isWaiting {
             sentences.append(Self.text(for: attempt, now: now, isBrief: true))
         }
-        if alsoWaitsForWiFi, !isRunning { sentences.append("The next one waits for Wi-Fi.") }
+        if alsoWaitsForWiFi, !isRunning { sentences.append("The next backup waits for Wi-Fi.") }
         if attempt.outcome.isWaiting, let problem = earlierProblem(now: now) {
             sentences.append(problem)
         }

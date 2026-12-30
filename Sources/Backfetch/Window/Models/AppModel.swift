@@ -169,7 +169,8 @@ final class AppModel {
         let saved = new?.destinations ?? []
         for destination in destinations {
             guard let entry = new?[id: destination.id] else {
-                restore.forget(destination.id)
+                // Damaged settings must not hide the result of a restore, which is nowhere else.
+                if !restore.hasWork { restore.forget(destination.id) }
                 continue
             }
             if destination.saved != entry { destination.saved = entry }

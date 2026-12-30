@@ -459,6 +459,24 @@ struct DestinationsTests {
         }
     }
 
+    /// Nobody can open the restore again then, and the backups may be the way out.
+    @Test(arguments: [true, false])
+    func damagedSettingsDoNotHideTheResultOfARestore(isWindowClosed: Bool) async throws {
+        try await show(complete, complete, complete)
+        try await restoreWithoutWindow(
+            .success(.incomplete(missed: [.init(path: "/a", reason: "x")], reason: nil)))
+        if !isWindowClosed { app.restore.open(app.destinations) }
+        let model = try #require(app.restore.model)
+        await backend.damageSettings()
+        await app.refresh()
+        #expect(app.isDamaged && app.destinations.isEmpty)
+        #expect(app.restore.model === model && app.canOpenRestore)
+        #expect(app.restore.hasUnseenProblem == isWindowClosed)
+        app.restore.open(app.destinations)
+        app.restore.close()
+        #expect(app.restore.model == nil && !app.canOpenRestore)
+    }
+
     /// Whoever sees the window needs no notification, and whoever stops a restore knows it.
     @Test func aRestoreIsOnlyNotifiedAboutIfItsWindowIsClosed() async throws {
         try await show(complete, complete, complete)

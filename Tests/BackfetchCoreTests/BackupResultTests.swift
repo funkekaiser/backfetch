@@ -3,8 +3,7 @@ import Testing
 @testable import BackfetchCore
 
 struct BackupResultTests {
-    private let summary = BackupMessage.summary(
-        .init(snapshotID: "abc", filesProcessed: 1, bytesProcessed: 1, bytesAdded: 1))
+    private let summary = BackupMessage.summary(snapshotID: "abc")
 
     private func result(
         _ messages: [BackupMessage], exitCode: Int32, sources: [String] = [],

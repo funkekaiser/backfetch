@@ -30,7 +30,7 @@ struct RepositoryTests {
         #expect(exit.code == exitCode, "\(lines)")
         let messages = lines.map(BackupMessage.init(line:))
         let ids = messages.compactMap { message in
-            if case .summary(let summary) = message { summary.snapshotID } else { nil }
+            if case .summary(let id) = message { id } else { nil }
         }
         return (try #require(ids.first), messages)
     }

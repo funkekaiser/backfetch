@@ -207,9 +207,7 @@ struct ExplanationTests {
                 isICloudOnly: true, inode: 7))
         let plan = DownloadPlan(files: [large], freeSpace: 10_000_000_000)
         var finished = BackupReport(sources: ["/s"])
-        finished.record(
-            .summary(
-                .init(snapshotID: "abc", filesProcessed: 1, bytesProcessed: 1, bytesAdded: 1)))
+        finished.record(.summary(snapshotID: "abc"))
         guard case .incomplete(_, let absent) = finished.result(exitCode: 0) else {
             Issue.record("expected a missing source")
             return

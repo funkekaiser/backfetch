@@ -129,8 +129,8 @@ public struct BackupReport: Sendable {
         case .finished(let path, _):
             let path = Self.withoutTrailingSlash(path)
             unseenSources.removeAll { $0 == path }
-        case .summary(let summary):
-            snapshotID = summary.snapshotID
+        case .summary(let id):
+            snapshotID = id
         case .unrecognized(let line):
             // Known already, because the source is never reported as finished.
             if sources.contains(where: { line == "\($0) does not exist, skipping" }) { return }
@@ -141,7 +141,7 @@ public struct BackupReport: Sendable {
             if !Self.isAbsent(path, in: reason), unreadPaths.insert(path).inserted {
                 unreadWhileCounting.append(MissedItem(path: path, reason: reason))
             }
-        case .progress, .scanFinished, .scanError, .excluded, .exitError:
+        case .progress, .scanError, .exitError, .unimportant:
             break
         }
     }

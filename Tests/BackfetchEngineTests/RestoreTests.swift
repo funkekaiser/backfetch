@@ -30,11 +30,7 @@ struct RestoreTests {
         #expect(exit.code == 0)
         // Not the newest in the list, because two can have the same time.
         let ids = lines.compactMap { line in
-            if case .summary(let summary) = BackupMessage(line: line) {
-                summary.snapshotID
-            } else {
-                nil
-            }
+            if case .summary(let id) = BackupMessage(line: line) { id } else { nil }
         }
         return try #require(ids.first)
     }

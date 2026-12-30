@@ -124,7 +124,7 @@ public struct LiveDestination: DestinationBackend {
                 renew: { old in
                     var connection = backups.connection
                     connection.shouldStop = old.shouldStop
-                    return try connection.repository(for: backups.settings(), unlike: old)
+                    return try connection.repository(for: backups.configuration, unlike: old)
                 },
                 status: { [store] in
                     // Without it, only less can be said about what is missing.
@@ -192,7 +192,6 @@ public struct LiveDestination: DestinationBackend {
             connection: try saved.connection(
                 to: id, secrets: backend.secrets, restic: backend.restic,
                 cacheDirectory: backend.cacheDirectory),
-            mayLock: true
-        ) { settings.configuration(for: destination) }
+            mayLock: true, configuration: settings.configuration(for: destination))
     }
 }

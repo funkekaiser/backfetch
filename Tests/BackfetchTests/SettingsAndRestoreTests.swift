@@ -181,9 +181,7 @@ struct SettingsModelTests {
 
     @Test func pastedKeysMayHaveSpacesAround() async throws {
         let app = try await app([DemoData.disk(), DemoData.cloud()])
-        #expect(!DestinationSettings(app.destinations[0], in: app).hasS3Login)
         let model = DestinationSettings(app.destinations[1], in: app)
-        #expect(model.hasS3Login)
         model.isEnteringLogin = true
         model.s3KeyID = " \n"
         model.s3Secret = "secret\n"

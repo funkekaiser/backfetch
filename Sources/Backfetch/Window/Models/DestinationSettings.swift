@@ -121,11 +121,7 @@ final class DestinationSettings: Identifiable {
 
     // MARK: Login
 
-    /// Only cloud storage has one that can be typed in again. For a server, there is the SSH key.
-    var hasS3Login: Bool {
-        guard case .s3 = destination.saved.destination else { return false }
-        return true
-    }
+    // Only cloud storage has one that can be typed in again. For a server, there is the SSH key.
 
     var canSaveLogin: Bool {
         !isBusy && !trimmed(s3KeyID).isEmpty && !trimmed(s3Secret).isEmpty

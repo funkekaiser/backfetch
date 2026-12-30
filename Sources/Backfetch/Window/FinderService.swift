@@ -54,22 +54,23 @@ struct FinderItem: Equatable, Sendable {
         let folder = (path as NSString).deletingLastPathComponent as NSString
         let name = (path as NSString).lastPathComponent
         var found =
-            Self.realPath(path)
-            ?? Self.realPath(folder as String).map {
+            realPath(path)
+            ?? realPath(folder as String).map {
                 ($0 as NSString).appendingPathComponent(name)
             } ?? path
         var info = stat()
         isFolder = stat(found, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
-        if let realHome = Self.realPath(home), found.isInside(realHome) {
+        if let realHome = realPath(home), found.isInside(realHome) {
             found =
                 home + String(decoding: found.utf8.dropFirst(realHome.utf8.count), as: UTF8.self)
         }
         self.path = found
     }
+}
 
-    private static func realPath(_ path: String) -> String? {
-        guard let real = realpath(path, nil) else { return nil }
-        defer { free(real) }
-        return String(cString: real)
-    }
+/// The path without links, spelled as on the disk. Nil if nothing is there.
+func realPath(_ path: String) -> String? {
+    guard let real = realpath(path, nil) else { return nil }
+    defer { free(real) }
+    return String(cString: real)
 }

@@ -38,8 +38,8 @@ final class DestinationModel: Identifiable {
         """
     private var isRepairing = false
     private(set) var switching: Switch?
-    /// The last attempt when Backfetch was turned on. Until there is a new one, an old backup is no news.
-    private var attemptWhenTurnedOn: Status.Attempt??
+    /// How it was when Backfetch was turned on. Until there is a new attempt, an old backup is no news.
+    private var beforeTurnedOn: Before?
 
     @ObservationIgnored let backend: any DestinationBackend
     @ObservationIgnored private let mac: any Mac
@@ -49,9 +49,13 @@ final class DestinationModel: Identifiable {
     /// The last sign that the job runs: when it was seen, and the attempt that was the last one then.
     @ObservationIgnored private var sign: (time: TimeInterval, attempt: Date?)
     private var request: Request?
-    /// The start of the last attempt after the user has stopped a backup. That it failed is no news. Nil inside if a
-    /// first backup was stopped that only waited: that is no attempt.
-    private var stopped: Date??
+    /// After the user has stopped a backup. That it failed is no news.
+    private var stopped: Stopped?
+
+    private struct Stopped {
+        /// The start of the last attempt. Nil if a first backup was stopped that only waited: that is no attempt.
+        var lastAttempt: Date?
+    }
 
     /// Something that the background job has to do. It only shows in the state after a moment.
     private enum Request {
@@ -97,8 +101,8 @@ final class DestinationModel: Identifiable {
         if isRunning, request == nil { stopped = nil }
         checkRequest()
         checkJob()
-        if let old = attemptWhenTurnedOn, let status = state.status, status.lastAttempt != old {
-            attemptWhenTurnedOn = nil
+        if let old = beforeTurnedOn, let status = state.status, status.lastAttempt != old.attempt {
+            beforeTurnedOn = nil
         }
     }
 
@@ -136,7 +140,7 @@ final class DestinationModel: Identifiable {
     /// Whether what is wrong is no news, because the user knows about it or has just changed something.
     var isQuiet: Bool {
         // A state that cannot be read is news all the same.
-        let isOldNews = attemptWhenTurnedOn != nil && jobProblem == nil && state.status != nil
+        let isOldNews = beforeTurnedOn != nil && jobProblem == nil && state.status != nil
         return wasStopped || isOldNews || switching == .removal
     }
 
@@ -208,9 +212,9 @@ final class DestinationModel: Identifiable {
         problem = nil
         request = nil
         switching = new
-        let (attempt, wasRunning) = (state.status?.lastAttempt, isRunning)
-        if new == .on { attemptWhenTurnedOn = .some(attempt) }
-        return Before(attempt: attempt, wasRunning: wasRunning)
+        let before = Before(attempt: state.status?.lastAttempt, wasRunning: isRunning)
+        if new == .on { beforeTurnedOn = before }
+        return before
     }
 
     /// - Parameter worked: whether nothing went wrong, so that no old problem of the job is left either.
@@ -221,7 +225,7 @@ final class DestinationModel: Identifiable {
         }
         await refresh()
         if change == .on {
-            if isTurnedOff { attemptWhenTurnedOn = nil }
+            if isTurnedOff { beforeTurnedOn = nil }
         } else if change == .removal || isTurnedOff {
             noteStop(after: before.attempt?.start, wasRunning: before.wasRunning)
         }
@@ -261,11 +265,13 @@ final class DestinationModel: Identifiable {
     private func noteStop(after lastAttempt: Date?, wasRunning: Bool) {
         guard let status = state.status else { return }
         guard let last = status.lastAttempt else {
-            if wasRunning { stopped = .some(nil) }
+            if wasRunning { stopped = Stopped(lastAttempt: nil) }
             return
         }
         // After a stop during a later wait, the attempt before it still says how things are.
-        if last.start != lastAttempt, last.outcome == .stopped { stopped = last.start }
+        if last.start != lastAttempt, last.outcome == .stopped {
+            stopped = Stopped(lastAttempt: last.start)
+        }
     }
 
     /// There is always a new attempt, whatever comes of it: after an hour, or later after failures. This allows two
@@ -281,7 +287,7 @@ final class DestinationModel: Identifiable {
 
     private var wasStopped: Bool {
         guard let stopped, let status = state.status else { return false }
-        return status.lastAttempt?.start == stopped
+        return status.lastAttempt?.start == stopped.lastAttempt
     }
 
     // MARK: Words

@@ -6,19 +6,14 @@ import Synchronization
 final class StopRequest: Sendable {
     private let ask: @Sendable () -> String?
     private let grace: Duration
-    private let limit: Duration
+    /// How long after a stop restic may still run, whatever it does.
+    private let limit = Duration.seconds(ResticRunner.usualTimeToStop)
     private let firstAsked = Mutex<ContinuousClock.Instant?>(nil)
 
-    /// - Parameters:
-    ///   - grace: how much longer than all others the short steps get, in seconds.
-    ///   - limit: how long after a stop restic may still run, in seconds, whatever it does.
-    init(
-        grace: TimeInterval, limit: TimeInterval = ResticRunner.usualTimeToStop,
-        _ ask: @escaping @Sendable () -> String?
-    ) {
+    /// - Parameter grace: how much longer than all others the short steps get, in seconds.
+    init(grace: TimeInterval, _ ask: @escaping @Sendable () -> String?) {
         self.ask = ask
         self.grace = .seconds(grace)
-        self.limit = .seconds(limit)
     }
 
     /// The reason to stop, or nil.

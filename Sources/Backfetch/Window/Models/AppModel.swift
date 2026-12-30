@@ -251,9 +251,9 @@ final class AppModel {
     /// Follows the first backup to a new destination.
     ///
     /// - Parameters:
-    ///   - id: nil if it is not in the list.
+    ///   - id: of the new one.
     ///   - jobProblem: why macOS may not start it.
-    func added(_ id: UUID?, jobProblem: Explanation?) async {
+    func added(_ id: UUID, jobProblem: Explanation?) async {
         await readSettings()
         destinations.first { $0.id == id }?.setupFinished(jobProblem: jobProblem)
         await refresh()

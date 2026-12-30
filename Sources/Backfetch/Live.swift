@@ -111,9 +111,9 @@ enum Live {
             var info = stat()
             // Then there is nothing to back up either.
             if lstat(home, &info) != 0, errno == ENOENT { return }
-            guard let folder = Self.realPath(folder.path), let made = Self.realPath(home),
+            guard let folder = realPath(folder.path), let made = realPath(home),
                 let real = getpwuid(getuid()).flatMap({
-                    Self.realPath(String(cString: $0.pointee.pw_dir))
+                    realPath(String(cString: $0.pointee.pw_dir))
                 }),
                 isMadeUp(made, in: folder, realHome: real)
             else { throw NotMadeUp(path: home) }
@@ -122,12 +122,6 @@ enum Live {
         /// All as real paths, without links.
         func isMadeUp(_ home: String, in folder: String, realHome: String) -> Bool {
             home == "\(folder)/home" && !"\(realHome)/".hasPrefix("\(home)/")
-        }
-
-        private static func realPath(_ path: String) -> String? {
-            guard let real = realpath(path, nil) else { return nil }
-            defer { free(real) }
-            return String(cString: real)
         }
     }
 

@@ -383,8 +383,7 @@ extension Status {
     }
 
     /// The guide for repairing damaged backups.
-    public static let repairGuide =
-        "https://github.com/funkekaiser/backfetch/blob/main/docs/repairing.md"
+    public static let repairGuide = "\(projectPage)/blob/main/docs/repairing.md"
 
     /// What matters most while there is ``damage``.
     public static let damageWarning =

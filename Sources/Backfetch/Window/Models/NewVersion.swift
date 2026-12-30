@@ -1,3 +1,4 @@
+import BackfetchCore
 import Foundation
 import Observation
 
@@ -10,7 +11,7 @@ final class NewVersion {
     /// Where to get it. Not taken from the answer, so it always leads to our releases.
     var page: URL? {
         available.flatMap {
-            URL(string: "https://github.com/funkekaiser/backfetch/releases/tag/v\($0)")
+            URL(string: "\(projectPage)/releases/tag/v\($0)")
         }
     }
 

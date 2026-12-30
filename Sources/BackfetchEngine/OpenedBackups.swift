@@ -8,7 +8,7 @@ struct OpenedBackups: StoredBackups {
     /// See ``Repository/mayLock``.
     var mayLock: Bool
     /// Where the repository is, and its ID.
-    var settings: @Sendable () throws -> Configuration
+    var configuration: Configuration
 
     func snapshots() async throws -> [Snapshot] {
         try await withRepository { repository in
@@ -64,7 +64,7 @@ struct OpenedBackups: StoredBackups {
 
     /// Whether the backups are on a disk that is not connected any more.
     private func isDiskGone() -> Bool {
-        guard case .folder(let folder)? = try? settings().destination else { return false }
+        guard case .folder(let folder) = configuration.destination else { return false }
         return (try? Volumes.locate(folder)) == .notConnected
     }
 
@@ -90,7 +90,7 @@ struct OpenedBackups: StoredBackups {
         try await onOwnThread { shouldStop in
             var connection = connection
             connection.shouldStop = shouldStop
-            guard var repository = try connection.repository(for: settings()) else {
+            guard var repository = try connection.repository(for: configuration) else {
                 throw DestinationNotConnected()
             }
             repository.shouldStop = shouldStop

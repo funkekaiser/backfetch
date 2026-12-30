@@ -329,9 +329,10 @@ public final class Setup: Sendable {
                 throw SetupProblem.noBackup
             }
             // Only in memory, and only to find the same repository again.
-            let settings = Configuration(
+            let configuration = Configuration(
                 destination: destination, repositoryID: id, host: "", selection: Selection())
-            return OpenedBackups(connection: connection, mayLock: false) { settings }
+            return OpenedBackups(
+                connection: connection, mayLock: false, configuration: configuration)
         }
     }
 

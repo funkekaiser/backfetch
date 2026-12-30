@@ -143,8 +143,8 @@ struct RestoreSpaceTests {
         let backups = OpenedBackups(
             connection: Connection(
                 store: test.store, secrets: test.secrets, restic: restic,
-                cacheDirectory: test.job.cacheDirectory), mayLock: true
-        ) { configuration }
+                cacheDirectory: test.job.cacheDirectory), mayLock: true,
+            configuration: configuration)
         await #expect {
             _ = try await backups.restore([test.source], from: id, into: target) { _ in }
         } throws: {

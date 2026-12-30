@@ -81,7 +81,7 @@ extension BackupJobTests {
                 let progress = try? store.read(BackupProgress.self, from: FileName.progress)
                 return progress == nil ? nil : "You stopped it."
             })
-            #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+            #expect(status.lastAttempt?.outcome == .stopped)
         }
         #expect(duration < 30)
     }
@@ -177,7 +177,7 @@ extension BackupJobTests {
         // Before the snapshot is confirmed, nobody knows whether it can be used. The label is not needed.
         let isConfirmed = command == "tag" || (command, call) == ("snapshots", 4)
         #expect(
-            outcome == (isConfirmed ? .complete(vanished: []) : .failed(reason: "You stopped it.")))
+            outcome == (isConfirmed ? .complete(vanished: []) : .stopped))
     }
 
     /// The last short steps get the time that they usually need.
@@ -296,7 +296,7 @@ extension BackupJobTests {
         let outcome = try job.run(shouldStop: {
             FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
         }).lastAttempt?.outcome
-        #expect(outcome == .failed(reason: "You stopped it."))
+        #expect(outcome == .stopped)
         #expect(try repository.snapshots().isEmpty)
     }
 

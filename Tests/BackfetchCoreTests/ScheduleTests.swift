@@ -17,14 +17,14 @@ struct ScheduleTests {
         #expect(Schedule.isDue(now: now, status: Status()))
         // Whoever has stopped the first one has none yet.
         #expect(
-            Schedule.isDue(now: now, status: status(now, .failed(reason: Status.stoppedBackup))))
+            Schedule.isDue(now: now, status: status(now, .stopped)))
     }
 
     /// Connecting the disk starts the job. If it was missing, the job must not end again without a backup.
     @Test(
         arguments: [
             (.waitingForDisk, true), (.failed(reason: "The backup disk was disconnected."), false),
-            (.failed(reason: Status.stoppedBackup), false), (.incomplete(missed: []), false),
+            (.stopped, false), (.incomplete(missed: []), false),
         ] as [(Status.Outcome, Bool)])
     func anAttemptWithoutABackupIsMadeUpForAtOnce(outcome: Status.Outcome, due: Bool) {
         var status = status(now - 20 * 60, .complete(vanished: []))
@@ -187,7 +187,7 @@ struct ScheduleTests {
     }
 
     /// Neither is a failure, and neither solves anything.
-    @Test(arguments: [.waitingForDisk, .failed(reason: Status.stoppedBackup)] as [Status.Outcome])
+    @Test(arguments: [.waitingForDisk, .stopped] as [Status.Outcome])
     func waitingForTheDiskAndStoppingChangeNothing(outcome: Status.Outcome) {
         var status = Status()
         let hours = tries(hours: 0..<14, &status) {

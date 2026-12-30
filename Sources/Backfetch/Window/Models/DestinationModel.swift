@@ -265,7 +265,7 @@ final class DestinationModel: Identifiable {
             return
         }
         // After a stop during a later wait, the attempt before it still says how things are.
-        if last.start != lastAttempt, case .failed = last.outcome { stopped = last.start }
+        if last.start != lastAttempt, last.outcome == .stopped { stopped = last.start }
     }
 
     /// There is always a new attempt, whatever comes of it: after an hour, or later after failures. This allows two

@@ -55,7 +55,7 @@ struct DetailsView: View {
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
         case .complete where !model.isDamaged:
             Text("Nothing. The last backup was complete.").textStyle(.body)
-        case .complete, .failed, .waitingForDisk, nil: details
+        case .complete, .failed, .stopped, .waitingForDisk, nil: details
         }
     }
 

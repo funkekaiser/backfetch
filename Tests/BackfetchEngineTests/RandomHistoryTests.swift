@@ -704,7 +704,11 @@ private final class RandomHistory {
         {
             count("too little space")
         }
-        let isFailed = if case .failed = status.lastAttempt?.outcome { true } else { false }
+        let isFailed =
+            switch status.lastAttempt?.outcome {
+            case .failed, .stopped: true
+            case .complete, .incomplete, .waitingForDisk, nil: false
+            }
         // A sign of damage brings the next turn forward, and so does a clock that jumps back.
         if problem != nil || damage != nil || status.damage != nil { pauseEnd = nil }
         if calls.contains(where: { $0.command == "check" }) {
@@ -796,11 +800,11 @@ private final class RandomHistory {
         switch outcome {
         case .waitingForDisk:
             throw Violation("waiting for a disk that is there")
-        case .failed(let reason, _):
+        case .failed, .stopped:
             count("failed backups")
             let isExpected =
                 isNearlyFull || ["killed backup", "full disk"].contains(problem)
-            try require(isExpected || damage != nil, "failed: \(reason)")
+            try require(isExpected || damage != nil, "\(outcome)")
             try require(new.isEmpty || isExpected, "failed, but there is a snapshot")
             return
         case .complete, .incomplete:

@@ -32,6 +32,6 @@ final class StopSignal: Sendable {
 
     /// Why the backup should stop, or nil.
     @Sendable func reason() -> String? {
-        hasCome.load(ordering: .relaxed) ? Status.stoppedBackup : nil
+        hasCome.load(ordering: .relaxed) ? "It was stopped before it was finished." : nil
     }
 }

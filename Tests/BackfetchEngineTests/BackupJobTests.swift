@@ -255,7 +255,7 @@ struct BackupJobTests {
             onProgress: { if $0.counters != nil { isRunning.withLock { $0 = true } } },
             shouldStop: { isRunning.withLock { $0 } ? "You stopped it." : nil })
         #expect(isRunning.withLock { $0 })
-        #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+        #expect(status.lastAttempt?.outcome == .stopped)
         #expect(try repository.snapshots().isEmpty)
         #expect(try repository.output(["check", "--read-data"]).exit.code == 0)
     }
@@ -399,6 +399,17 @@ struct BackupJobTests {
         #expect(try job.run().lastAttempt?.outcome == .failed(reason: outOfSpace))
         #expect(try scratch.calls(of: "backup") == 1)
         #expect(try repository.snapshots().isEmpty)
+
+        // A stop right after that does not hide it.
+        let isStopped = Mutex(false)
+        job.freeSpace = {
+            isStopped.withLock { $0 = true }
+            return 0
+        }
+        let outcome = try job.run(shouldStop: {
+            isStopped.withLock { $0 } ? "You stopped it." : nil
+        }).lastAttempt?.outcome
+        #expect(outcome == .failed(reason: outOfSpace))
 
         try FileManager.default.removeItem(atPath: scratch.path(of: "source/big"))
         job.freeSpace = { BackupWatch.floor }

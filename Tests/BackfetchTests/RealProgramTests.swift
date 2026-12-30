@@ -243,7 +243,7 @@ struct RealProgramTests {
         #expect(try !program.isBackupRunning())
         #expect(
             try program.status()?.lastAttempt?.outcome
-                == .failed(reason: "It was stopped before it was finished."))
+                == .stopped)
 
         try program.removeSlowFile()
         #expect(try await program.backUp() == .complete(vanished: []))

@@ -21,7 +21,7 @@ struct PlaceInLineTests {
     @Test(
         arguments: [
             .complete(vanished: []), .incomplete(missed: []), .failed(reason: "no"),
-            .failed(reason: Status.stoppedBackup),
+            .stopped,
         ] as [Status.Outcome])
     func whoeverHasGoneLongestWithoutATryComesFirst(outcome: Status.Outcome) {
         #expect(place(high, [(3, outcome)]) < place(low, [(2, .complete(vanished: []))]))

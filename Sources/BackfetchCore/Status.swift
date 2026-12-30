@@ -23,7 +23,7 @@ public struct Status: Codable, Equatable, Sendable {
         }
     }
 
-    /// What came of an attempt: one of the three backup results, or no backup because the disk is
+    /// What came of an attempt: one of the three backup results, or no backup because it was stopped or the disk is
     /// not there. Snapshot IDs are not kept, because tagging a snapshot changes its ID.
     public enum Outcome: Codable, Equatable, Sendable {
         /// Everything is backed up, except files that were deleted or moved meanwhile.
@@ -32,6 +32,8 @@ public struct Status: Codable, Equatable, Sendable {
         case incomplete(missed: [MissedItem])
         /// There is no usable snapshot. The details are missing in a status from an older version.
         case failed(reason: String, details: String? = nil)
+        /// The user or a shutdown has stopped it before there was a snapshot. Nobody knows which of the two it was.
+        case stopped
         /// The backup disk is not connected.
         case waitingForDisk
 
@@ -56,7 +58,8 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var lastSnapshot: Date?
     /// Start of the last complete backup. Files changed after this moment may not be in it.
     public private(set) var lastComplete: Date?
-    /// The last attempt that failed, if there was no snapshot since. Without the disk, the attempts after it only wait.
+    /// The last attempt that failed or was stopped, if there was no snapshot since. Without the disk, the attempts
+    /// after it only wait.
     private var lastFailure: Attempt?
     /// Set by ``beginTurn(at:)``. Nil also in a status from an older version.
     private var turnStart: Date?
@@ -75,6 +78,18 @@ public struct Status: Codable, Equatable, Sendable {
     public private(set) var tidyUpProblem: String?
     /// The words of restic or macOS about the ``tidyUpProblem``.
     private var tidyUpDetails: String?
+    /// Nil if there is no ``tidyUpProblem``, or if it is of any other kind.
+    private var tidyUpProblemKind: TidyUpProblemKind?
+
+    /// The kinds of a ``tidyUpProblem`` that are treated in a special way.
+    public enum TidyUpProblemKind: String, Codable, Sendable {
+        /// Too little space on the backup disk, or too low a size limit. More space solves it.
+        case space
+        /// The user or a shutdown has stopped it.
+        case stopped
+        /// The same again and again.
+        case stoppedAgain
+    }
 
     /// The size limit with which the last tidy-up had its problem, if a higher one could solve it.
     private var failedSizeLimit: Int64?
@@ -114,9 +129,11 @@ public struct Status: Codable, Equatable, Sendable {
             lastSnapshot = attempt.start
             lastFailure = nil
             failures = nil
-        case .failed(let reason, _):
+        case .failed:
             lastFailure = attempt
-            if reason != Self.stoppedBackup { failures = min(failures ?? 0, 2) + 1 }
+            failures = min(failures ?? 0, 2) + 1
+        case .stopped:
+            lastFailure = attempt
         case .waitingForDisk:
             break
         }
@@ -177,13 +194,16 @@ extension Status {
     ///
     /// - Parameters:
     ///   - problem: for the user, or nil if there was none or the ``damage`` says it.
+    ///   - kind: of the problem. Nil for any other.
     ///   - days: at most 7.
     ///   - sizeLimit: the current one, if a higher one could solve the problem.
     public mutating func planTidyUp(
-        now: Date, problem: Explanation? = nil, inDays days: Double, sizeLimit: Int64? = nil
+        now: Date, problem: Explanation? = nil, kind: TidyUpProblemKind? = nil, inDays days: Double,
+        sizeLimit: Int64? = nil
     ) {
         tidyUpProblem = problem?.words
         tidyUpDetails = problem?.details
+        tidyUpProblemKind = kind
         failedSizeLimit = sizeLimit
         nextTidyUp = now + days * Self.day
     }
@@ -191,22 +211,18 @@ extension Status {
     /// Plans the next tidy-up for tomorrow. A problem of the last one stays.
     public mutating func postponeTidyUp(now: Date) { nextTidyUp = now + Self.day }
 
-    /// Takes note that the ``tidyUpProblem`` was too little space, and that there is enough now. The next tidy-up
-    /// stays as planned.
+    /// Whether more space would solve the ``tidyUpProblem``.
+    public var isTidyUpShortOfSpace: Bool { tidyUpProblemKind == .space }
+
+    /// Takes note that there is enough space now. If the ``tidyUpProblem`` was another one, it stays, and so does the
+    /// time of the next tidy-up.
     public mutating func recordEnoughSpace() {
+        guard isTidyUpShortOfSpace else { return }
         tidyUpProblem = nil
         tidyUpDetails = nil
+        tidyUpProblemKind = nil
         failedSizeLimit = nil
     }
-
-    /// The reason of a failed attempt that the user or a shutdown has stopped. Nobody knows which of the two it was.
-    public static let stoppedBackup = "It was stopped before it was finished."
-
-    /// The ``tidyUpProblem`` if the user or a shutdown has stopped it.
-    public static let stoppedTidyUp = "The last clean-up was stopped before it finished."
-    /// The same if that happens again and again. Then nobody would hear of damage or a full server.
-    static let stoppedAgain =
-        "The clean-up was stopped several times. Leave this Mac on until a backup has ended."
 
     /// Takes note that the user or a shutdown has stopped the tidy-up. That solves nothing, so a problem that was
     /// there before stays.
@@ -217,17 +233,23 @@ extension Status {
     public mutating func recordStoppedTidyUp(
         now: Date, isDamageSuspected: Bool = false, sizeLimit: Int64? = nil
     ) {
-        let problem =
-            tidyUpProblem == Self.stoppedTidyUp
-            ? Self.stoppedAgain : tidyUpProblem ?? Self.stoppedTidyUp
+        var (problem, kind) = (tidyUpProblem, tidyUpProblemKind)
+        if kind == .stopped {
+            // Otherwise nobody would hear of damage or a full server.
+            problem =
+                "The clean-up was stopped several times. Leave this Mac on until a backup has ended."
+            kind = .stoppedAgain
+        } else if problem == nil {
+            (problem, kind) = ("The last clean-up was stopped before it finished.", .stopped)
+        }
         planTidyUp(
-            now: now, problem: Explanation(problem, details: tidyUpDetails),
+            now: now, problem: problem.map { Explanation($0, details: tidyUpDetails) }, kind: kind,
             inDays: isDamageSuspected ? 0 : 1, sizeLimit: sizeLimit)
     }
 
     /// Whether the tidy-up needs the user's attention. Not if it was only stopped, because nothing is wrong then.
     public var isTidyUpFailing: Bool {
-        tidyUpProblem != nil && tidyUpProblem != Self.stoppedTidyUp
+        tidyUpProblem != nil && tidyUpProblemKind != .stopped
     }
 
     /// Makes the tidy-up due because of a sign of damage. While a problem is known, it stays at once a day.
@@ -390,7 +412,7 @@ extension Status {
             return
                 "The last backup is incomplete (\(age)). Not backed up properly: \(names)\(others)."
                 + " “Show Missed Files…” in the Backfetch menu says why, and what you can do."
-        case .failed(Self.stoppedBackup, _):
+        case .stopped:
             return
                 "The last backup was stopped before it was finished (\(age)). This happens, for example, when the Mac "
                 + "is switched off. The backups made before are still there, and Backfetch starts the next one by itself."

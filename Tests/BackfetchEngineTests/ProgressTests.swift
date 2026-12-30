@@ -37,7 +37,7 @@ extension BackupJobTests {
             seen.withLock { $0 = progress }
             return "You stopped it."
         })
-        #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+        #expect(status.lastAttempt?.outcome == .stopped)
         let progress = seen.withLock { $0 }
         #expect(progress?.phase == .backingUp && progress?.counters?.totalBytes ?? 0 > 0)
         #expect(savedProgress() == nil)

@@ -113,7 +113,7 @@ struct AppModelTests {
         #expect(model.canTurnOff && !model.isTurnedOff)
         let told = mac.notices.count
         // The running backup was stopped with it.
-        let stopped = Status.after(old, (now - 60, .failed(reason: "It was stopped.")))
+        let stopped = Status.after(old, (now - 60, .stopped))
         await backend.set(.turnedOff(stopped))
         await model.turnOff()
         #expect(await backend.calls == [.turnOff])
@@ -221,7 +221,7 @@ struct AppModelTests {
 
     @Test func aBackupThatTheUserStopsIsNoAlarm() async {
         let complete = (now - 7200, Status.Outcome.complete(vanished: []))
-        let failed = (now - 60, Status.Outcome.failed(reason: "It was stopped."))
+        let failed = (now - 60, Status.Outcome.stopped)
         let model = await model(.running(nil, .after(complete)))
         await model.one.stop()
         await backend.set(.idle(.after(complete, failed)))
@@ -239,7 +239,7 @@ struct AppModelTests {
         status.damage = "Data is gone."
         let model = await model(.running(nil, status))
         await model.one.stop()
-        status.record(.init(start: now - 60, end: now, outcome: .failed(reason: "It was stopped.")))
+        status.record(.init(start: now - 60, end: now, outcome: .stopped))
         await backend.set(.idle(status))
         await model.refresh()
         #expect(model.needsAttention && model.text.contains(Status.damageWarning))
@@ -248,16 +248,28 @@ struct AppModelTests {
         let old = (now - 200 * 3600, Status.Outcome.complete(vanished: []))
         let late = await self.model(.running(nil, .after(old)))
         await late.one.stop()
-        await backend.set(.idle(.after(old, (now - 60, .failed(reason: "It was stopped.")))))
+        await backend.set(.idle(.after(old, (now - 60, .stopped))))
         await late.refresh()
         #expect(late.needsAttention && late.title == "Needs your attention")
+    }
+
+    /// It can fail for another reason just before the stop comes.
+    @Test func stoppingHidesNoRealFailure() async {
+        let complete = (now - 7200, Status.Outcome.complete(vanished: []))
+        let model = await model(.running(nil, .after(complete)))
+        await model.one.stop()
+        await backend.set(
+            .idle(.after(complete, (now - 60, .failed(reason: "The disk is broken.")))))
+        await model.refresh()
+        #expect(model.needsAttention && model.text.contains("The disk is broken."))
+        #expect(mac.notices.count == 1)
     }
 
     /// Whoever stops it knows that there is none yet. It is still said.
     @Test func stoppingTheVeryFirstBackupIsNoAlarm() async {
         let model = await model(.running(nil, Status()))
         await model.one.stop()
-        let stopped = Status.after((now - 60, .failed(reason: "It was stopped.")))
+        let stopped = Status.after((now - 60, .stopped))
         await backend.set(.idle(stopped))
         await model.refresh()
         #expect(model.title == "Stopped" && !model.needsAttention && model.dog == .asleep)

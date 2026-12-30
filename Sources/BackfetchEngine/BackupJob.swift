@@ -134,10 +134,15 @@ public struct BackupJob: Sendable {
             backup = nil
             attempt.outcome = Self.failure(Explanation(error))
         }
-        if case .failed(let reason, let details) = attempt.outcome, stop.now() == nil {
-            attempt.outcome = Self.failure(
-                Self.explanation(
-                    Explanation(reason, details: details), at: configuration.destination))
+        if case .failed(let reason, let details) = attempt.outcome {
+            if let stopReason = stop.now() {
+                // It can also have failed for another reason just before the stop.
+                if reason == stopReason { attempt.outcome = .stopped }
+            } else {
+                attempt.outcome = Self.failure(
+                    Self.explanation(
+                        Explanation(reason, details: details), at: configuration.destination))
+            }
         }
         attempt.end = now()
         // Now, because the tidy-up can take hours, and this run could be cut short in it. If that fails, the snapshot
@@ -318,10 +323,8 @@ public struct BackupJob: Sendable {
         if stop.now() != nil { return }
         // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
         let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
-        let solvable = [RepositoryError.tooLittleSpace, .noCompleteBackup].map(\.description)
-        if let problem = status.tidyUpProblem,
-            solvable.contains(problem) || FullDisk.isAboutBackupDisk(problem),
-            backup.mustBeFree == nil, let bytes = try? missing(), bytes <= 0
+        if status.isTidyUpShortOfSpace, backup.mustBeFree == nil, let bytes = try? missing(),
+            bytes <= 0
         {
             // For example because the user has deleted files. Otherwise the warning would stay until the next turn.
             status.recordEnoughSpace()
@@ -421,6 +424,12 @@ public struct BackupJob: Sendable {
         } catch {
             var why = Self.explanation(Explanation(error), at: configuration.destination)
             var days = 1.0
+            var kind: Status.TidyUpProblemKind?
+            if let error = error as? RepositoryError,
+                [.tooLittleSpace, .noCompleteBackup].contains(error)
+            {
+                kind = .space
+            }
             if case RepositoryError.restic(.other, let reason?) = error,
                 let full = FullDisk.stoppingCleanUp(
                     reason: reason, folder: backup.folder,
@@ -429,13 +438,15 @@ public struct BackupJob: Sendable {
             {
                 why.words =
                     isChecked ? full.unfinishedCleanUpExplanation : full.cleanUpExplanation
+                if full == .backupDisk { kind = .space }
                 // It took no time, and works as soon as somebody has made a little space.
                 if !isChecked { days = 0 }
                 // Or that would promise to make room.
                 if case .failed = backup.result { attempt.outcome = Self.failure(why) }
             }
             status.planTidyUp(
-                now: now, problem: why, inDays: days, sizeLimit: configuration.sizeLimit)
+                now: now, problem: why, kind: kind, inDays: days, sizeLimit: configuration.sizeLimit
+            )
         }
     }
 

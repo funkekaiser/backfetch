@@ -58,11 +58,11 @@ struct StatusTests {
     @Test(
         arguments: [
             .complete(vanished: ["/a"]), .incomplete(missed: [.init(path: "/a", reason: "no")]),
-            .failed(reason: "no"), .waitingForDisk,
+            .failed(reason: "no"), .stopped, .waitingForDisk,
         ] as [Status.Outcome])
     func survivesBeingSaved(outcome: Status.Outcome) throws {
         var status = status((1.23456, outcome))
-        status.planTidyUp(now: now, problem: "no space", inDays: 1)
+        status.planTidyUp(now: now, problem: "no space", kind: .space, inDays: 1)
         status.beginTurn(at: now + 1.23456)
         let data = try JSONEncoder().encode(status)
         #expect(try JSONDecoder().decode(Status.self, from: data) == status)
@@ -77,6 +77,23 @@ struct StatusTests {
         #expect(status.summary(now: now) == Status().summary(now: now))
         #expect(status.shown(addedOn: now - 8 * 24 * 3600, now: now).isFirstBackupOverdue == true)
         #expect(Schedule.isDue(now: now, status: status))
+    }
+
+    /// The words can change, and a problem of another kind can have the same ones.
+    @Test func onlyTheKindOfAProblemCounts() throws {
+        var status = status((1, .complete(vanished: [])))
+        status.recordStoppedTidyUp(now: now)
+        let words = try #require(status.tidyUpProblem)
+        status.planTidyUp(now: now, problem: Explanation(words), inDays: 1)
+        #expect(status.needsAttention(now: now))
+        status.recordEnoughSpace()
+        #expect(status.tidyUpProblem == words)
+        status.planTidyUp(now: now, problem: "full", kind: .space, inDays: 1)
+        // A stop solves nothing.
+        status.recordStoppedTidyUp(now: now)
+        #expect(status.tidyUpProblem == "full" && status.needsAttention(now: now))
+        status.recordEnoughSpace()
+        #expect(status.tidyUpProblem == nil && !status.isTidyUpDue(now: now))
     }
 
     /// A file from the first version. Never change it: every later version has to understand it.
@@ -161,7 +178,7 @@ struct StatusTests {
     /// It is still named, but nothing is wrong.
     @Test func aStoppedCleanUpIsNoAlarm() {
         var status = status((1, .complete(vanished: [])))
-        status.planTidyUp(now: now, problem: Explanation(Status.stoppedTidyUp), inDays: 1)
+        status.recordStoppedTidyUp(now: now)
         #expect(!status.isTidyUpDue(now: now, isSpaceShort: true))
         let words =
             "Old backups are not being removed: The last clean-up was stopped before it finished. "
@@ -229,7 +246,7 @@ struct StatusTests {
             The last backup was stopped before it was finished (2 hours ago). This happens, for example, when the Mac \
             is switched off. The backups made before are still there, and Backfetch starts the next one by itself.
             """
-        let stopped = Status.Outcome.failed(reason: Status.stoppedBackup)
+        let stopped = Status.Outcome.stopped
         let all = "\(words) Last complete backup: 5 hours ago."
         let complete = Status.Outcome.complete(vanished: [])
         #expect(status((5, complete), (2, stopped)).summary(now: now) == all)

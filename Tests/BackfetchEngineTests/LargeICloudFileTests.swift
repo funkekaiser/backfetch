@@ -293,7 +293,7 @@ extension BackupJobTests {
         let status = try small.run(shouldStop: {
             FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
         })
-        #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+        #expect(status.lastAttempt?.outcome == .stopped)
         #expect(try scratch.calls(of: "backup") == 0)
         #expect(try repository.snapshots().count == 1)
     }

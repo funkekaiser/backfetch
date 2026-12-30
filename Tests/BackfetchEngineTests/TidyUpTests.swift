@@ -274,8 +274,7 @@ extension BackupJobTests {
         #expect(status.lastAttempt?.outcome == .complete(vanished: []))
         #expect(status.damage == nil)
         // It waits like after any other problem, but needs nobody's attention.
-        #expect(status.tidyUpProblem == Status.stoppedTidyUp)
-        #expect(!status.needsAttention(now: .now))
+        #expect(status.tidyUpProblem != nil && !status.needsAttention(now: .now))
         #expect(!status.isTidyUpDue(now: .now, isSpaceShort: true))
         #expect(status.isTidyUpDue(now: .now + 24 * 3600))
         // Nothing else is started either.

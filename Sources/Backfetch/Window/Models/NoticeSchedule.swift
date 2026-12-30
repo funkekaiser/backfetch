@@ -88,7 +88,7 @@ struct NoticeSchedule {
                 return
             }
             switch status.lastAttempt?.outcome {
-            case .failed(Status.stoppedBackup, _) where status.damage == nil:
+            case .stopped where status.damage == nil:
                 title = "Your backup was interrupted"
             case .failed where status.damage == nil: title = "Your backup failed"
             case .incomplete where status.damage == nil: title = "Your backup is incomplete"
@@ -186,7 +186,7 @@ struct NoticeSchedule {
         var problems: Set<Problem> = []
         switch status.lastAttempt?.outcome {
         case nil: problems.insert(.noBackupYet)
-        case .failed: problems.insert(.failed)
+        case .failed, .stopped: problems.insert(.failed)
         case .incomplete: problems.insert(.incomplete)
         case .complete, .waitingForDisk: break
         }

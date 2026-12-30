@@ -67,7 +67,7 @@ struct NoticeScheduleTests {
     @Test func neverAboutACleanUpThatWasStopped() {
         let found = hours { hour in
             var status = status(.complete(vanished: []), at: hour)
-            status.planTidyUp(now: start, problem: Explanation(Status.stoppedTidyUp), inDays: 1)
+            status.recordStoppedTidyUp(now: start)
             return .known(.idle(status))
         }
         #expect(found.isEmpty)
@@ -160,7 +160,7 @@ struct NoticeScheduleTests {
     /// Switching off the Mac is not a failure.
     @Test func aStoppedBackupIsCalledInterrupted() {
         var schedule = NoticeSchedule()
-        let stopped = Status.Outcome.failed(reason: Status.stoppedBackup)
+        let stopped = Status.Outcome.stopped
         let notice = schedule.notice(
             for: [
                 .init(id: id, state: .known(.idle(status(stopped, at: 0))), now: start)

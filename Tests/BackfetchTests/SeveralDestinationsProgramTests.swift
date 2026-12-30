@@ -105,13 +105,13 @@ struct SeveralDestinationsProgramTests {
         // The next one starts by itself.
         try await program.destination(running).stop()
         try await program.waitForJob(running)
-        #expect(try outcome(running) == .failed(reason: Status.stoppedBackup))
+        #expect(try outcome(running) == .stopped)
         try await program.wait { try phase(waiting[1]) == .backingUp }
         let output = try program.run("cli", "stop").output
         #expect(output.contains("\(names[waiting[1]])\nThe backup is being stopped."))
         #expect(output.contains("\(names[running])\nNo backup is running."))
         try await program.waitForJob(waiting[1])
-        #expect(try outcome(waiting[1]) == .failed(reason: Status.stoppedBackup))
+        #expect(try outcome(waiting[1]) == .stopped)
     }
 
     /// However the running one ends, the next one gets its turn at once.

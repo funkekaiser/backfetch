@@ -195,7 +195,7 @@ struct SituationTests {
             (.waitingForDisk, " Connect the backup disk to go on."),
             (.incomplete(missed: []), ""),
             // Nothing may contradict the warning, and stopping is no failure.
-            (.failed(reason: Status.stoppedBackup), ""),
+            (.stopped, ""),
             (
                 .failed(reason: Explanation(restic: "killed", exitCode: 1).words),
                 " New backups are failing too: Something went wrong while Backfetch worked with this backup location, "

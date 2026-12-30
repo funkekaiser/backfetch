@@ -267,7 +267,7 @@ struct SeveralDestinationsTests {
         try await Task.sleep(for: .seconds(1))
         #expect(phases.withLock { $0 } == [.waiting])
         stop.withLock { $0 = true }
-        #expect(try await first.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+        #expect(try await first.lastAttempt?.outcome == .stopped)
         #expect(try await second.lastAttempt?.outcome == complete)
         #expect(phases.withLock { $0 }.prefix(2) == [.waiting, .preparing])
     }
@@ -549,7 +549,7 @@ struct SeveralDestinationsTests {
         })
         let begin = try #require(asked.withLock { $0 })
         #expect(begin.duration(to: .now) < .seconds(55))
-        #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+        #expect(status.lastAttempt?.outcome == .stopped)
         #expect(FileManager.default.fileExists(atPath: marker + "-done"))
     }
 
@@ -573,7 +573,7 @@ struct SeveralDestinationsTests {
         })
         let begin = try #require(asked.withLock { $0 })
         #expect(begin.duration(to: .now) < .seconds(55))
-        #expect(status.lastAttempt?.outcome == .failed(reason: "You stopped it."))
+        #expect(status.lastAttempt?.outcome == .stopped)
         #expect(try self.status(0) == status)
     }
 }

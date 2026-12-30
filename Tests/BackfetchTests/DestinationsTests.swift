@@ -204,7 +204,7 @@ struct DestinationsTests {
     }
 
     @Test func turningOffAndOnIsForAllAndNoAlarm() async throws {
-        let stopped = Status.after((now - 30, .failed(reason: "It was stopped.")))
+        let stopped = Status.after((now - 30, .stopped))
         try await show(complete, .running(nil, Status()), complete)
         for (index, status) in [Status(), stopped, Status()].enumerated() {
             await backend.set(.turnedOff(status), for: id(index))

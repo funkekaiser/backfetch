@@ -10,9 +10,22 @@ final class RestoreModel {
         case none
         case running(RestoreProgress?)
         case done(RestoreResult, URL)
-        case stopped(URL)
-        /// Nothing was restored, and why.
-        case failed(Explanation)
+        /// With the folder with what was restored until then, if there is one.
+        case stopped(URL?)
+        /// Why it did not work, and the folder with what was restored until then, if there is one.
+        case failed(Explanation, URL?)
+
+        /// The heading of the window.
+        var title: String {
+            switch self {
+            case .none: ""
+            case .running: "Restoring your files"
+            case .done(.complete, _): "Your files are back"
+            case .done(.incomplete, _): "Some files are missing or damaged"
+            case .stopped: "The restore was stopped"
+            case .failed: "The restore ran into a problem"
+            }
+        }
     }
 
     /// Newest first, or nil until they are there.
@@ -46,6 +59,8 @@ final class RestoreModel {
     @ObservationIgnored private var restoring: Task<Void, Never>?
     /// Whether the panel for the new folder is open. Finder can still call meanwhile.
     @ObservationIgnored private(set) var isChoosingPlace = false
+    /// Whether the window was closed while a restore was running. Until it is opened again, nobody has seen the result.
+    var isWindowClosed = false
     /// What the last restore was asked for.
     @ObservationIgnored private var requested: [String] = []
 
@@ -269,12 +284,36 @@ final class RestoreModel {
                     if self.isRunning { self.work = .running(progress) }
                 }
             }
-            work = .done(result, folder)
+            work = .done(result, result.location(for: folder))
         } catch {
-            work =
-                Task.isCancelled
-                ? .stopped(RestoreResult.unfinished(folder)) : .failed(explain(error))
+            var partial: URL?
+            if case RestoreError.notEnoughSpace(_, _, let folder) = error { partial = folder }
+            if Task.isCancelled {
+                let unfinished = RestoreResult.unfinished(folder)
+                let exists = FileManager.default.fileExists(atPath: unfinished.path)
+                work = .stopped(exists ? unfinished : nil)
+            } else {
+                work = .failed(explain(error), partial)
+            }
         }
+        if isWindowClosed, let notice { await mac.notify(notice) }
+    }
+
+    /// What to say about the result while the window is closed. Nil if the user knows it.
+    private var notice: Notice? {
+        let text: String
+        switch work {
+        case .none, .running, .stopped: return nil
+        case .done(.complete, let folder):
+            text =
+                "They are in the folder “\(folder.lastPathComponent)”."
+                + (doubt.map { " \($0)" } ?? "")
+        case .done(.incomplete, let folder):
+            text =
+                "What worked is in the folder “\(folder.lastPathComponent)”, and your backups were not changed. To see which files are meant, open “Restore” in the Backfetch menu."
+        case .failed(let reason, _): text = reason.words
+        }
+        return Notice(title: work.title, text: text, isAboutRestore: true)
     }
 
     /// Ends the restore. What is already there stays.
@@ -288,6 +327,14 @@ final class RestoreModel {
     /// Whether files can be missing although everything in the backup was restored. No other backup can be
     /// opened before the result is closed. A single version of a file is not missing anything.
     var isFromIncompleteBackup: Bool { versions == nil && snapshot?.isComplete == false }
+
+    /// What to add for the user although everything was restored. Nil if there is nothing.
+    var doubt: String? {
+        if isFromIncompleteBackup {
+            return "But this backup is incomplete. If something is missing, look in another one."
+        }
+        return versions?.version?.mayBeUnusable == true ? VersionsModel.mayBeUnusable : nil
+    }
 
     /// Shows what was restored. It can be many folders deep in the new one.
     func showInFinder(_ folder: URL) {

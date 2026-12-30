@@ -12,6 +12,10 @@ final class VersionsModel {
         case failed(Explanation)
     }
 
+    /// What to say about such a version.
+    static let mayBeUnusable =
+        "This copy may be unusable, because the file may have been in use during the backup."
+
     /// Full path.
     let path: String
     private(set) var search: Search

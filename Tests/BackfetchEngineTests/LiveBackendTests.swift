@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import IOKit.pwr_mgt
 import Synchronization
 import Testing
 
@@ -482,6 +483,35 @@ struct LiveBackendTests {
         let progress = seen.withLock { $0 }
         #expect(!progress.isEmpty && progress.count < 60)
         #expect(progress.allSatisfy { $0.bytesDone <= $0.totalBytes && $0.totalFiles > 0 })
+    }
+
+    /// Whether macOS has a wish of this process to stay awake for a restore.
+    private static var isKeptAwakeForRestore: Bool {
+        var assertions: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&assertions) == kIOReturnSuccess,
+            let all = assertions?.takeRetainedValue() as? [NSNumber: [[String: Any]]]
+        else { return false }
+        return all[NSNumber(value: getpid())]?.contains {
+            $0[kIOPMAssertionNameKey] as? String == "Backfetch is restoring files"
+        } == true
+    }
+
+    /// It can take hours, with nobody at the Mac.
+    @Test func theMacIsKeptAwakeDuringARestore() async throws {
+        try test.setUp()
+        try test.scratch.writeRandomFile("source/large", megabytes: 60)
+        _ = try test.job.run()
+        var backend = backend
+        backend.restic = try test.scratch.wrappedRestic(#"set -- --limit-download 10000 "$@""#)
+        let id = try #require(try await backend.live(test.id).snapshots().first).id
+        let seen = Mutex<[Bool]>([])
+        _ = try await backend.live(test.id).restore(
+            [test.source], from: id, into: test.scratch.url.appending(path: "restored")
+        ) { _ in
+            let isAwake = Self.isKeptAwakeForRestore
+            seen.withLock { $0.append(isAwake) }
+        }
+        #expect(seen.withLock { !$0.isEmpty && $0.allSatisfy(\.self) })
     }
 
     @Test func cancellingEndsACall() async throws {

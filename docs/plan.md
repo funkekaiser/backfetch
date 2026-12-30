@@ -45,7 +45,8 @@ Store, whose sandbox conflicts with backing up the whole home folder.
 - An incomplete backup never replaces a complete one. A backup without a label is never removed.
 - **One repository, one Mac, one user account.** Otherwise two Macs with copied settings could replace each
   other's backups. So a new Mac starts a new repository.
-- A restore goes into a new folder and never overwrites anything.
+- A restore goes into a new folder and never overwrites anything. If something is missing or damaged, the name of the
+  folder says so. It does not begin if it would fill the disk of this Mac.
 - Only files that were iCloud-only before the backup are evicted again (the local copy is removed), and only
   once restic has finished them and if they have not changed.
 - Passwords and keys are never in arguments, logs or settings. The exception is the SSH key: ssh needs a
@@ -262,6 +263,9 @@ hides an outdated one behind a complete one.
 - **Restoring** begins with the question from which destination, with the date of the last complete backup of each. The same
   window opens other backups with a recovery sheet, for example those of a destination that was removed. That also works
   while Backfetch is turned off.
+- **A restore goes on when its window is closed.** Its end is then notified once, and "Restore…" in the menu says how it
+  went until the window was opened. The question before quitting mentions a result that nobody has seen, and its location
+  cannot be removed until then, because the list of missing files is not saved anywhere.
 - Setup refuses the repository and the disk of any destination in the list. The same server or provider is allowed,
   because nobody can tell what is behind it. The disk of another one is only recognised while that is mounted.
 - **Settings that cannot be read, or are gone while there is still a status,** are a problem that the app names. They never

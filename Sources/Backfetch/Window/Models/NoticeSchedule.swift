@@ -8,6 +8,8 @@ struct Notice: Equatable {
     /// Whether it is only a reminder about the recovery sheets. It makes no sound and does not take the place of a
     /// problem.
     var isReminder = false
+    /// Whether it is about a restore that has ended.
+    var isAboutRestore = false
     /// The one destination it is about, or nil if it is about several or about Backfetch as a whole.
     var destination: UUID?
 
@@ -15,6 +17,7 @@ struct Notice: Equatable {
     /// another destination stays.
     var identifier: String {
         if isReminder { return "reminder" }
+        if isAboutRestore { return "restore" }
         return ["problem", destination?.uuidString].compactMap { $0 }.joined(separator: "-")
     }
 }

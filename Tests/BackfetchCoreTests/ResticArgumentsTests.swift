@@ -44,6 +44,12 @@ struct ResticArgumentsTests {
                 "restore", "--json", "--verify", "--overwrite", "never",
                 "--include-file", "/tmp/i", "--target", "/new", "--", "abc",
             ])
+        #expect(
+            ResticArguments.restore(
+                snapshotID: "abc", includeFile: "/tmp/i", target: "/new", isDryRun: true) == [
+                    "restore", "--json", "--dry-run", "--overwrite", "never",
+                    "--include-file", "/tmp/i", "--target", "/new", "--", "abc",
+                ])
     }
 }
 

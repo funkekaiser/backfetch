@@ -76,6 +76,7 @@
 
             for (name, scene) in [
                 ("quit", DemoScene.complete), ("quit-new", .notSetUp), ("quit-empty", .empty),
+                ("quit-backups-off", .backupsOff),
             ] {
                 let quitting = try await model(scene)
                 quitting.isAskingToQuit = true
@@ -88,6 +89,18 @@
             silent.allowsNotifications = false
             try await save(model(.complete, mac: silent), "notifications-off")
 
+            for (name, restored) in [
+                ("complete", RestoreResult.complete),
+                ("missing", .incomplete(missed: [], reason: nil)),
+            ] {
+                let app = try await model(.complete)
+                app.restore.open(DemoBackups(restored: restored, delay: .milliseconds(1)))
+                try await restoreWithoutWindow(app.restore)
+                try await save(app, "restored-\(name)")
+                app.isAskingToQuit = true
+                try await save(app, "quit-restored-\(name)")
+            }
+
             for scene in [DemoScene.incomplete, .damaged] {
                 let app = try await model(scene)
                 guard let destination = app.only else { throw CannotDraw(name: scene.rawValue) }
@@ -97,6 +110,19 @@
                 try await window(
                     view, .details(destination.id), "missed-files-\(scene.rawValue)", into: folder)
             }
+        }
+
+        /// As if the user had closed the window meanwhile.
+        private static func restoreWithoutWindow(_ choice: RestoreChoice) async throws {
+            guard let model = choice.model else { return }
+            await model.load()
+            guard let snapshot = model.snapshot else { return }
+            let work = Task {
+                await model.restore([model.folder], from: snapshot, into: URL(filePath: "/a"))
+            }
+            while !model.isRunning { await Task.yield() }
+            choice.close()
+            await work.value
         }
 
         private static func setup(into folder: URL) async throws {
@@ -683,11 +709,19 @@
             let place = URL(
                 filePath: "/Users/anna/Desktop/Restored by Backfetch 2026-12-28 at 14.30.05")
             let unfinished = RestoreResult.unfinished(place)
+            func noSpace(_ partial: URL?) -> RestoreModel.Work {
+                let error = RestoreError.notEnoughSpace(
+                    missing: 12_300_000_000, isOnThisMac: true, folder: partial)
+                return .failed(Explanation(mac.short(error.description)), partial)
+            }
             for (name, work) in [
                 ("getting-ready", RestoreModel.Work.running(nil)),
                 ("running", .running(DemoData.restoreProgress(0.6))),
                 ("done", .done(.complete, place)), ("stopped", .stopped(unfinished)),
-                ("failed", .failed(Explanation(RepositoryError.noAnswer(reason: nil)))),
+                ("stopped-early", .stopped(nil)),
+                (
+                    "failed", .failed(Explanation(RepositoryError.noAnswer(reason: nil)), nil)
+                ), ("no-space", noSpace(nil)), ("no-space-any-more", noSpace(unfinished)),
                 (
                     "missing-files",
                     .done(
@@ -696,7 +730,7 @@
                                 .init(
                                     path: "\(mac.home)/Documents/Contract.pdf",
                                     reason: "It was not restored.")
-                            ], reason: nil), place)
+                            ], reason: nil), RestoreResult.withGaps(place))
                 ),
             ] {
                 try await save(

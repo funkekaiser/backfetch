@@ -221,6 +221,25 @@ so both use the same code (`OpenedBackups`) and the same window can show either.
   to our SSH key, because the backups of this Mac may go to another server.
 - A damaged backup is reported, and the others can still be restored.
 
+## The lock of a restore
+
+A restore locks the repository, so that no clean-up removes what it still needs. restic has to write a file for that. On a
+backup disk without any space it cannot, although all backups can be read. The restore then does without, but takes a
+share of `backup.lock`, so that no job of this destination begins meanwhile. `isHeld` does not count that as a backup. If
+somebody else has locked the repository, restic says so before it tries to write, and nothing is restored. On a disk that
+can only be read, nobody can clean up, so no lock is needed. On a server, restic tries for many minutes and then gives up.
+
+## The folder of a restore
+
+Every restore makes a new folder. While it runs, and for good if it is stopped, the name ends with "(not finished)". If
+something is missing or damaged at the end, it ends with "(incomplete)", because a damaged or cut-off file has its right
+name, size and date. Only a complete one gets the plain name. `RestoreResult.location` says which.
+
+First, `restic restore --dry-run` says how large everything is together, without a lock and without writing anything. If
+that does not fit, the restore does not begin. During the restore it would be too late: restic takes all the space of a
+file as soon as it makes it. On this Mac, 2 GB have to stay free, as with downloads for a backup (`RestoreSpace`). This is
+also watched while the restore runs, because other programs need space too.
+
 ## All versions of a file
 
 `VersionsModel` asks `StoredBackups.versions` for them, for the backups of this Mac and of another one alike. That

@@ -31,6 +31,21 @@ struct FullDiskTests {
         #expect(result == space.expected)
     }
 
+    /// Only then a restore may do without a lock.
+    @Test(
+        arguments: [
+            (
+                "unable to create lock in backend: open /r/locks/a-tmp-1: no space left on device",
+                true
+            ),
+            ("unable to create lock in backend: open /r/locks/a: permission denied", false),
+            ("unable to create lock in backend: repository is already locked by PID 1", false),
+            ("write /new/a: no space left on device", false),
+        ])
+    func aLockWithoutSpaceIsRecognised(reason: String, isExpected: Bool) {
+        #expect(FullDisk.hasStoppedLock(reason: reason) == isExpected)
+    }
+
     /// Above the margin, restic's own reason is shown, also on a small disk with less than 500 MB free.
     @Test(arguments: ["open /x: no such file or directory", "tree abc not found"])
     func whateverResticSaysOnlyTheMarginMakesTheBackupDiskFull(reason: String) {

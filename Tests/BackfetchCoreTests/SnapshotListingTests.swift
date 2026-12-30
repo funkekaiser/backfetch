@@ -53,5 +53,11 @@ struct SnapshotListingTests {
         #expect(RestoreProgress(line: #"{"message_type":"status"}"#)?.filesDone == 0)
         #expect(RestoreProgress(line: line.replacing("status", with: "summary")) == nil)
         #expect(RestoreProgress(line: "a warning") == nil)
+        let total = RestoreProgress(line: line)?.totalBytes
+        #expect(
+            RestoreProgress.totalBytes(
+                ofDryRun: ["a warning", line, line.replacing("status", with: "summary")]) == total)
+        #expect(RestoreProgress.totalBytes(ofDryRun: [#"{"message_type":"summary"}"#]) == 0)
+        #expect(RestoreProgress.totalBytes(ofDryRun: [line]) == nil)
     }
 }

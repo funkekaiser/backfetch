@@ -10,7 +10,20 @@ public enum RestoreResult: Equatable, Sendable {
 
     /// The name of the new folder until the restore has ended.
     public static func unfinished(_ folder: URL) -> URL {
-        URL(filePath: folder.path + " (not finished)", directoryHint: .isDirectory)
+        named(folder, " (not finished)")
+    }
+
+    /// The name of the new folder if something in it is missing or damaged. A damaged file has its right name, size and
+    /// date, so without this nobody could tell once the message is gone.
+    public static func withGaps(_ folder: URL) -> URL { named(folder, " (incomplete)") }
+
+    /// Where the restored files are, if they were to come into `folder`.
+    public func location(for folder: URL) -> URL {
+        self == .complete ? folder : Self.withGaps(folder)
+    }
+
+    private static func named(_ folder: URL, _ addition: String) -> URL {
+        URL(filePath: folder.path + addition, directoryHint: .isDirectory)
     }
 
     /// Decides the result.
@@ -68,13 +81,25 @@ public enum RestoreResult: Equatable, Sendable {
             ? .complete : .incomplete(missed: missed, reason: reason)
     }
 
+    private static let diskIsGone =
+        "The backup disk was disconnected during the restore. Connect it again and repeat the restore."
+
+    /// The same, if the backup disk is no longer connected. restic then only names files that it cannot find.
+    public var afterLosingTheDisk: RestoreResult {
+        guard case .incomplete(let missed, let reason) = self else { return self }
+        return .incomplete(
+            missed: missed, reason: Explanation(Self.diskIsGone, details: reason?.details))
+    }
+
     /// What to say to the user if something is missing. Nil if everything is there.
     public var explanation: Explanation? {
         guard case .incomplete(let missed, let reason) = self else { return nil }
         let raw = [reason?.details].compactMap { $0 } + missed.compactMap(\.rawReason)
         let causes = raw.lazy.compactMap { KnownCause(in: $0) }
         let advice =
-            if raw.contains(where: FullDisk.isMentioned) {
+            if reason?.words == Self.diskIsGone {
+                Self.diskIsGone
+            } else if raw.contains(where: FullDisk.isMentioned) {
                 "There was not enough space. Free up some, both on this Mac and on the disk with the new folder, or "
                     + "choose a folder on another disk. Then try again."
             } else if causes.contains(.damagedData) {
@@ -92,9 +117,18 @@ public enum RestoreResult: Equatable, Sendable {
         // The first few are enough: thousands of files usually have the same problem.
         var details: [String] = []
         for text in raw where details.count < 5 && !details.contains(text) { details.append(text) }
+        let warning =
+            if raw.isEmpty {
+                ""
+            } else if missed.isEmpty {
+                "Files in it can be damaged or cut off, even if they look right. "
+            } else {
+                "The files that are named here can be in it too, but damaged or cut off, even if they look right. "
+            }
         return Explanation(
             "Not everything could be restored. What worked is in the new folder, and your backups were not changed. "
-                + advice, details: details.isEmpty ? nil : details.joined(separator: "\n"))
+                + warning + advice, details: details.isEmpty ? nil : details.joined(separator: "\n")
+        )
     }
 
     private struct Summary: Decodable {

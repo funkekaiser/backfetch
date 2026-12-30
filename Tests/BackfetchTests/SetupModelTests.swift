@@ -275,10 +275,14 @@ struct SetupModelTests {
     }
 
     @Test func opensAnExistingBackupInsteadOfSettingUp() async {
-        var opened = 0
-        let model = SetupModel(backend: backend, mac: mac, onOpen: { _ in opened += 1 })
+        var (chosen, opened) = (0, 0)
+        let model = SetupModel(
+            backend: backend, mac: mac, onChooseExisting: { chosen += 1 },
+            onOpen: { _ in opened += 1 })
         model.pickFolder()
         model.chooseExisting(true)
+        // Early enough to show the result of a restore before a key is typed.
+        #expect(chosen == 1)
         // The place for new backups is not the folder of the old ones.
         #expect(model.place == nil && model.canGoBack)
         mac.folder = URL(filePath: "/Volumes/Old/Backfetch", directoryHint: .isDirectory)
@@ -294,7 +298,7 @@ struct SetupModelTests {
         let place = NewDestination.folder(URL(filePath: "/Volumes/Old/Backfetch/"))
         #expect(await backend.calls == [.openExisting(place), .openExisting(place)])
         await model.back()
-        #expect(!model.opensExisting && model.place == nil && !model.canGoBack)
+        #expect(!model.opensExisting && model.place == nil && !model.canGoBack && chosen == 1)
     }
 
     // MARK: Leaving out, and the size of the disk

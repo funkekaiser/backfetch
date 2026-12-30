@@ -28,7 +28,9 @@ enum JobStart {
         let job = BackupJob(
             root: backend.root, id: id, secrets: backend.secrets, restic: backend.restic,
             cacheDirectory: backend.cacheDirectory, home: backend.home)
-        try Power.keepingAwake { _ = try job.run(shouldStop: stop.reason) }
+        try Power.keepingAwake("Backfetch is backing up") {
+            _ = try job.run(shouldStop: stop.reason)
+        }
     }
 
     private static func isDue(_ store: JSONStore) throws -> Bool {

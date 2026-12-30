@@ -254,16 +254,18 @@ final class AppModel {
         watch()
     }
 
-    /// Not while files from there are being restored.
+    /// Not while files from there are being restored, or before the user has seen what became of that.
     func canRemove(_ destination: DestinationModel) -> Bool {
         switching == nil && destination.switching == nil
-            && !(restore.source === destination && restore.isRunning)
+            && !(restore.source === destination && restore.isOccupied)
     }
 
     /// What the button for that says next to the pointer.
     func removeHelp(_ destination: DestinationModel?) -> String {
-        if let destination, restore.source === destination, restore.isRunning {
-            return "Files are being restored from this location, so it cannot be removed now"
+        if let destination, restore.source === destination, restore.isOccupied {
+            return restore.isRunning
+                ? "Files are being restored from this location, so it cannot be removed now"
+                : "You have not seen the result of the last restore from this location. Open “Restore” in the menu first"
         }
         return "Remove the selected backup location"
     }
@@ -273,6 +275,8 @@ final class AppModel {
     func remove(_ destination: DestinationModel) async {
         guard canRemove(destination) else { return }
         let before = destination.begin(.removal)
+        // Its login and its folder go, so no restore may begin from there meanwhile.
+        restore.forget(destination.id)
         var problem: Explanation?
         do {
             // First, so that nothing has changed yet if a program still uses them.
@@ -568,6 +572,11 @@ final class AppModel {
         isAskingToQuit = false
     }
 
+    /// Whether macOS may not start the backups, to one location or to all of them.
+    private var mayNotStart: Bool {
+        sharedProblem != nil || destinations.contains { $0.jobProblem != nil }
+    }
+
     /// What the menu says before it quits.
     var quitText: String {
         let backups =
@@ -577,14 +586,19 @@ final class AppModel {
                 ? "Nothing is being backed up until you set up Backfetch."
                 : isEmpty
                     ? "Nothing is being backed up until you add a backup location."
-                    : """
-                    Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
-                    again.
-                    """
+                    : mayNotStart
+                        ? "Your backups may not start at the moment. The menu says why. If you quit, nobody warns you until you open Backfetch again."
+                        : """
+                        Your backups go on in the background. But nobody warns you if one fails, until you open Backfetch \
+                        again.
+                        """
         let volumes = browse.volumeNames
         return [
             restore.isRunning
                 ? "A restore is still running. If you quit now, it stays unfinished." : nil,
+            restore.hasUnseenResult
+                ? "You have not seen the result of your last restore. To see it, cancel and open “Restore” in this menu."
+                : nil,
             volumes.isEmpty
                 ? nil
                 : "\(quoted(volumes)) \(volumes.count == 1 ? "is" : "are") ejected from Finder.",

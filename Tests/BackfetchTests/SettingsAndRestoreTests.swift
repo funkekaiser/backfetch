@@ -307,9 +307,82 @@ struct RestoreModelTests {
         let model = await model()
         await backend.set(.failure(.init()))
         await model.restore([mac.home], from: try #require(model.snapshot), into: place)
-        #expect(model.work == .failed("It did not work."))
+        #expect(model.work == .failed("It did not work.", nil))
         model.closeResult()
         #expect(model.work == .none)
+    }
+
+    /// The message names it, and the files in it take up the space that is missing.
+    @Test func aRestoreThatDidNotFitShowsWhatIsThere() async throws {
+        let model = await model()
+        let snapshot = try #require(model.snapshot)
+        let partial = place.appending(path: "a (not finished)", directoryHint: .isDirectory)
+        for folder in [partial, nil] {
+            let error = RestoreError.notEnoughSpace(
+                missing: 1_000_000_000, isOnThisMac: false, folder: folder)
+            await backend.failToRestore(error)
+            await model.restore([mac.home], from: snapshot, into: place)
+            guard case .failed(let reason, let shown) = model.work else {
+                Issue.record("\(model.work)")
+                return
+            }
+            #expect(shown == folder)
+            #expect(reason.words.contains("Nothing was restored") == (folder == nil))
+        }
+    }
+
+    /// Without the window, only the notification can say it.
+    @Test func theNotificationSaysWhatTheWindowSaysAboutAnIncompleteBackup() async throws {
+        let model = await model()
+        let incomplete = try #require(model.snapshots?.first { !$0.isComplete })
+        func notice() async -> String? {
+            mac.notices = []
+            model.isWindowClosed = true
+            await model.restore([mac.home], from: incomplete, into: place)
+            return mac.notices.first?.text
+        }
+        await model.open(incomplete)
+        #expect(try #require(await notice()).contains("this backup is incomplete"))
+
+        let image = BackedUpItem(
+            path: "\(mac.home)/a.dmg", kind: .file, size: 50_000_000, modified: Date())
+        let versions = VersionsModel(
+            path: image.path, backups: backend, snapshots: [], explain: { Explanation($0) },
+            search: .done(
+                FileVersions(versions: [.init(file: image, snapshot: incomplete)], unsearched: 0)))
+        versions.selected = incomplete.id
+        model.versions = versions
+        #expect(try #require(await notice()).contains("may be unusable"))
+        versions.selected = nil
+        #expect(try #require(await notice()).hasSuffix("”."))
+    }
+
+    /// Whoever stops a restore early must not be sent to a folder that does not exist.
+    @Test func aStoppedRestoreOnlyNamesAFolderThatIsThere() async throws {
+        let place = FileManager.default.temporaryDirectory
+            .appending(path: "backfetch-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: place) }
+        let model = await model()
+        let snapshot = try #require(model.snapshot)
+        await model.restore([mac.home], from: snapshot, into: place)
+        // The clock stands still here, so the next one gets the same name.
+        guard case .done(_, let folder) = model.work else {
+            Issue.record("\(model.work)")
+            return
+        }
+        let unfinished = RestoreResult.unfinished(folder)
+        for expected in [nil, unfinished] {
+            if let expected {
+                try FileManager.default.createDirectory(
+                    at: expected, withIntermediateDirectories: true)
+            }
+            await backend.set(isRestoringForEver: true)
+            let work = Task { await model.restore([mac.home], from: snapshot, into: place) }
+            while !model.isRunning { await Task.yield() }
+            work.cancel()
+            await work.value
+            #expect(model.work == .stopped(expected))
+        }
     }
 
     @Test func aDamagedBackupDoesNotHideTheOthers() async {
@@ -394,9 +467,12 @@ struct RestoreModelTests {
         let result = RestoreResult.incomplete(missed: [], reason: "Something is missing.")
         await backend.set(.success(result))
         await model.restore([mac.home], from: try #require(model.snapshot), into: place)
-        guard case .done(result, _) = model.work else {
+        guard case .done(result, let folder) = model.work else {
             Issue.record("\(model.work)")
             return
         }
+        #expect(folder.lastPathComponent.hasSuffix(" (incomplete)"))
+        // A damaged file is there, and looks right.
+        #expect(model.work.title == "Some files are missing or damaged")
     }
 }

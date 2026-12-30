@@ -80,11 +80,13 @@ public enum ResticArguments {
     ///   - snapshotID: the snapshot to restore from.
     ///   - includeFile: a file with one ``ResticPattern/fileLine(for:)`` per requested path.
     ///   - target: the folder to restore into.
+    ///   - isDryRun: only finds out how large everything is, and writes nothing.
     public static func restore(
-        snapshotID: String, includeFile: String, target: String
+        snapshotID: String, includeFile: String, target: String, isDryRun: Bool = false
     ) -> [String] {
         [
-            "restore", "--json", "--verify", "--overwrite", "never",
+            // Without having written anything, there is nothing to verify, and restic refuses both together.
+            "restore", "--json", isDryRun ? "--dry-run" : "--verify", "--overwrite", "never",
             "--include-file", includeFile, "--target", target, "--", snapshotID,
         ]
     }

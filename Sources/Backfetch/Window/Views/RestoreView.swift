@@ -161,7 +161,7 @@ struct RestoreView: View {
             case .running(let progress): running(progress)
             case .done(let result, let folder): done(result, folder)
             case .stopped(let folder): stopped(folder)
-            case .failed(let reason): failed(reason)
+            case .failed(let reason, let folder): failed(reason, folder)
             }
         }
         .frame(
@@ -397,10 +397,11 @@ struct RestoreView: View {
     // MARK: Restoring
 
     private func page(
-        _ heading: LocalizedStringKey, dogHasFile: Bool, @ViewBuilder content: () -> some View
+        dogHasFile: Bool, @ViewBuilder content: () -> some View
     ) -> some View {
         PanelWindow(
-            title: AppWindow.restore.title, heading: heading, dogHasFile: dogHasFile, top: 80,
+            title: AppWindow.restore.title, heading: LocalizedStringKey(model.work.title),
+            dogHasFile: dogHasFile, top: 80,
             content: {
                 NameNote("From", source.shownName)
                 content()
@@ -408,7 +409,7 @@ struct RestoreView: View {
     }
 
     private func running(_ progress: RestoreProgress?) -> some View {
-        page("Restoring your files", dogHasFile: true) {
+        page(dogHasFile: true) {
             if let progress, progress.totalBytes > 0 {
                 ProgressBar(
                     done: Double(progress.bytesDone) / Double(progress.totalBytes),
@@ -431,23 +432,16 @@ struct RestoreView: View {
     @ViewBuilder private func done(_ result: RestoreResult, _ folder: URL) -> some View {
         switch result {
         case .complete:
-            page("Your files are back", dogHasFile: true) {
+            page(dogHasFile: true) {
                 Text(
                     "Everything you chose is in the folder “\(folder.lastPathComponent)”, inside the same folders as before."
                 )
                 .textStyle(.body)
-                if model.isFromIncompleteBackup {
-                    ProblemText(
-                        "But this backup is incomplete. If something is missing, look in another one."
-                    )
-                }
-                if model.versions?.version?.mayBeUnusable == true {
-                    ProblemText(VersionsView.mayBeUnusable)
-                }
+                if let doubt = model.doubt { ProblemText(Explanation(doubt)) }
                 resultButtons(folder)
             }
         case .incomplete(let missed, _):
-            page("Some files are missing", dogHasFile: false) {
+            page(dogHasFile: false) {
                 if let why = result.explanation {
                     ProblemText(
                         Explanation(model.short(why.words), details: why.details.map(model.short)))
@@ -478,33 +472,47 @@ struct RestoreView: View {
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func stopped(_ folder: URL) -> some View {
-        page("The restore was stopped", dogHasFile: false) {
-            Text(
-                "What was restored until then is in the folder “\(folder.lastPathComponent)”. The last files in it may be cut off."
-            )
-            .textStyle(.body)
-            resultButtons(folder)
+    private func stopped(_ folder: URL?) -> some View {
+        page(dogHasFile: false) {
+            if let folder {
+                Text(
+                    "What was restored until then is in the folder “\(folder.lastPathComponent)”. The last files in it may be cut off."
+                )
+                .textStyle(.body)
+                resultButtons(folder)
+            } else {
+                Text("Nothing was restored, and your backups were not changed.").textStyle(.body)
+                backButton
+            }
         }
     }
 
-    private func failed(_ reason: Explanation) -> some View {
-        page("The restore ran into a problem", dogHasFile: false) {
+    private func failed(_ reason: Explanation, _ folder: URL?) -> some View {
+        page(dogHasFile: false) {
             ProblemText(reason)
-            Button(backTitle, action: model.closeResult).buttonStyle(.secondary)
+            HStack(spacing: 10) {
+                if let folder {
+                    Button("Show in Finder") { model.showInFinder(folder) }.buttonStyle(.primary)
+                }
+                backButton
+            }
         }
     }
 
-    /// Where the result was opened from.
-    private var backTitle: String {
-        model.versions == nil ? "Back to the Backups" : "Back to the Versions"
+    /// Leads to where the result was opened from.
+    private var backButton: some View {
+        Button(
+            model.versions == nil ? "Back to the Backups" : "Back to the Versions",
+            action: model.closeResult
+        )
+        .buttonStyle(.secondary)
     }
 
     @ViewBuilder private func resultButtons(_ folder: URL) -> some View {
         if let reminder { Text(reminder).textStyle(.body) }
         HStack(spacing: 10) {
             Button("Show in Finder") { model.showInFinder(folder) }.buttonStyle(.primary)
-            Button(backTitle, action: model.closeResult).buttonStyle(.secondary)
+            backButton
         }
     }
 }

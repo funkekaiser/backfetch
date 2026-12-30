@@ -47,7 +47,7 @@ actor TestBackend: Backend, StoredBackups {
     private var states: [UUID: Result<Situation, any Error>] = [:]
     var access: [FolderAccess] = []
     var configuration: BackupSettings?
-    var restoreResult: Result<RestoreResult, Failure> = .success(.complete)
+    var restoreResult: Result<RestoreResult, any Error> = .success(.complete)
     var isFailing = false
     /// The destinations for which every call fails.
     private var failing: Set<UUID> = []
@@ -111,7 +111,8 @@ actor TestBackend: Backend, StoredBackups {
     func damageSettings() { damagedSettings = DamagedSettings() }
     func damageABackup() { hasDamagedBackup = true }
     func set(_ configuration: BackupSettings?) { self.configuration = configuration }
-    func set(_ result: Result<RestoreResult, Failure>) { restoreResult = result }
+    func set(_ result: Result<RestoreResult, Failure>) { restoreResult = result.mapError { $0 } }
+    func failToRestore(_ error: any Error) { restoreResult = .failure(error) }
     func calls(for id: UUID) -> [Call] { allCalls.filter { $0.id == id }.map(\.call) }
 
     func note(_ call: Call, for id: UUID? = nil) throws {
@@ -274,7 +275,7 @@ actor TestBackend: Backend, StoredBackups {
         _ paths: [String], from snapshotID: String, into folder: URL,
         onProgress: @escaping @Sendable (RestoreProgress) -> Void
     ) async throws -> RestoreResult {
-        if isRestoringForEver { try await Task.sleep(for: .seconds(600)) }
+        while isRestoringForEver { try await Task.sleep(for: .milliseconds(5)) }
         try note(.restore(paths, snapshotID, folder))
         return try restoreResult.get()
     }

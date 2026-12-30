@@ -234,6 +234,7 @@ struct ExplanationTests {
         let why = try #require(result.explanation)
         #expect(why.words.contains(advice), "\(why.words)")
         #expect(why.words.contains("your backups were not changed"))
+        #expect(why.words.contains("damaged or cut off, even if they look right"))
         #expect((why.details?.contains(item) ?? false) == hasDetails)
         #expect(item == "no" || !why.words.contains(item))
         #expect(reason.map(why.words.contains) != true)
@@ -249,6 +250,7 @@ struct ExplanationTests {
         ] as [(RestoreResult, String)] {
             let why = try #require(result.explanation)
             #expect(why.words.hasSuffix(advice) && why.details == nil)
+            #expect(!why.words.contains("damaged"))
         }
         #expect(missing.restoreExplanation == missing.reason)
     }

@@ -159,6 +159,16 @@ public enum Volumes {
         try fileSystem(at: first).id.val == fileSystem(at: second).id.val
     }
 
+    /// Whether two folders use the same free space. All volumes of one APFS container do, such as "disk3s1" and
+    /// "disk3s5". Other partitions of the same disk are in another container.
+    private static func shareSpace(_ first: String, _ second: String) throws -> Bool {
+        func container(_ path: String) throws -> Substring {
+            let device = try fileSystem(at: path).device
+            return device.prefixMatch(of: /\/dev\/disk\d+/)?.output ?? device[...]
+        }
+        return try container(first) == container(second)
+    }
+
     /// The free space where this folder is, or nil if that cannot be found out.
     static func space(at path: String) -> FullDisk.Space? {
         var info = statfs()
@@ -166,6 +176,14 @@ public enum Volumes {
         return .init(
             free: Int64(info.f_bavail) * Int64(info.f_bsize),
             size: Int64(info.f_blocks) * Int64(info.f_bsize))
+    }
+
+    /// The same for a restore. Nil also if it cannot be found out whether that is the disk of this Mac.
+    static func spaceForRestore(at path: String) -> RestoreSpace? {
+        guard let space = space(at: path),
+            let isOnThisMac = try? shareSpace(path, NSHomeDirectory())
+        else { return nil }
+        return .init(free: space.free, isOnThisMac: isOnThisMac)
     }
 
     /// The size of all files in this folder that were written since then. The free space would not tell, because

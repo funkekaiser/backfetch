@@ -348,6 +348,121 @@ struct DestinationsTests {
         #expect(app.restore.model == nil)
     }
 
+    /// Ending a running backup first can take a minute.
+    @Test func noRestoreBeginsFromOneThatIsBeingRemoved() async throws {
+        try await show(complete, complete, complete)
+        let removed = app.destinations[1]
+        app.restore.open(app.destinations)
+        app.restore.choose(removed)
+        await backend.set(isRemovingForever: true)
+        let removal = Task { await app.remove(removed) }
+        while await backend.calls.isEmpty { await Task.yield() }
+        #expect(app.restore.model == nil && app.restore.source == nil)
+        app.restore.choose(removed)
+        #expect(app.restore.model == nil)
+        app.restore.choose(app.destinations[0])
+        #expect(app.restore.source === app.destinations[0])
+        await backend.set(isRemovingForever: false)
+        await removal.value
+        #expect(app.destinations.count == 2 && app.restore.source === app.destinations[0])
+    }
+
+    /// The only one is otherwise chosen without a question.
+    @Test func theOnlyOneIsNotOpenedWhileItIsBeingRemoved() async throws {
+        await backend.set(try .madeUp(DemoData.destinations(1)))
+        try await show(complete)
+        await backend.set(isRemovingForever: true)
+        let removal = Task { await app.remove(app.one) }
+        while await backend.calls.isEmpty { await Task.yield() }
+        app.restore.open(app.destinations)
+        #expect(app.restore.model == nil)
+        await backend.set(isRemovingForever: false)
+        await removal.value
+        #expect(app.isEmpty)
+    }
+
+    /// The window can be closed while a restore runs, and the list of missing files is nowhere else.
+    @Test func theResultOfARestoreWithoutAWindowStaysUntilItIsSeen() async throws {
+        try await show(complete, complete, complete)
+        let missed = [MissedItem(path: "/a", reason: "x")]
+        let results: [(Result<RestoreResult, TestBackend.Failure>, String, String)] = [
+            (.success(.complete), "Your files are back", "Restore: your files are back…"),
+            (
+                .success(.incomplete(missed: missed, reason: nil)),
+                "Some files are missing or damaged", "Restore: files are missing or damaged…"
+            ),
+            (.failure(.init()), "The restore ran into a problem", "Restore: ran into a problem…"),
+        ]
+        for (result, title, row) in results {
+            mac.notices = []
+            #expect(app.restore.menuTitle == "Restore…")
+            try await restoreWithoutWindow(result)
+            #expect(mac.notices.map(\.title) == [title])
+            #expect(mac.notices.map(\.identifier) == ["restore"])
+            #expect(app.restore.menuTitle == row)
+            #expect(app.restore.hasUnseenProblem == (title != "Your files are back"))
+            #expect(app.quitText.contains("You have not seen the result of your last restore"))
+            // Setting up again must not hide it.
+            let model = app.restore.model
+            #expect(app.restore.isOccupied)
+            app.restore.open(backend)
+            #expect(app.restore.model === model && app.restore.hasWork)
+            // Nor must a removal, also if it does not work.
+            #expect(app.canRemove(app.destinations[0]) && !app.canRemove(app.destinations[1]))
+            #expect(app.removeHelp(app.destinations[1]).contains("have not seen the result"))
+            await app.remove(app.destinations[1])
+            #expect(app.restore.model === model && app.destinations.count == 3)
+
+            app.restore.open(app.destinations)
+            #expect(app.restore.model === model && app.restore.menuTitle == "Restore…")
+            #expect(!app.quitText.contains("restore") && !app.restore.hasUnseenProblem)
+            #expect(!app.restore.isOccupied && app.canRemove(app.destinations[1]))
+            app.restore.close()
+            #expect(app.restore.model == nil && mac.notices.count == 1)
+        }
+    }
+
+    /// Whoever sees the window needs no notification, and whoever stops a restore knows it.
+    @Test func aRestoreIsOnlyNotifiedAboutIfItsWindowIsClosed() async throws {
+        try await show(complete, complete, complete)
+        app.restore.open(app.destinations)
+        app.restore.choose(app.destinations[1])
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        let snapshot = try #require(restore.snapshot)
+        await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b"))
+        #expect(mac.notices.isEmpty)
+        restore.closeResult()
+
+        await backend.set(isRestoringForEver: true)
+        let work = Task { await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b")) }
+        while !restore.isRunning { await Task.yield() }
+        app.restore.close()
+        work.cancel()
+        await work.value
+        #expect(restore.work.title == "The restore was stopped" && mac.notices.isEmpty)
+        #expect(app.restore.menuTitle == "Restore: stopped…")
+        #expect(!app.quitText.contains("restore") && app.canRemove(app.destinations[1]))
+    }
+
+    private func restoreWithoutWindow(
+        _ result: Result<RestoreResult, TestBackend.Failure>
+    ) async throws {
+        app.restore.open(app.destinations)
+        app.restore.choose(app.destinations[1])
+        let restore = try #require(app.restore.model)
+        await restore.load()
+        await backend.set(isRestoringForEver: true)
+        await backend.set(result)
+        let snapshot = try #require(restore.snapshot)
+        let work = Task { await restore.restore(["/a"], from: snapshot, into: URL(filePath: "/b")) }
+        while !restore.isRunning { await Task.yield() }
+        app.restore.close()
+        #expect(app.restore.menuTitle == "Restore: still running…")
+        await backend.set(isRestoringForEver: false)
+        await work.value
+    }
+
     /// Backups opened with a typed key are not those of this Mac.
     @Test func otherBackupsAreNotCalledThoseOfADestination() async throws {
         try await show(complete, complete, complete)

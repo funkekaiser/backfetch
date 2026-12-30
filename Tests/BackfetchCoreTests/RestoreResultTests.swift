@@ -62,6 +62,35 @@ struct RestoreResultTests {
                 == .incomplete(missed: [], reason: Explanation(restic: "no", exitCode: 0)))
     }
 
+    /// The words of restic would look like damage, or like nothing that anybody knows.
+    @Test func aLostDiskIsTheCauseWhateverResticSays() throws {
+        let missed = [MissedItem(path: "/a", reason: "open data/1: no such file or directory")]
+        let result = RestoreResult.incomplete(
+            missed: missed, reason: Explanation(restic: "There were 2 errors", exitCode: 1)
+        ).afterLosingTheDisk
+        let explanation = try #require(result.explanation)
+        #expect(explanation.words.contains("The backup disk was disconnected during the restore."))
+        #expect(!explanation.words.contains("does not know why"))
+        #expect(explanation.words.contains("damaged or cut off"))
+        #expect(explanation.details?.contains("There were 2 errors") == true)
+        #expect(explanation.details?.contains("no such file or directory") == true)
+        #expect(RestoreResult.complete.afterLosingTheDisk == .complete)
+    }
+
+    /// Files that were cut off or damaged look like the others.
+    @Test func onlyACompleteRestoreGetsThePlainName() {
+        let folder = URL(filePath: "/new/Restored", directoryHint: .isDirectory)
+        #expect(RestoreResult.complete.location(for: folder) == folder)
+        for result in [
+            .incomplete(missed: [], reason: "x"),
+            .incomplete(missed: [.init(path: "/a", reason: "no")], reason: nil),
+        ] as [RestoreResult] {
+            #expect(result.location(for: folder).path == "/new/Restored (incomplete)")
+            #expect(result.location(for: folder) == RestoreResult.withGaps(folder))
+        }
+        #expect(RestoreResult.unfinished(folder).path == "/new/Restored (not finished)")
+    }
+
     /// Real output after two names that differ only in case ended up in one file.
     @Test func namesTheOriginalPathOfAFileWithTheWrongContent() {
         let error =

@@ -1,5 +1,6 @@
 import BackfetchCore
 import Foundation
+import Synchronization
 
 extension Repository {
     /// Restores files and folders from one snapshot into a new folder.
@@ -8,7 +9,10 @@ extension Repository {
     /// each other's way. Throws if nothing was restored, and then leaves no folder behind.
     ///
     /// The folder gets its name at the end. Until then, and for good if the restore is stopped or cut short, it
-    /// is called ``RestoreResult/unfinished(_:)``, because the last files in it can be cut off.
+    /// is called ``RestoreResult/unfinished(_:)``, because the last files in it can be cut off. If something is missing,
+    /// it becomes ``RestoreResult/withGaps(_:)``. ``RestoreResult/location(for:)`` says which.
+    ///
+    /// Ends with ``RestoreError/notEnoughSpace(missing:isOnThisMac:folder:)`` as soon as it is known that the files do not fit.
     ///
     /// - Parameters:
     ///   - paths: absolute paths, spelled as in the snapshot. A folder includes its contents.
@@ -38,9 +42,10 @@ extension Repository {
     private func restore(
         _ paths: [String], from snapshotID: String, into folder: URL, includeFile: URL
     ) throws -> RestoreResult {
-        let final = folder.absoluteURL.path
-        var existing = stat()
-        guard lstat(final, &existing) != 0 else { throw RestoreError.folderExists(final) }
+        for name in [folder, RestoreResult.withGaps(folder)].map(\.absoluteURL.path) {
+            var existing = stat()
+            guard lstat(name, &existing) != 0 else { throw RestoreError.folderExists(name) }
+        }
         // mkdir fails if there is anything with this name, so no other check is needed.
         let target = RestoreResult.unfinished(folder).absoluteURL.path
         guard mkdir(target, 0o700) == 0 else {
@@ -49,8 +54,22 @@ extension Repository {
                 ? RestoreError.folderExists(target) as any Error
                 : RestoreFolderProblem.notMade(failure, in: folder.deletingLastPathComponent())
         }
+        let room = RoomForRestore(in: target, measure: spaceForRestore)
+        var repository = self
+        repository.restic.onOutput = { [onOutput = restic.onOutput] line in
+            onOutput(line)
+            if let progress = RestoreProgress(line: line) { room.expect(progress.totalBytes) }
+        }
+        repository.shouldStop = { [shouldStop] in shouldStop() ?? room.reasonToStop() }
         do {
-            let (exit, lines) = try output(
+            // Before the restore, because restic takes all the space of a file as soon as it makes it, and says only
+            // later how large everything is.
+            if room.isKnown {
+                room.expect(
+                    try total(ofRestoring: snapshotID, includeFile: includeFile.path, to: target))
+            }
+            // From here on, it can also be stopped for lack of space, also before it begins.
+            let (exit, lines) = try repository.output(
                 lockArguments
                     + ResticArguments.restore(
                         snapshotID: snapshotID, includeFile: includeFile.path, target: target))
@@ -63,14 +82,32 @@ extension Repository {
                 lines: lines, exitCode: exit.code, target: target,
                 absent: paths.filter { !Self.isRestored($0, in: target) })
             // Fails if there is something with this name by now, unless it is an empty folder.
-            guard rename(target, final) == 0 else {
-                throw RestoreFolderProblem.notRenamed(POSIXFailure("rename"), target)
+            guard rename(target, result.location(for: folder).absoluteURL.path) == 0 else {
+                throw RestoreFolderProblem.notRenamed(POSIXFailure("rename"), target, result)
             }
             return result
         } catch {
-            rmdir(target)
-            throw error
+            let isEmpty = rmdir(target) == 0
+            guard let missing = room.missing else { throw error }
+            throw RestoreError.notEnoughSpace(
+                missing: missing, isOnThisMac: room.isOnThisMac,
+                folder: isEmpty ? nil : RestoreResult.unfinished(folder))
         }
+    }
+
+    /// How large everything is together. If restic cannot tell, that is no reason to stop: the restore then says why.
+    private func total(
+        ofRestoring snapshotID: String, includeFile: String, to target: String
+    ) throws -> Int64 {
+        var repository = self
+        repository.restic.onOutput = { _ in }
+        // Without a lock, because it only calculates. If something is missing for that, the restore has a lock and says so.
+        let (_, lines) = try repository.output(
+            ["--no-lock"]
+                + ResticArguments.restore(
+                    snapshotID: snapshotID, includeFile: includeFile, target: target, isDryRun: true
+                ))
+        return RestoreProgress.totalBytes(ofDryRun: lines) ?? 0
     }
 
     /// Compares the name as it is stored, because most Mac disks also find "FOTOS" if there is
@@ -82,12 +119,48 @@ extension Repository {
     }
 }
 
+/// Watches whether what restic is about to restore fits into the folder. See ``RestoreSpace``.
+private final class RoomForRestore: Sendable {
+    private let folder: String
+    private let measure: @Sendable (String) -> RestoreSpace?
+    /// Measured before restic writes anything.
+    private let before: RestoreSpace?
+    private let state = Mutex<(total: Int64, missing: Int64?)>((0, nil))
+
+    init(in folder: String, measure: @escaping @Sendable (String) -> RestoreSpace?) {
+        self.folder = folder
+        self.measure = measure
+        before = measure(folder)
+    }
+
+    /// Whether the free space could be measured.
+    var isKnown: Bool { before != nil }
+    var isOnThisMac: Bool { before?.isOnThisMac == true }
+    /// How many bytes too few there were when it was stopped for that.
+    var missing: Int64? { state.withLock { $0.missing } }
+
+    /// So many bytes will be restored.
+    func expect(_ total: Int64) {
+        state.withLock { $0.total = max($0.total, total) }
+    }
+
+    func reasonToStop() -> String? {
+        guard let before else { return nil }
+        // On another disk, what is free later does not count. Not asked, because a network drive may not answer.
+        let now = before.isOnThisMac ? measure(folder) ?? before : before
+        return state.withLock {
+            $0.missing = before.missing(for: $0.total, now: now)
+            return $0.missing == nil ? nil : "not enough space"
+        }
+    }
+}
+
 /// Something about the new folder did not work.
 enum RestoreFolderProblem: DetailedError {
     /// Nothing was restored.
     case notMade(POSIXFailure, in: URL)
-    /// Everything is there, but the folder has the name of an unfinished one.
-    case notRenamed(POSIXFailure, String)
+    /// The restore has ended, but the folder has the name of an unfinished one.
+    case notRenamed(POSIXFailure, String, RestoreResult)
 
     var description: String {
         switch self {
@@ -98,15 +171,20 @@ enum RestoreFolderProblem: DetailedError {
                 + (failure.code == ENOSPC
                     ? "Free up some space, or choose a folder on another disk."
                     : "Choose another place, for example your desktop.")
-        case .notRenamed(_, let folder):
-            "What was restored is in “\(folder)”. Only its final name could not be given to that folder: you can rename "
-                + "it yourself. If something is missing in it, try again. Your backups were not changed."
+        case .notRenamed(_, let folder, .complete):
+            "Everything is restored and in “\(folder)”. Only its final name could not be given to that folder: you can "
+                + "rename it yourself. Your backups were not changed."
+        case .notRenamed(_, let folder, .incomplete):
+            "Not everything could be restored, and what is in “\(folder)” can be damaged. Your backups were not "
+                + "changed. Try again, with another new folder."
         }
     }
 
     var details: String? {
         switch self {
-        case .notMade(let failure, _), .notRenamed(let failure, _): failure.words
+        case .notMade(let failure, _): failure.words
+        case .notRenamed(let failure, _, let result):
+            [failure.words, result.explanation?.details].compactMap { $0 }.joined(separator: "\n")
         }
     }
 }

@@ -32,6 +32,41 @@ final class RestoreChoice {
     /// Whether there is something to go back to, although the window may be closed.
     var hasWork: Bool { model.map { $0.work != .none } ?? false }
 
+    /// Whether a restore has ended while its window was closed. Whoever has stopped it knows that.
+    var hasUnseenResult: Bool {
+        guard let model, model.isWindowClosed else { return false }
+        switch model.work {
+        case .done, .failed: return true
+        case .none, .running, .stopped: return false
+        }
+    }
+
+    /// Whether a restore runs or has a result that nobody has seen. Until then, nothing may take its place, because the
+    /// result is nowhere else.
+    var isOccupied: Bool { isRunning || hasUnseenResult }
+
+    /// Whether that restore did not get everything.
+    var hasUnseenProblem: Bool {
+        guard hasUnseenResult else { return false }
+        switch model?.work {
+        case .done(.incomplete, _), .failed: return true
+        case nil, .none?, .running, .done(.complete, _), .stopped: return false
+        }
+    }
+
+    /// What the menu calls the way to the window. While that is closed, it says how the restore is.
+    var menuTitle: String {
+        guard let model, model.isWindowClosed else { return "Restore…" }
+        return switch model.work {
+        case .none: "Restore…"
+        case .running: "Restore: still running…"
+        case .done(.complete, _): "Restore: your files are back…"
+        case .done(.incomplete, _): "Restore: files are missing or damaged…"
+        case .stopped: "Restore: stopped…"
+        case .failed: "Restore: ran into a problem…"
+        }
+    }
+
     /// Whether the window has something that cannot simply be opened again: a restore that is running or did not get
     /// everything, or backups for which the user has typed the recovery key.
     var isKept: Bool {
@@ -45,8 +80,11 @@ final class RestoreChoice {
 
     // MARK: Opening the window
 
+    /// Call it whenever the window opens.
+    ///
     /// - Parameter destinations: all that there are. Only if it is just one, there is nothing to choose.
     func open(_ destinations: [DestinationModel]) {
+        model?.isWindowClosed = false
         if model == nil, let only = destinations.first, destinations.count == 1 { choose(only) }
     }
 
@@ -61,17 +99,20 @@ final class RestoreChoice {
         open(destinations)
     }
 
-    /// Shows other backups than those of this Mac, until the window is closed. A restore that is still running stays
-    /// there instead.
+    /// Shows other backups than those of this Mac, until the window is closed. A restore that is still running, or
+    /// whose result nobody has seen, stays there instead.
     func open(_ others: any StoredBackups) {
-        guard !isRunning else { return }
+        guard !isOccupied else { return }
         close()
         model = RestoreModel(backups: others, mac: mac)
     }
 
     /// Begins afresh the next time, unless a restore is running. That also forgets the key of other backups.
     func close() {
-        guard !isRunning else { return }
+        guard !isRunning else {
+            model?.isWindowClosed = true
+            return
+        }
         model = nil
         source = nil
         item = nil
@@ -80,8 +121,9 @@ final class RestoreChoice {
 
     // MARK: Choosing
 
+    /// Not one that is being removed.
     func choose(_ destination: DestinationModel) {
-        guard !isRunning else { return }
+        guard !isRunning, destination.switching != .removal else { return }
         model = RestoreModel(
             backups: destination.backend, mac: mac, item: item, selection: selection)
         source = destination
@@ -94,7 +136,7 @@ final class RestoreChoice {
         source = nil
     }
 
-    /// Call it when a destination is no longer in the list.
+    /// Call it when a destination is being removed or is no longer in the list.
     func forget(_ id: UUID) {
         if source?.id == id { chooseAgain() }
     }

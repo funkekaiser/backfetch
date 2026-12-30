@@ -45,6 +45,23 @@ struct RealProgramTests {
         #expect(absent.code != 0 && absent.output.contains("Not in this backup"))
     }
 
+    /// macOS takes "ü" stored as one letter and as two for the same name, restic does not.
+    @Test func aNameTypedDifferentlyIsExplained() async throws {
+        try program.write("text", to: "Other")
+        // Foundation would store it, and hand it over as an argument, as two.
+        let stored = try #require(fopen(program.source.path + "/\u{DC}bung", "w"))
+        fclose(stored)
+        _ = try await program.backUp()
+        let typed = program.source.path + "/U\u{308}bung"
+        let only = try program.run("cli", "restore", typed, "--into", "only")
+        #expect(only.code != 0 && only.output.contains("Not in this backup"))
+        #expect(only.output.contains("spelled exactly as in the backup"))
+        let one = try program.run(
+            "cli", "restore", typed, program.source.path + "/Other", "--into", "one")
+        #expect(one.code != 0 && one.output.contains("Missing or damaged"))
+        #expect(one.output.contains("spelled exactly as in the backup"))
+    }
+
     @Test func aRestoreNamesGapsAndDamagedBackups() async throws {
         try program.write("text", to: "readable")
         try program.write("text", to: "secret")
@@ -66,6 +83,19 @@ struct RealProgramTests {
         #expect(restore.code == 0)
         #expect(restore.output.contains("Some backups in this location cannot be read"))
         #expect(restore.output.contains("this backup may have gaps"))
+
+        let missing = program.source.appending(path: "missing").path
+        let gap = try program.run(
+            "cli", "restore", program.source.path, missing, "--into", "gap")
+        #expect(gap.code != 0 && gap.output.contains("Missing or damaged: \(missing)"))
+        #expect(gap.output.contains("/gap (incomplete)\n"))
+        #expect(gap.output.contains("Until it is finished, the files are in: "))
+        #expect(gap.output.contains("/gap (not finished)\n"))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: program.folder.appending(path: "gap (incomplete)").path
+                    + secret
+                    .replacing("/secret", with: "/readable")))
 
         // Which backups rely on data that is gone is not known, so their labels say nothing about it.
         #expect(try !program.run("cli", "snapshots").output.contains(Status.damageWarning))
@@ -330,7 +360,11 @@ struct RealProgramTests {
         let outputs = try jobs.map { try String(contentsOf: $0.output, encoding: .utf8) }
         #expect(outputs.contains(""))
         #expect(
-            outputs.allSatisfy { $0.isEmpty || $0.hasPrefix("Another backup is already running.") })
+            outputs.allSatisfy {
+                $0.isEmpty
+                    || $0.hasPrefix(
+                        "A backup to this location or a restore from it is already running.")
+            })
     }
 
     @Test func aDevelopmentBuildNeverUsesTheRealSettings() throws {

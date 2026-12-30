@@ -64,6 +64,11 @@ public enum FullDisk: Equatable, Sendable {
         return backupDisk?.isBelowMargin == true ? .backupDisk : nil
     }
 
+    /// Whether restic did nothing because there was no space for its lock. It looks for the locks of others before that.
+    public static func hasStoppedLock(reason: String) -> Bool {
+        reason.contains("unable to create lock in backend: ") && isMentioned(in: reason)
+    }
+
     /// Nil if restic failed for another reason, or if it is not known which disk is full.
     ///
     /// Below its margin, the backup disk is full whatever restic says. Above it, only restic's own words count,

@@ -103,17 +103,20 @@ final class SetupModel {
     @ObservationIgnored private let backend: any Backend
     @ObservationIgnored private let mac: any Mac
     @ObservationIgnored private let onFinish: (Finished) async -> Void
+    @ObservationIgnored private let onChooseExisting: () -> Void
     @ObservationIgnored private let onOpen: (any StoredBackups) -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
 
     /// - Parameters:
     ///   - current: the settings, or nil if there are none that can be used.
     ///   - isAfterDamage: whether there are some that are damaged.
+    ///   - onChooseExisting: called when the user wants to open existing backups, before anything is entered.
     ///   - onOpen: called with existing backups that the user has opened.
     ///   - onFinish: called when setup is finished.
     init(
         backend: any Backend, mac: any Mac, current: BackupSettings? = nil,
         isAfterDamage: Bool = false,
+        onChooseExisting: @escaping () -> Void = {},
         onOpen: @escaping (any StoredBackups) -> Void = { _ in },
         onFinish: @escaping (Finished) async -> Void = { _ in }
     ) {
@@ -121,6 +124,7 @@ final class SetupModel {
         asksForFiles = current == nil
         title = Self.title(hasSettings: current != nil)
         self.isAfterDamage = isAfterDamage
+        self.onChooseExisting = onChooseExisting
         self.onOpen = onOpen
         self.backend = backend
         self.mac = mac
@@ -303,6 +307,7 @@ final class SetupModel {
         place = nil
         typedKey = ""
         problem = nil
+        if opensExisting { onChooseExisting() }
     }
 
     func pickFolder() {

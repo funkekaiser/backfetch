@@ -1,16 +1,16 @@
 # Backing up to your own server or NAS
 
 Backfetch can back up to a Synology, a Linux server and most other machines that offer SFTP, a way to move files over an
-encrypted connection. QNAP is a special case: [read this first](#qnap). Shared folders (SMB) are not supported yet.
+encrypted connection. On a QNAP, [we advise against it](#qnap). Shared folders (SMB) are not supported yet.
 
 > [!NOTE]
-> **Nobody has tried these steps on real devices yet.** They come from the makers' own guides for DSM 7 and QTS 5.2, read in
+> **Nobody has tried these steps on real devices yet.** They come from the makers' own guides, for Synology those of DSM 7, read in
 > December 2026, and from how Backfetch works. Menus can have other names in your version. Keep your existing backup, and
 > please [tell us](https://github.com/funkekaiser/backfetch/issues) what was different.
 
 You do five things, in this order:
 
-1. On the server: turn on SFTP, and make a folder and a user only for Backfetch ([Synology](#synology), [QNAP](#qnap),
+1. On the server: turn on SFTP, and make a folder and a user only for Backfetch ([Synology](#synology) or
    [Linux](#a-linux-server)).
 2. In Backfetch: [type in the server](#what-to-type-into-backfetch) and copy the key that it shows.
 3. On the server: add that key.
@@ -50,10 +50,11 @@ There is no field for a password. Backfetch logs in with a key instead:
    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
    ```
 
-   We found no page in the guides of Synology or QNAP that says where to see it. If you cannot compare it, nothing
-   proves that it is really your server. In your own network at home, that is a small risk. Anywhere else, don't go on.
-3. Tick "I have added the line, and the fingerprint is the same", and click "Continue". Backfetch now logs in for the first
-   time and makes the folder. If something is wrong, it says so here.
+   We found no page in Synology's guides that says where to see it. If you cannot compare it, nothing proves that it is
+   really your server. In your own network at home, that is a small risk. Anywhere else, don't go on.
+3. Tick "I have added the line, and the fingerprint is the same", and click "Continue". There is no other way to go on, so
+   without comparing you confirm something that you could not check. Backfetch now logs in for the first time and makes the
+   folder. If something is wrong, it says so here.
 
 ## Synology
 
@@ -67,7 +68,9 @@ You need to be an administrator of the NAS.
    service" and click "Apply".
    ([Synology's page](https://kb.synology.com/en-global/DSM/tutorial/user_enable_home_service))
 3. **Make a shared folder** only for the backups, for example `backfetch`, in Control Panel > Shared Folder. Put it on a volume with
-   the Btrfs file system if you can: snapshots need that.
+   the Btrfs file system if you can: snapshots need that. Untick "Enable Recycle Bin", which is on at first. Otherwise the
+   NAS may keep everything that Backfetch removes, and fill up.
+   ([Synology's page](https://kb.synology.com/en-global/DSM/help/DSM/AdminCenter/file_share_recycle?version=7))
 4. **Make a user** only for Backfetch: Control Panel > User & Group > User > "Create".
    ([Synology's page](https://kb.synology.com/en-global/DSM/help/DSM/AdminCenter/file_user_create?version=7))
    - Give it a long random password, and do not put it into the group `administrators`.
@@ -78,11 +81,16 @@ You need to be an administrator of the NAS.
 
 **Add the key**
 
-1. After "Copy" in Backfetch, open the app Terminal on the Mac and enter this line. It makes a file with the key on your desktop:
+1. Make a file with the key on your desktop. The order matters, because copying this line replaces what you copied before:
+   1. Open the app Terminal on the Mac and paste this line, but don't press Return yet.
 
-   ```sh
-   pbpaste > ~/Desktop/authorized_keys
-   ```
+      ```sh
+      pbpaste | tee ~/Desktop/authorized_keys
+      ```
+
+   2. Click "Copy" in Backfetch.
+   3. Go back to Terminal and press Return. It shows what is in the file now. That must begin with `ssh-ed25519`. A `%` at the
+      end does not matter. If you see something else, do these three steps again.
 
 2. Log in to the NAS in a browser as the new user, and open File Station.
 3. Open the folder `home`, make a folder named `.ssh` in it (with the dot), and upload the file into that.
@@ -110,7 +118,8 @@ bye
 ```
 
 Synology describes [logging in with a key](https://kb.synology.com/en-global/DSM/tutorial/How_to_log_in_to_DSM_with_key_pairs_as_admin_or_root_permission_via_SSH_on_computers)
-only for administrators. Don't make the user of Backfetch one: then its key could reach the whole NAS.
+only for administrators. We expect it to work for other users too, but could not confirm it. Don't make the user of Backfetch an
+administrator, even if it does not work otherwise: then its key could reach the whole NAS.
 
 ## QNAP
 
@@ -120,22 +129,8 @@ So Backfetch would need the login of an administrator:
 
 - A user that can reach only one folder is not possible this way.
 - Whoever takes over your Mac could use the key to get into the whole NAS, and perhaps delete its snapshots too.
-- QNAP's guide does not say how to add a key, so it may not work, or stop working after an update.
 
-A disk that you connect to the Mac is the better choice for now.
-
-If you want to try it all the same:
-
-1. In Control Panel > Privilege > Users, click "Home Folder" and select "Enable home folder for all users".
-2. Make a shared folder for the backups in File Station, and an administrator only for Backfetch in Control Panel > Privilege >
-   Users.
-3. In Control Panel > Network & File Services > Telnet/SSH, select "Allow SSH connection" and "Enable SFTP", and click "Apply".
-   Then click "Edit Access Permission" and select the new user.
-   ([QNAP's page](https://docs.qnap.com/operating-system/qts/5.2.x/en-us/editing-ssh-access-permissions-9E9CFBD6.html))
-4. Add the key as described for [Synology](#synology), in the folder `.ssh` of the new user's home folder. This is a guess,
-   because QNAP does not describe it.
-5. For the folder in Backfetch, log in with `sftp` as shown there and look with `ls /share`. It is probably
-   `/share/backfetch/mac`, if your shared folder is named `backfetch`.
+A disk that you connect to the Mac is the better choice for now. So there are no steps for a QNAP here.
 
 ## A Linux server
 
@@ -152,7 +147,9 @@ already. Keep a second connection open until everything works, so that a mistake
    sudo chmod 700 /srv/backfetch/backups
    ```
 
-2. Add the key. In the editor, paste the line that you copied in Backfetch, then save.
+2. Add the key. Enter these commands one by one. The second one opens an editor. Only then click "Copy" in Backfetch, also if you
+   did before, because copying a command replaces it. Paste the line into the editor, check that it begins with `ssh-ed25519`, then
+   save and close the editor.
 
    ```sh
    sudo mkdir -p /home/backfetch/.ssh
@@ -206,11 +203,16 @@ delete them:
 - The user of Backfetch must not be an administrator.
 - Don't save the administrator's password on this Mac, also not in the browser. Turn on two-factor login if the server has it.
 
-| | How |
-|---|---|
-| **Synology** | Install the package Snapshot Replication. Under Snapshots, select the shared folder, then Settings > Schedule > "Enable snapshot schedule". "Retention" says how long they are kept. This needs a volume with Btrfs. ([Synology's page](https://kb.synology.com/en-global/DSM/help/SnapshotReplication/snapshots?version=7))<br>Some models with DSM 7.2 or later also have "Enable immutable snapshots": for the time you choose, nobody can delete those, not even an administrator. ([Synology's page](https://kb.synology.com/en-global/DSM/tutorial/what_is_an_immutable_snapshot)) |
-| **QNAP** | In Storage & Snapshots > Storage > Storage/Snapshots, select the volume, then Snapshot > Snapshot Manager > "Schedule Snapshot". This needs a thick or thin volume, not a static one. ([QNAP's page](https://docs.qnap.com/operating-system/qts/5.2.x/en-us/configuring-a-snapshot-schedule-9DEBA936.html))<br>Because Backfetch logs in as an administrator there, these snapshots are not safe from its key. On QuTS hero h5.3 or later, a snapshot can be [immutable](https://www.qnap.com/en/release-notes/quts_hero/overview/h5.3.0), so that nobody can delete it for a chosen time. |
-| **Linux** | With the file systems Btrfs or ZFS, a program such as [snapper](http://snapper.io) (Btrfs) or [sanoid](https://github.com/jimsalterjrs/sanoid) (ZFS) can take them. With the settings above, the user of Backfetch cannot reach them if they are outside `/srv/backfetch/backups`, or read-only. |
+**Synology:** Install the package Snapshot Replication. Under Snapshots, select the shared folder, then Settings > Schedule >
+"Enable snapshot schedule". "Retention" says how long they are kept. This needs a volume with Btrfs.
+([Synology's page](https://kb.synology.com/en-global/DSM/help/SnapshotReplication/snapshots?version=7))
+
+Some models with DSM 7.2 or later also have "Enable immutable snapshots": for the time you choose, nobody can delete those, not
+even an administrator. ([Synology's page](https://kb.synology.com/en-global/DSM/tutorial/what_is_an_immutable_snapshot))
+
+**Linux:** With the file systems Btrfs or ZFS, a program such as [snapper](http://snapper.io) (Btrfs) or
+[sanoid](https://github.com/jimsalterjrs/sanoid) (ZFS) can take them. With the settings above, the user of Backfetch cannot reach
+them if they are outside `/srv/backfetch/backups`, or read-only.
 
 **If your backups were deleted:** first click "Turn Backfetch Off…" in its settings. Then log in to the server from another
 computer and restore the snapshot, best into a new folder. "Restore from an Existing Backup…" in Backfetch opens it with your
@@ -223,7 +225,7 @@ backup location.
 
 | What Backfetch says | What to check |
 |---|---|
-| No SSH server answered | Is SFTP turned on? Are address and port right? Are the Mac and the server in the same network? |
-| The server does not accept the SSH key of Backfetch | Is the user name right? Is the file named exactly `authorized_keys`, without `.txt`? Is it in the folder `.ssh` in the home folder of that user? Can others write in these folders? |
-| Something about the folder, or no permission | Does the path begin as described for your server? May the user write there? |
-| The server shows another key than before | Was the server set up anew? If you don't know why, don't go on. |
+| "No SSH server answered at …" | Is SFTP turned on? Are address and port right? Are the Mac and the server in the same network? |
+| "The server does not accept the SSH key of Backfetch", or "Backfetch could not connect to the server" | Is the user name right? Does the file begin with `ssh-ed25519`? Is the file named exactly `authorized_keys`, without `.txt`? Is it in the folder `.ssh` in the home folder of that user? Can others write in these folders? |
+| "Something went wrong while Backfetch worked with this backup location, and it does not know why" | Most likely the folder. Does it begin as described for your server, on a Synology without `/volume1`? May the user write there? |
+| "The server shows another key than before" | Was the server set up anew? If you don't know why, don't go on. |

@@ -94,7 +94,7 @@ leaves your Mac, and what stays on it.
 | Document | What it is about |
 |---|---|
 | [Limits](docs/limits.md) | What Backfetch does not cover, in detail |
-| [Your own server or NAS](docs/nas-and-servers.md) | How to set up a Synology, a QNAP or a Linux server for your backups |
+| [Your own server or NAS](docs/nas-and-servers.md) | How to set up a Synology or a Linux server for your backups, and why not a QNAP |
 | [Privacy](docs/PRIVACY.md) | What leaves your Mac, and what stays on it |
 | [Repairing](docs/repairing.md) | What to do if Backfetch says that your backups are damaged |
 | [Removing](docs/removing.md) | How to remove Backfetch, what stays, and what to do if somebody else may have your recovery sheet |

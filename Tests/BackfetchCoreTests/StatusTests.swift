@@ -186,7 +186,7 @@ struct StatusTests {
             + "The next try is in 24 hours at the earliest."
         #expect(!status.needsAttention(now: now) && status.summary(now: now).hasSuffix(words))
         #expect(Situation.idle(status).dog(now: now) == .asleep)
-        #expect(Situation.stopped(status).words(now: now).hasSuffix("by itself. " + words))
+        #expect(Situation.stopped(status).details(now: now).hasSuffix("by itself. " + words))
         status.planTidyUp(now: now, problem: "no answer", inDays: 1)
         #expect(status.needsAttention(now: now))
     }

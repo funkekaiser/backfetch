@@ -378,8 +378,8 @@ extension Status {
             sentences.append(problem)
         }
         sentences += ageOfLastComplete(now: now, isBrief: !isFine)
-        if !isFine, isTidyUpFailing, !isTidyUpProblemSaid {
-            sentences.append("Old backups are also not being removed.")
+        if !isFine, !isTidyUpProblemSaid, let briefTidyUpProblem {
+            sentences.append(briefTidyUpProblem)
         }
         return sentences.joined(separator: " ")
     }
@@ -511,6 +511,11 @@ extension Status {
     public func lastCompleteText(now: Date) -> String {
         guard let lastComplete else { return "No complete backup yet" }
         return "Last complete backup: \(Self.age(of: lastComplete, now: now))"
+    }
+
+    /// The clean-up as the second problem. Nil if it is none.
+    var briefTidyUpProblem: String? {
+        isTidyUpFailing ? "Old backups are also not being removed." : nil
     }
 
     /// The part of the ``summary(now:isRunning:)`` about the ``tidyUpProblem``, if there is one.

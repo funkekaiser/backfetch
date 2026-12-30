@@ -131,9 +131,11 @@ public enum Situation: Equatable, Sendable {
                 ? "\(Self.words(for: progress)) \(status(before, true))" : Self.words(for: progress)
         case .idle(let current): status(current, false)
         case .stopped(let status):
-            "You stopped the last backup. Backfetch starts the next one by itself."
-                + (status.lastComplete == nil ? " There is no complete backup yet." : "")
-                + (status.tidyUpSummary(now: now).map { " " + $0 } ?? "")
+            [
+                "You stopped the last backup. Backfetch starts the next one by itself.",
+                status.lastComplete == nil ? "There is no complete backup yet." : nil,
+                isBrief ? status.briefTidyUpProblem : status.tidyUpSummary(now: now),
+            ].compactMap { $0 }.joined(separator: " ")
         case .turnedOff(let status):
             Status.summary(turnedOff: status, now: now, isBrief: isBrief)
         }

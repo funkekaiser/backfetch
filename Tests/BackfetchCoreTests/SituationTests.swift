@@ -404,6 +404,20 @@ struct SituationTests {
         let stopped = Situation.stopped(status((5, .complete(vanished: []))))
         #expect(stopped.dog(now: now) == .asleep && stopped.title(now: now) == "Stopped")
         #expect(stopped.words(now: now).hasPrefix("You stopped the last backup."))
+        // The menu stays short here too.
+        for (isFailing, more) in [(true, " Old backups are also not being removed."), (false, "")] {
+            var status = status((5, .complete(vanished: [])))
+            if isFailing {
+                status.planTidyUp(now: now, problem: "It is full.\n\nMake room.", inDays: 1)
+            } else {
+                status.recordStoppedTidyUp(now: now)
+            }
+            let stopped = Situation.stopped(status)
+            let words = "You stopped the last backup. Backfetch starts the next one by itself."
+            #expect(stopped.words(now: now) == words + more)
+            #expect(
+                stopped.details(now: now).hasPrefix(words + " Old backups are not being removed: "))
+        }
     }
 
     @Test func theTitleSaysItInAFewWords() {

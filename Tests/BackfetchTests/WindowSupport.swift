@@ -77,6 +77,16 @@ actor TestBackend: Backend, StoredBackups {
     private var hasNoDisk = false
     private var isRestoringForEver = false
 
+    /// Whoever has read the settings next has to wait.
+    private var isNextReaderHeld = false
+    private var heldReader: CheckedContinuation<Void, Never>?
+    var isHoldingReader: Bool { heldReader != nil }
+    func holdNextReader() { isNextReaderHeld = true }
+    func releaseReader() {
+        heldReader?.resume()
+        heldReader = nil
+    }
+
     init() {}
 
     /// Has the first ones of the made-up destinations.
@@ -132,8 +142,12 @@ actor TestBackend: Backend, StoredBackups {
         }
         return configuration
     }
-    func destination(_ id: UUID) -> any DestinationBackend {
-        TestDestination(id: id, backend: self)
+    func destination(_ id: UUID) async -> any DestinationBackend {
+        if isNextReaderHeld {
+            isNextReaderHeld = false
+            await withCheckedContinuation { heldReader = $0 }
+        }
+        return TestDestination(id: id, backend: self)
     }
     func change(_ selection: Selection) throws {
         try note(.change(selection))

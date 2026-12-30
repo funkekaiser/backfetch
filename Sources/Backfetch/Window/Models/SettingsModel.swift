@@ -2,10 +2,10 @@ import BackfetchCore
 import Foundation
 import Observation
 
-/// What all destinations share in the settings window, and leaving out files that were missed.
+/// What all destinations share in the settings window, and leaving out files that were missed. The settings themselves
+/// are those of the ``AppModel``, so that no two windows can contradict each other.
 @MainActor @Observable
 final class SettingsModel {
-    private(set) var settings: BackupSettings?
     private(set) var problem: Explanation?
     private(set) var isBusy = false
     /// Whether macOS is asking about folders. That ends with ``stopAsking()``.
@@ -14,23 +14,13 @@ final class SettingsModel {
     var isEnteringKey = false
     var typedKey = ""
 
-    @ObservationIgnored let mac: any Mac
-    @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored let app: AppModel
     @ObservationIgnored private var asking: Task<Void, Never>?
 
-    init(backend: any Backend, mac: any Mac) {
-        self.backend = backend
-        self.mac = mac
-    }
+    init(_ app: AppModel) { self.app = app }
 
-    func load() async {
-        await perform { self.settings = try await self.backend.settings() }
-    }
-
-    /// Setup can have left out more for a new destination.
-    func follow(_ saved: BackupSettings?) {
-        if let saved, settings != nil { settings?.selection = saved.selection }
-    }
+    var mac: any Mac { app.mac }
+    private var settings: BackupSettings? { app.settings }
 
     private func perform(_ action: () async throws -> Void) async {
         isBusy = true
@@ -56,7 +46,7 @@ final class SettingsModel {
         defer { isAskingForFolders = false }
         let task = Task {
             await perform {
-                let access = try await self.backend.askForFolders(scope)
+                let access = try await self.app.backend.askForFolders(scope)
                 let blocked = self.settings?.selection?.blocked(in: access) ?? []
                 if !blocked.isEmpty {
                     throw CannotOpen(paths: blocked.map { self.mac.short($0.path) })
@@ -109,13 +99,11 @@ final class SettingsModel {
     /// Changes what is saved now, because another window may have changed it too. All or nothing.
     private func change(_ edit: (inout Selection) throws -> Void) async {
         await perform {
-            guard var settings = try await self.backend.settings(),
-                var selection = settings.selection
+            guard var selection = try await self.app.backend.settings()?.selection
             else { throw CannotChange() }
             try edit(&selection)
-            try await self.backend.change(selection)
-            settings.selection = selection
-            self.settings = settings
+            try await self.app.backend.change(selection)
+            await self.app.refresh()
         }
     }
 
@@ -143,8 +131,9 @@ final class SettingsModel {
 
     func setOpensAtLogin(_ isOn: Bool) async {
         await perform {
-            try await self.backend.setOpensAtLogin(isOn)
-            self.settings?.opensAtLogin = isOn
+            try await self.app.backend.setOpensAtLogin(isOn)
+            // Before the switch can be used again, so that it does not jump back.
+            await self.app.refresh()
         }
     }
 
@@ -154,12 +143,12 @@ final class SettingsModel {
 
     /// Saves the key for all if it opens the backups in one of the destinations: all have the same. Then backs up,
     /// because the last backups have probably failed without it.
-    func saveKey(for app: AppModel) async {
+    func saveKey() async {
         guard canSaveKey else { return }
         await perform {
             let key = try RecoveryKey(typed: self.typedKey)
             var problems: [any Error] = []
-            for destination in app.destinations {
+            for destination in self.app.destinations {
                 do {
                     try await destination.backend.enterKeysAgain(key, s3Keys: nil)
                     return self.forgetKey()

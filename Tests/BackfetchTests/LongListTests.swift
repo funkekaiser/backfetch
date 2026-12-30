@@ -11,7 +11,7 @@ struct LongListTests {
     private let backend = TestBackend()
     private let mac = TestMac()
 
-    private func model(missed count: Int) async throws -> (DestinationModel, [MissedItem]) {
+    private func app(missed count: Int) async throws -> (AppModel, [MissedItem]) {
         let missed = (0..<count).map { index in
             MissedItem(
                 path:
@@ -19,20 +19,19 @@ struct LongListTests {
                 reason: index % 3 == 0 ? "open: operation not permitted" : "no answer \(index)")
         }
         await backend.set(.idle(.after((.now, .incomplete(missed: missed)))))
-        let model = AppModel(backend: backend, mac: mac)
-        await model.refresh()
-        return (model.one, missed)
+        let app = AppModel(backend: backend, mac: mac)
+        await app.refresh()
+        return (app, missed)
     }
 
     /// All of this takes a few tenths of a second. If SwiftUI makes all rows and not only the visible ones, it is
     /// most of a minute.
     @Test func aListWithFiftyThousandFilesDoesNotFreeze() async throws {
-        let (model, missed) = try await model(missed: 50_000)
-        let settings = SettingsModel(backend: backend, mac: mac)
-        await settings.load()
+        let (app, missed) = try await app(missed: 50_000)
+        let settings = SettingsModel(app)
         let window = NSWindow(
             contentViewController: NSHostingController(
-                rootView: DetailsView(model: model, settings: settings)))
+                rootView: DetailsView(model: app.one, settings: settings)))
         defer { window.contentViewController = nil }
         func draw() {
             window.layoutIfNeeded()
@@ -69,9 +68,9 @@ struct LongListTests {
 
     @Test func theWindowSaysHowManyThereAre() async throws {
         #expect(
-            try await model(missed: 50_000).0.missedFilesText.hasPrefix(
+            try await app(missed: 50_000).0.one.missedFilesText.hasPrefix(
                 "50,000 files or folders were not backed up properly. Backfetch tries again with"))
         #expect(
-            try await model(missed: 1).0.missedFilesText.hasPrefix("1 file or folder was not"))
+            try await app(missed: 1).0.one.missedFilesText.hasPrefix("1 file or folder was not"))
     }
 }

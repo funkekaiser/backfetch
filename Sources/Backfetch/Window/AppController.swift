@@ -251,7 +251,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             return AnyView(
                 DetailsView(
-                    model: destination, settings: SettingsModel(backend: app.backend, mac: mac),
+                    model: destination, settings: SettingsModel(app),
                     title: title(of: kind)))
         case .restore:
             return AnyView(
@@ -270,7 +270,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.choice = choice
             return AnyView(
                 SettingsView(
-                    model: SettingsModel(backend: app.backend, mac: mac), app: app, choice: choice,
+                    model: SettingsModel(app), choice: choice,
                     add: { [weak self] in self?.open(.setup) }))
         }
     }

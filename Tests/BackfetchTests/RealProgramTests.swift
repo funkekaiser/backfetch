@@ -167,8 +167,7 @@ struct RealProgramTests {
 
         // The other choice counts from the next backup on.
         try program.write("mail", to: "../home/Library/Mail/new")
-        let settings = SettingsModel(backend: backend, mac: mac)
-        await settings.load()
+        let settings = SettingsModel(app)
         #expect(settings.opensAtLogin && settings.scope == .myFiles)
         await settings.setScope(.everything)
         await settings.setOpensAtLogin(false)

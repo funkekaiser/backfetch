@@ -4,7 +4,6 @@ import SwiftUI
 /// The settings window.
 struct SettingsView: View {
     @Bindable var model: SettingsModel
-    var app: AppModel
     /// The settings of the chosen destination.
     @Bindable var choice: DestinationChoice
     /// Begins the setup of another destination.
@@ -14,6 +13,8 @@ struct SettingsView: View {
     @State private var isShowingNeverBackedUp = false
     /// The destination that the user is asked about.
     @State private var removed: DestinationModel?
+
+    private var app: AppModel { model.app }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,13 +43,8 @@ struct SettingsView: View {
         .inWindowFrame(title: AppWindow.settings.title)
         .frame(width: 580)
         .frame(minHeight: 400, idealHeight: height, maxHeight: .infinity)
-        // SwiftUI can run this again while the window is open, and that would remove a problem from it.
-        .task { if model.settings == nil { await model.load() } }
         // One that was just added or removed.
-        .onChange(of: app.destinations.map(\.id), initial: true) {
-            choice.update(app)
-            model.follow(app.settings)
-        }
+        .onChange(of: app.destinations.map(\.id), initial: true) { choice.update(app) }
         .sheet(isPresented: $isShowingNeverBackedUp) {
             NeverBackedUpView(model: model) { isShowingNeverBackedUp = false }
         }
@@ -59,12 +55,14 @@ struct SettingsView: View {
             isPresented: Binding(
                 get: { model.isEnteringKey }, set: { if !$0 { model.forgetKey() } })
         ) {
-            KeyView(model: model, app: app)
+            KeyView(model: model)
         }
     }
 
     private var problems: [Explanation] {
         var problems: [Explanation] = []
+        // Otherwise it would look as if everything had been removed.
+        if app.settings == nil, let problem = app.sharedProblem { problems.append(problem) }
         if let problem = model.problem, !model.isEnteringKey { problems.append(problem) }
         if let chosen = choice.settings, let problem = chosen.problem,
             !chosen.isEnteringLogin, chosen.newSizeLimit == nil

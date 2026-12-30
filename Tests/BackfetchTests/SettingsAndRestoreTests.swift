@@ -10,9 +10,7 @@ struct SettingsModelTests {
     private let mac = TestMac()
 
     @Test func leavesOutAllOrNothing() async throws {
-        await backend.set(try .madeUp(DemoData.destinations(1)))
-        let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
+        let model = SettingsModel(try await app(DemoData.destinations(1)))
         let before = model.leftOut
         await model.leaveOut(paths: ["\(mac.home)/Projects", "/Volumes/Other"])
         #expect(model.leftOut == before)
@@ -28,19 +26,16 @@ struct SettingsModelTests {
     }
 
     @Test func aChangeThatIsNotSavedIsNotShown() async throws {
-        await backend.set(try .madeUp(DemoData.destinations(1)))
+        let app = try await app(DemoData.destinations(1))
         await backend.set(isFailing: true)
-        let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
+        let model = SettingsModel(app)
         let before = model.leftOut
         await model.leaveOut(paths: ["\(mac.home)/Projects"])
         #expect(model.leftOut == before && model.problem == "It did not work.")
     }
 
     @Test func switchesBetweenMyFilesAndEverything() async throws {
-        await backend.set(try .madeUp(DemoData.destinations(1)))
-        let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
+        let model = SettingsModel(try await app(DemoData.destinations(1)))
         let leftOut = model.leftOut
         #expect(model.scope == .myFiles)
         // In a folder that is left out, so it does not matter.
@@ -67,10 +62,9 @@ struct SettingsModelTests {
     }
 
     @Test func aChoiceThatIsNotSavedIsNotShown() async throws {
-        await backend.set(try .madeUp(DemoData.destinations(1)))
+        let app = try await app(DemoData.destinations(1))
         await backend.set(isFailing: true)
-        let model = SettingsModel(backend: backend, mac: mac)
-        await model.load()
+        let model = SettingsModel(app)
         await model.setScope(.everything)
         #expect(model.scope == .myFiles && model.problem == "It did not work.")
         await model.setOpensAtLogin(false)
@@ -95,16 +89,35 @@ struct SettingsModelTests {
     /// The window with the settings can be open meanwhile.
     @Test func theListShowsWhatSetupHasLeftOut() async throws {
         let app = try await app([DemoData.disk()])
-        let model = SettingsModel(backend: backend, mac: mac)
-        model.follow(app.settings)
-        #expect(model.settings == nil)
-        await model.load()
+        let model = SettingsModel(app)
         var selection = try #require(app.settings?.selection)
         try selection.leaveOut("\(mac.home)/Projects", home: mac.home)
         try await backend.change(selection)
         await app.refresh()
-        model.follow(app.settings)
         #expect(model.leftOut == selection.leftOut)
+    }
+
+    /// The window with missed files can leave one out while the settings are open.
+    @Test func allWindowsShowTheSameSettings() async throws {
+        let app = try await app([DemoData.disk()])
+        let settings = SettingsModel(app)
+        let details = SettingsModel(app)
+        await details.leaveOut(paths: ["\(mac.home)/Projects"])
+        #expect(settings.leftOut.contains("\(mac.home)/Projects"))
+    }
+
+    /// The app reads the settings again and again, so one read can have begun before a change and end after it.
+    @Test func aSwitchDoesNotJumpBack() async throws {
+        let app = try await app([DemoData.disk()])
+        let model = SettingsModel(app)
+        await backend.holdNextReader()
+        let early = Task { await app.refresh() }
+        while await !backend.isHoldingReader { await Task.yield() }
+        await model.setOpensAtLogin(false)
+        #expect(!model.opensAtLogin && !model.isBusy)
+        await backend.releaseReader()
+        await early.value
+        #expect(!model.opensAtLogin)
     }
 
     @Test func theSizeLimitIsOnlyForServersAndIsChanged() async throws {
@@ -202,16 +215,16 @@ struct SettingsModelTests {
         let app = try await app(DemoData.destinations(3))
         #expect(app.needsAttention)
         let ids = app.destinations.map(\.id)
-        let model = SettingsModel(backend: backend, mac: mac)
+        let model = SettingsModel(app)
         model.isEnteringKey = true
         model.typedKey = backend.key.text
         await backend.set(failing: Set(ids))
-        await model.saveKey(for: app)
+        await model.saveKey()
         #expect(model.problem == "It did not work." && model.isEnteringKey)
         #expect(await backend.calls.count == 3)
         // One that can be reached is enough, because the key is the same.
         await backend.set(failing: [ids[0]])
-        await model.saveKey(for: app)
+        await model.saveKey()
         #expect(model.problem == nil && !model.isEnteringKey && model.typedKey.isEmpty)
         let entered = TestBackend.Call.enterKeysAgain(backend.key, nil)
         #expect(await backend.calls(for: ids[0]) == [entered, entered, .backUpNow])
@@ -237,7 +250,7 @@ struct SettingsModelTests {
     }
 
     @Test func theBuiltInListNamesEverything() {
-        let model = SettingsModel(backend: backend, mac: mac)
+        let model = SettingsModel(AppModel(backend: backend, mac: mac))
         let paths = model.builtIn.flatMap(\.paths)
         #expect(paths.count == DefaultExclusion.all(home: mac.home).count)
         #expect(paths.contains("~/.Trash"))

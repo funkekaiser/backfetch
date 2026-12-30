@@ -238,10 +238,9 @@ struct RecoverySheetView: View {
 /// Typing in the recovery key again, which is the same for all destinations.
 struct KeyView: View {
     @Bindable var model: SettingsModel
-    var app: AppModel
 
     private var hasS3: Bool {
-        app.destinations.contains {
+        model.app.destinations.contains {
             if case .s3 = $0.saved.destination { true } else { false }
         }
     }
@@ -271,7 +270,7 @@ struct KeyView: View {
                 }
                 Button("Cancel", action: model.forgetKey)
                     .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
-                Button("Save") { Task { await model.saveKey(for: app) } }
+                Button("Save") { Task { await model.saveKey() } }
                     .isDefaultButton().disabled(!model.canSaveKey)
             }
         }

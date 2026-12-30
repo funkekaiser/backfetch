@@ -99,8 +99,7 @@ struct UserPathTests {
         }
         #expect(missed.map { mac.short($0.path) } == ["iCloud Drive"])
 
-        let settings = SettingsModel(backend: backend, mac: mac)
-        await settings.load()
+        let settings = SettingsModel(app)
         await settings.leaveOut(paths: missed.map(\.path))
         #expect(settings.problem == nil)
         try await backUp()
@@ -214,12 +213,11 @@ struct UserPathTests {
         try backend.secrets.remove(SecretName.recoveryKey)
         try await backUp()
         #expect(app.needsAttention && app.text.contains("no longer in the keychain"))
-        let settings = SettingsModel(backend: backend, mac: mac)
-        await settings.load()
+        let settings = SettingsModel(app)
         settings.isEnteringKey = true
         settings.typedKey = key.text
         let last = try program.status()?.lastAttempt?.start
-        await settings.saveKey(for: app)
+        await settings.saveKey()
         #expect(settings.problem == nil && app.one.problem == nil)
         // Nobody has asked for it.
         try await program.wait { try program.status()?.lastAttempt?.start != last }

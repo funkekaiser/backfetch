@@ -106,7 +106,7 @@
                 guard let destination = app.only else { throw CannotDraw(name: scene.rawValue) }
                 let view = DetailsView(
                     model: destination,
-                    settings: SettingsModel(backend: app.backend, mac: DemoMac()))
+                    settings: SettingsModel(app))
                 try await window(
                     view, .details(destination.id), "missed-files-\(scene.rawValue)", into: folder)
             }
@@ -479,12 +479,10 @@
                 guard let first = app.destinations.first else { continue }
                 if isInUse {
                     await app.remove(first)
-                    let model = SettingsModel(backend: app.backend, mac: mac)
-                    await model.load()
                     let choice = DestinationChoice()
                     choice.update(app)
                     try await window(
-                        SettingsView(model: model, app: app, choice: choice, add: {}),
+                        SettingsView(model: SettingsModel(app), choice: choice, add: {}),
                         .settings, "settings-remove-in-use", into: folder)
                 } else {
                     try await save(
@@ -507,13 +505,12 @@
                 _ app: AppModel, choose index: Int? = nil, height: Double = 823,
                 change: (SettingsModel) async -> Void = { _ in }
             ) async -> SettingsView {
-                let model = SettingsModel(backend: app.backend, mac: app.mac)
-                await model.load()
+                let model = SettingsModel(app)
                 await change(model)
                 let choice = DestinationChoice()
                 if let index { choice.id = app.destinations[index].id }
                 choice.update(app)
-                return SettingsView(model: model, app: app, choice: choice, add: {}, height: height)
+                return SettingsView(model: model, choice: choice, add: {}, height: height)
             }
             func save(_ view: SettingsView, _ name: String) async throws {
                 try await window(view, .settings, "settings\(name)", into: folder)
@@ -546,6 +543,7 @@
             for (scene, chosen) in [
                 (DemoScene.two, Int?.none), (.two, 1), (.five, 2), (.fiveRunning, nil),
                 (.fiveProblem, 2), (.fiveProblems, 3), (.fiveTurnedOff, 0), (.empty, nil),
+                (.damagedSettings, nil),
             ] {
                 let name = "-\(scene.rawValue)" + (chosen.map { "-chosen-\($0 + 1)" } ?? "")
                 try await save(
@@ -559,14 +557,14 @@
                     "remove-\(scene.rawValue)")
             }
 
-            let shared = SettingsModel(backend: app.backend, mac: app.mac)
-            await shared.load()
+            let shared = SettingsModel(app)
             try await dialog(NeverBackedUpView(model: shared, close: {}), "never")
             shared.isEnteringKey = true
             shared.typedKey = "abcd-efgh"
-            await shared.saveKey(for: app)
-            try await dialog(KeyView(model: shared, app: app), "key")
-            try await dialog(KeyView(model: shared, app: try await model(.five)), "key-several")
+            await shared.saveKey()
+            try await dialog(KeyView(model: shared), "key")
+            try await dialog(
+                KeyView(model: SettingsModel(try await model(.five))), "key-several")
             try await save(view(app) { await $0.setScope(.everything) }, "-everything")
             try await save(
                 view(try await model(.complete)) {
@@ -599,8 +597,7 @@
             cloud.isEnteringLogin = true
             try await dialog(LoginView(model: cloud), "login")
 
-            let many = SettingsModel(backend: slow.backend, mac: DemoMac())
-            await many.load()
+            let many = SettingsModel(slow)
             await many.leaveOut(
                 paths: (1...9).map {
                     "\(DemoData.home)/Documents/A folder with a name that is far too long for one line of this window \($0)"
@@ -608,7 +605,7 @@
             let asking = Task { await many.setScope(.everything) }
             while !many.isAskingForFolders { await Task.yield() }
             try await save(
-                SettingsView(model: many, app: off, choice: DestinationChoice(), add: {}),
+                SettingsView(model: many, choice: DestinationChoice(), add: {}),
                 "-asking")
             many.stopAsking()
             await asking.value

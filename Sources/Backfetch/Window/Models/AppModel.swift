@@ -45,6 +45,8 @@ final class AppModel {
     private(set) var ejectProblem: String?
     private(set) var isEjecting = false
     @ObservationIgnored private var hasCancelledQuitting = false
+    /// How often the settings were read, and which time is on the screen.
+    @ObservationIgnored private var reads = (begun: 0, shown: 0)
     /// What the restore window shows. Here, because a restore goes on when that window is closed.
     let restore: RestoreChoice
     /// The backups that are shown in Finder. They stay there when its window is closed.
@@ -137,6 +139,8 @@ final class AppModel {
     private func readSettings() async {
         let new: State
         var settings: BackupSettings?
+        reads.begun += 1
+        let read = reads.begun
         do {
             settings = try await backend.settings()
             new = settings == nil ? .notSetUp : .known
@@ -149,7 +153,9 @@ final class AppModel {
         for saved in settings?.destinations ?? [] {
             backends.append(await backend.destination(saved.id))
         }
-        guard !Task.isCancelled else { return }
+        // One that began earlier may not know the last change yet.
+        guard !Task.isCancelled, read > reads.shown else { return }
+        reads.shown = read
         if state != new { state = new }
         // They are only gone if the settings say so.
         if case .unreadable = new { return }
@@ -392,7 +398,7 @@ final class AppModel {
     // MARK: Words
 
     /// What is wrong with Backfetch as a whole.
-    private var sharedProblem: Explanation? {
+    var sharedProblem: Explanation? {
         switch state {
         case .damaged(let damage): Explanation(damage)
         case .unreadable(let why):

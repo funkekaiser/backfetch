@@ -28,8 +28,6 @@ struct DetailsView: View {
             minWidth: 480, idealWidth: 580, maxWidth: .infinity, minHeight: 300, idealHeight: 511,
             maxHeight: .infinity
         )
-        // SwiftUI can run this again while the window is open, and that would remove a problem from it.
-        .task { if settings.settings == nil { await settings.load() } }
     }
 
     @ViewBuilder private var content: some View {

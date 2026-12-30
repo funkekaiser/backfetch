@@ -448,7 +448,7 @@ struct AppModelTests {
         #expect(!damaged.one.missedFilesText.contains("Data is gone."))
         // The menu only has the most important, and what is copied has everything.
         #expect(damaged.one.isDamaged && damaged.needsAttention)
-        #expect(damaged.text == Status.damageWarning)
+        #expect(damaged.text == "\(Status.damageWarning) There is no complete backup yet.")
         damaged.copyMessage()
         #expect(mac.copied.last?.contains("Data is gone.") == true)
     }

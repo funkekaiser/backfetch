@@ -251,10 +251,11 @@ struct SituationTests {
         var status = status((5, .complete(vanished: [])), (1, .incomplete(missed: [missed])))
         status.damage = "pack x"
         let short = Self.damage
-        #expect(Situation.idle(status).words(now: now) == short)
+        let words = short + " The last backup is incomplete too."
+        #expect(Situation.idle(status).words(now: now) == words)
         #expect(
             Situation.running(.init(phase: .preparing), status).words(now: now)
-                == "Getting ready to back up. " + short)
+                == "Getting ready to back up. " + words)
         var others = status
         others.damage = nil
         #expect(
@@ -319,6 +320,30 @@ struct SituationTests {
         #expect(full.brief(now: now) == "The last backup failed (1 hour ago): It broke. Fix it.")
         #expect(!status((5, complete), (1, gap)).brief(now: now).contains("Last complete backup"))
         #expect(status((50, complete), (1, gap)).brief(now: now).hasSuffix("backup: 2 days ago."))
+    }
+
+    /// Nor if the last one is weeks old, or if there is none.
+    @Test func damageDoesNotHideThatTheLastCompleteBackupIsOld() {
+        let complete = Status.Outcome.complete(vanished: [])
+        let gap = Status.Outcome.incomplete(missed: [missed])
+        let failed = Status.Outcome.failed(reason: "no")
+        let old = " Last complete backup: 29 days ago."
+        for (before, words) in [
+            (status((700, complete), (1, .waitingForWiFi)), old),
+            (status((700, complete), (1, gap)), old),
+            (status((700, complete), (1, failed)), " New backups are failing too." + old),
+            (
+                status((700, complete), (5, failed), (1, .waitingForWiFi)),
+                " New backups are failing too." + old
+            ),
+            (status((700, complete)), old), (status((5, complete)), ""),
+            (status((1, gap)), " There is no complete backup yet."),
+            (status((5, complete), (1, .waitingForWiFi)), ""),
+        ] {
+            var status = before
+            status.damage = "pack x"
+            #expect(Situation.idle(status).words(now: now) == Self.damage + words)
+        }
     }
 
     /// Damage alone would sound as if new backups were still being made.

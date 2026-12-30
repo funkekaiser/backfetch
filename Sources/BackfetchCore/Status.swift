@@ -357,15 +357,7 @@ extension Status {
     /// Only what is important now, in about three sentences, for the menu and for notifications: what happened, whether
     /// the backups are safe, and what to do. Whatever it leaves out is in the ``summary(now:isRunning:)``.
     public func brief(now: Date, isRunning: Bool = false) -> String {
-        if damage != nil {
-            switch decisiveOutcome {
-            case .failed: return "\(Self.damageWarning) New backups are failing too."
-            case .waitingForDisk where !isRunning:
-                return "\(Self.damageWarning) Connect the backup disk to go on."
-            case .complete, .incomplete, .stopped, .waitingForDisk, .waitingForWiFi, nil:
-                return Self.damageWarning
-            }
-        }
+        if damage != nil { return briefWithDamage(now: now, isRunning: isRunning) }
         guard let attempt = explainedAttempt else { return summary(now: now, isRunning: isRunning) }
         // Nothing went wrong with it.
         let isFine = attempt.outcome.isWaiting || lastComplete == attempt.start
@@ -388,6 +380,27 @@ extension Status {
         sentences += ageOfLastComplete(now: now, isBrief: !isFine)
         if !isFine, isTidyUpFailing, !isTidyUpProblemSaid {
             sentences.append("Old backups are also not being removed.")
+        }
+        return sentences.joined(separator: " ")
+    }
+
+    /// The warning, and whatever else would make it sound as if new backups were made as usual.
+    private func briefWithDamage(now: Date, isRunning: Bool) -> String {
+        var sentences = [Self.damageWarning]
+        let isOld = isCompleteBackupTooOld(now: now)
+        switch decisiveOutcome {
+        case .failed: sentences.append("New backups are failing too.")
+        case .waitingForDisk where !isRunning:
+            sentences.append("Connect the backup disk to go on.")
+        // Without any names, it is only because of the damage.
+        case .incomplete(let missed) where !missed.isEmpty && !isOld:
+            sentences.append("The last backup is incomplete too.")
+        case .complete, .incomplete, .stopped, .waitingForDisk, .waitingForWiFi, nil: break
+        }
+        if isOld, let lastComplete {
+            sentences.append("Last complete backup: \(Self.age(of: lastComplete, now: now)).")
+        } else if isOld, lastAttempt != nil {
+            sentences.append("There is no complete backup yet.")
         }
         return sentences.joined(separator: " ")
     }

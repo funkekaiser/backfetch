@@ -290,7 +290,9 @@ extension BackupJobTests {
         let old = try makeHistory(old: Array(repeating: 8, count: 18))
         let clone = scratch.path(of: "repo/clone")
         #expect(clonefile(scratch.path(of: "repo/data"), clone, 0) == 0)
-
+        // Less to fill, slowly, for the first backup.
+        let free = try #require(Volumes.space(at: scratch.path(of: "repo"))).free
+        try scratch.writeRandomFile("repo/other files", megabytes: Int(free / 1_000_000) - 30)
         try scratch.writeRandomFile("source/new", megabytes: 100)
         // Slowly, as above: the disk must not be full to the last byte before the backup is stopped, because the
         // clean-up then cannot even begin.
@@ -305,8 +307,11 @@ extension BackupJobTests {
         let left = try times()
         #expect(left.count < old.count + 30)
         let checks = try count("check")
+        // Made up, because filling it again each time would take minutes.
+        let stillFull = FullDisk.Space(free: 1_000_000, size: 200_000_000)
         for hour: Double in [1, 25, 144] {
-            let outcome = try backUp(hour, slowly).lastAttempt?.outcome
+            let outcome = try backUp(hour) { $0.diskSpace = { _ in stillFull } }.lastAttempt?
+                .outcome
             #expect(outcome?.withoutDetails == full, "\(String(describing: outcome))")
             #expect(try times() == left)
         }

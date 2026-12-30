@@ -136,7 +136,8 @@ final class RealProgram: Sendable {
 
     @discardableResult
     private static func runTool(_ program: String, _ arguments: String...) throws -> String {
-        let result = try Tool.run(URL(filePath: program), arguments, timeout: 60)
+        // On a busy Mac, making a disk can take more than half a minute.
+        let result = try Tool.run(URL(filePath: program), arguments, timeout: 120)
         guard result.code == 0 else { throw POSIXError(.EIO, userInfo: [program: result.errors]) }
         return result.output
     }

@@ -194,10 +194,7 @@ final class DestinationModel: Identifiable {
         }
     }
 
-    var isTurnedOff: Bool {
-        guard case .known(.turnedOff) = state else { return false }
-        return true
-    }
+    var isTurnedOff: Bool { state.isTurnedOff }
 
     // MARK: Changes of the whole list
 
@@ -415,7 +412,7 @@ final class DestinationModel: Identifiable {
 
     /// What stands above the list of missed files.
     var missedFilesText: String {
-        guard case .incomplete(let missed) = state.status?.lastAttempt?.outcome else { return "" }
+        guard case .incomplete(let missed) = state.status?.lastTry?.outcome else { return "" }
         // The number, because nobody can tell from a long list.
         let number = missed.count.inEnglish
         let files = missed.count == 1 ? "file or folder was" : "files or folders were"
@@ -458,7 +455,7 @@ final class DestinationModel: Identifiable {
 
     /// Whether the last backup missed something, even if it is not known what.
     var hasMissedFiles: Bool {
-        guard case .incomplete = state.status?.lastAttempt?.outcome else { return false }
+        guard case .incomplete = state.status?.lastTry?.outcome else { return false }
         return true
     }
 }
@@ -468,6 +465,11 @@ extension DestinationModel.State {
     var status: Status? {
         guard case .known(let situation) = self else { return nil }
         return situation.status
+    }
+
+    var isTurnedOff: Bool {
+        guard case .known(.turnedOff) = self else { return false }
+        return true
     }
 
     func needsAttention(now: Date) -> Bool {

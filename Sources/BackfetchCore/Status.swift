@@ -68,6 +68,8 @@ public struct Status: Codable, Equatable, Sendable {
     /// The last attempt that failed or was stopped, if there was no snapshot since. The attempts after it can be some
     /// that only wait.
     private var lastFailure: Attempt?
+    /// The incomplete backup before the attempts that only wait, with what it missed. Nil if there is none.
+    private var gapBeforeWait: Attempt?
     /// Set by ``beginTurn(at:)``. Nil also in a status from an older version.
     private var turnStart: Date?
     /// Start of the last turn, also if nothing is known about what came of it. For ``PlaceInLine``.
@@ -125,6 +127,11 @@ public struct Status: Codable, Equatable, Sendable {
 
     /// Takes note of an attempt. Only a complete backup moves ``lastComplete``.
     public mutating func record(_ attempt: Attempt) {
+        if !attempt.outcome.isWaiting {
+            gapBeforeWait = nil
+        } else if let lastAttempt, case .incomplete = lastAttempt.outcome {
+            gapBeforeWait = lastAttempt
+        }
         lastAttempt = attempt
         switch attempt.outcome {
         case .complete:
@@ -275,7 +282,38 @@ extension Status {
 
     /// Whether there is no complete backup yet, and nothing can be done about it at the moment.
     private var isFirstWaitingForWiFi: Bool {
-        lastComplete == nil && lastAttempt?.outcome == .waitingForWiFi
+        lastComplete == nil && decisiveAttempt?.outcome == .waitingForWiFi
+    }
+
+    /// What went wrong before the attempts that only wait. Waiting does not solve it.
+    private var problemBeforeWait: Attempt? {
+        lastAttempt?.outcome.isWaiting == true ? lastFailure ?? gapBeforeWait : nil
+    }
+
+    /// Whether something went wrong before the attempts that only wait.
+    public var hasProblemBeforeWait: Bool { problemBeforeWait != nil }
+
+    /// The last attempt that did more than wait, if anything is known about it.
+    public var lastTry: Attempt? {
+        lastAttempt?.outcome.isWaiting == true ? problemBeforeWait : lastAttempt
+    }
+
+    /// The attempt that says how things are. Waiting for Wi-Fi hides no problem from before, because the user may be able
+    /// to solve it, such as refused access keys. A backup that was only stopped is none. Without its disk, connecting
+    /// that comes first, whatever was wrong.
+    private var decisiveAttempt: Attempt? {
+        guard lastAttempt?.outcome == .waitingForWiFi, let problemBeforeWait,
+            problemBeforeWait.outcome != .stopped
+        else { return lastAttempt }
+        return problemBeforeWait
+    }
+
+    /// What decides whether something is wrong. Not always that of the last attempt, see ``hasProblemBeforeWait``.
+    public var decisiveOutcome: Outcome? { decisiveAttempt?.outcome }
+
+    /// Whether the next backup waits for Wi-Fi, but that is not all there is to say.
+    private var alsoWaitsForWiFi: Bool {
+        lastAttempt?.outcome == .waitingForWiFi && decisiveOutcome != .waitingForWiFi
     }
 
     private static func isTooOld(_ date: Date, now: Date) -> Bool {
@@ -288,7 +326,7 @@ extension Status {
     /// the backups are safe, and what to do. Whatever it leaves out is in the ``summary(now:isRunning:)``.
     public func brief(now: Date, isRunning: Bool = false) -> String {
         if damage != nil {
-            switch lastAttempt?.outcome {
+            switch decisiveOutcome {
             case .failed: return "\(Self.damageWarning) New backups are failing too."
             case .waitingForDisk where !isRunning:
                 return "\(Self.damageWarning) Connect the backup disk to go on."
@@ -300,7 +338,7 @@ extension Status {
         // Nothing went wrong with it.
         let isFine = attempt.outcome.isWaiting || lastComplete == attempt.start
         // Then the whole summary is short.
-        if isFine, lastFailure == nil, !isTidyUpFailing {
+        if isFine, !hasProblemBeforeWait, !isTidyUpFailing {
             return summary(now: now, isRunning: isRunning)
         }
         var sentences: [String] = []
@@ -311,6 +349,7 @@ extension Status {
         if !isRunning || !attempt.outcome.isWaiting {
             sentences.append(Self.text(for: attempt, now: now, isBrief: true))
         }
+        if alsoWaitsForWiFi, !isRunning { sentences.append("The next one waits for Wi-Fi.") }
         if attempt.outcome.isWaiting, let problem = earlierProblem(now: now) {
             sentences.append(problem)
         }
@@ -368,10 +407,13 @@ extension Status {
                 sentences.append("The first one is overdue. If none starts soon, restart the Mac.")
             }
         }
-        // While it waits, that would not be said any more.
-        if lastAttempt?.outcome.isWaiting == true {
-            if let lastFailure {
-                sentences.append(Self.text(for: lastFailure, now: now, isDamaged: damage != nil))
+        if alsoWaitsForWiFi {
+            if !isRunning { sentences.append(Self.waitingForWiFi) }
+        } else if lastAttempt?.outcome.isWaiting == true {
+            // While it waits, that would not be said any more.
+            if let problemBeforeWait {
+                sentences.append(
+                    Self.text(for: problemBeforeWait, now: now, isDamaged: damage != nil))
             } else if let lastSnapshot, lastSnapshot != lastComplete {
                 sentences.append("The last backup was incomplete.")
             }
@@ -390,10 +432,10 @@ extension Status {
     /// The last attempt for the user. If a full backup disk has stopped both the backup and the clean-up, the reason is
     /// that of the clean-up: the other one promises to make room.
     private var explainedAttempt: Attempt? {
-        guard var attempt = lastAttempt, let tidyUpProblem,
+        guard var attempt = decisiveAttempt, let tidyUpProblem,
             case .failed(let reason, let details) = attempt.outcome,
             FullDisk.isAboutBackupDisk(reason), FullDisk.isAboutBackupDisk(tidyUpProblem)
-        else { return lastAttempt }
+        else { return decisiveAttempt }
         attempt.outcome = .failed(reason: tidyUpProblem, details: details)
         return attempt
     }

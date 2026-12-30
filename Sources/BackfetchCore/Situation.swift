@@ -162,10 +162,10 @@ public enum Situation: Equatable, Sendable {
 
 extension Status {
     /// Whether something is wrong that the user should know about at once. A backup that waits is not, until the last
-    /// complete one is too old.
+    /// complete one is too old. What was wrong before it had to wait for Wi-Fi still is.
     public func needsAttention(now: Date) -> Bool {
         if hasLastingProblem(now: now) { return true }
-        switch lastAttempt?.outcome {
+        switch decisiveOutcome {
         case .incomplete, .failed, .stopped: return true
         case .waitingForWiFi: return false
         case .complete, .waitingForDisk, nil: return lastComplete == nil
@@ -183,7 +183,7 @@ extension Status {
     public func problemTitle(now: Date) -> String? {
         guard needsAttention(now: now) else { return nil }
         if damage != nil { return "The backups are damaged" }
-        switch lastAttempt?.outcome {
+        switch decisiveOutcome {
         case .stopped: return "The last backup was stopped"
         case .failed: return "The last backup failed"
         case .incomplete: return "The last backup is incomplete"

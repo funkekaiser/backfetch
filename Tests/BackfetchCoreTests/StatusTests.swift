@@ -214,14 +214,19 @@ struct StatusTests {
 
     @Test func withoutTheDiskTheLastGapIsStillNamed() {
         let gap = Status.Outcome.incomplete(missed: [missed])
-        let words = "The last backup was incomplete."
+        let words =
+            "The last backup is incomplete (2 hours ago). Not backed up properly: “\(missed.path)”. “Show Missed "
+            + "Files…” in the Backfetch menu says why, and what you can do."
+        #expect(
+            status((5, .complete(vanished: [])), (2, gap), (1, .waitingForDisk)).brief(now: now)
+                == "\(connect) The last backup was incomplete. Last complete backup: 5 hours ago.")
         #expect(
             status((5, .complete(vanished: [])), (2, gap), (1, .waitingForDisk)).summary(now: now)
                 == "\(connect) \(words) Last complete backup: 5 hours ago.")
         #expect(status((2, gap), (1, .waitingForDisk)).summary(now: now).contains(words))
         #expect(
             !status((5, gap), (2, .complete(vanished: [])), (1, .waitingForDisk))
-                .summary(now: now).contains(words))
+                .summary(now: now).contains("incomplete"))
     }
 
     /// Otherwise unplugging the disk would hide it for up to a week.
@@ -234,7 +239,7 @@ struct StatusTests {
             let summary = waiting.summary(now: now)
             #expect(summary.hasPrefix("\(connect) \(words)"))
             // That was the one before.
-            #expect(!summary.contains("was incomplete"))
+            #expect(!summary.contains("incomplete"))
             var later = waiting
             later.record(.init(start: hoursAgo(0.3), end: now, outcome: before))
             later.record(.init(start: hoursAgo(0.1), end: now, outcome: .waitingForDisk))
@@ -249,8 +254,8 @@ struct StatusTests {
         ).summary(now: now)
         #expect(
             text
-                == "This Mac was online through a hotspot. The next backup starts within an hour of being back on Wi-Fi, "
-                + "or at once with “Back Up Now”. The last backup failed (2 hours ago): no space. Last complete backup: "
+                == "The last backup failed (2 hours ago): no space. This Mac was online through a hotspot. The next backup "
+                + "starts within an hour of being back on Wi-Fi, or at once with “Back Up Now”. Last complete backup: "
                 + "5 hours ago.")
     }
 

@@ -60,6 +60,24 @@ struct DestinationsTests {
         #expect(mac.notices.isEmpty)
     }
 
+    @Test func aHotspotHidesNoProblem() async throws {
+        let done = (now - 9000, Status.Outcome.complete(vanished: []))
+        let gap = Status.Outcome.incomplete(missed: [.init(path: "/a", reason: "b")])
+        let wait = (now - 60, Status.Outcome.waitingForWiFi)
+        try await show(
+            complete, .idle(.after((now - 3600, .failed(reason: "Bad key.")), wait)),
+            .idle(.after(done, (now - 3600, gap), wait)))
+        #expect(app.title == "Needs your attention" && app.dog == .needsAttention)
+        #expect(app.text.contains(quoted(app.destinations.dropFirst().map(\.name))))
+        #expect(app.destinations[1].text.contains("Bad key."))
+        #expect(
+            app.destinations.map(\.problemTitle)
+                == [nil, "The last backup failed", "The last backup is incomplete"])
+        // The list is still there.
+        #expect(app.destinations[2].detailsTitle == "Show Missed Files…")
+        #expect(app.destinations[2].missedFilesText.contains("1 file or folder was not"))
+    }
+
     @Test func onlyIfAllAreFineItSaysBackedUp() async throws {
         try await show(complete, complete, complete)
         #expect(

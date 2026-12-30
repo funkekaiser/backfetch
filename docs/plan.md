@@ -97,6 +97,9 @@ whole month. Disks go on as usual, a cable counts before the hotspot, and restor
 
 - The menu says "Waiting for Wi-Fi". Like a disk that is away, that is no problem until the last complete backup is over
   a week old, or there has been none a week after the location was added.
+- Waiting solves nothing. If the last backup before it failed or was incomplete, that stays a problem on a hotspot: the user
+  may have to do something, such as enter new access keys. Without its disk, connecting that comes first, so the menu only
+  mentions it. Neither makes a known problem news again.
 - If the connection becomes a hotspot during a backup, that stops and has not failed. If it is noticed only by a broken
   connection, that is no failure either, unless the reason is certainly another one.
 - "Back Up Now" does not care about it, and there is no setting. If macOS does not say what the connection is, the backup is

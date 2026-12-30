@@ -71,15 +71,18 @@ struct NoticeSchedule {
             guard let state, let found = NoticeSchedule.problems(in: state, now: now) else {
                 return
             }
-            problems = found.union(NoticeSchedule.tooOld(state, now: now))
+            let all = found.union(NoticeSchedule.tooOld(state, now: now))
                 .union(jobProblem == nil ? [] : [.jobProblem])
+            // Waiting does not solve what went wrong before. Forgotten, it would be news again after each wait.
+            let isUnsolved = state.status?.hasProblemBeforeWait == true && !state.isTurnedOff
+            problems = all.isEmpty && isUnsolved ? nil : all
             describe(state, jobProblem, now)
         }
 
         private mutating func describe(
             _ state: DestinationModel.State, _ jobProblem: Explanation?, _ now: Date
         ) {
-            if case .known(.turnedOff) = state {
+            if state.isTurnedOff {
                 text = jobProblem?.brief ?? ""
                 return
             }
@@ -87,7 +90,7 @@ struct NoticeSchedule {
                 text = state.words(now: now)
                 return
             }
-            switch status.lastAttempt?.outcome {
+            switch status.decisiveOutcome {
             case .stopped where status.damage == nil:
                 title = "Your backup was interrupted"
             case .failed where status.damage == nil: title = "Your backup failed"
@@ -184,7 +187,7 @@ struct NoticeSchedule {
         case .known(.idle(let current)): status = current
         }
         var problems: Set<Problem> = []
-        switch status.lastAttempt?.outcome {
+        switch status.decisiveOutcome {
         case nil: problems.insert(.noBackupYet)
         case .failed, .stopped: problems.insert(.failed)
         case .incomplete: problems.insert(.incomplete)
@@ -196,7 +199,7 @@ struct NoticeSchedule {
     }
 
     private static func tooOld(_ state: DestinationModel.State, now: Date) -> Set<Problem> {
-        if case .known(.turnedOff) = state { return [] }
+        if state.isTurnedOff { return [] }
         guard let status = state.status, status.lastAttempt != nil,
             status.isCompleteBackupTooOld(now: now)
         else { return [] }

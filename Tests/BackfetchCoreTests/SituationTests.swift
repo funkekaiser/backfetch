@@ -45,7 +45,8 @@ struct SituationTests {
         let complete = Status.Outcome.complete(vanished: [])
         for (status, isAlarm) in [
             (status((100, complete), (1, .waitingForWiFi)), false),
-            (status((100, complete), (5, .failed(reason: "no")), (1, .waitingForWiFi)), false),
+            (status((100, complete), (5, .stopped), (1, .waitingForWiFi)), false),
+            (status((5, .stopped), (1, .waitingForWiFi)), false),
             (status((169, complete), (1, .waitingForWiFi)), true),
             (status((1, .waitingForWiFi)).shown(addedOn: now - 6 * 86_400, now: now), false),
             (status((1, .waitingForWiFi)).shown(addedOn: now - 8 * 86_400, now: now), true),
@@ -67,6 +68,53 @@ struct SituationTests {
         damaged.damage = "pack x"
         #expect(Situation.idle(damaged).dog(now: now) == .needsAttention)
         #expect(Situation.idle(damaged).words(now: now).hasPrefix(Status.damageWarning))
+    }
+
+    /// Wi-Fi does not solve it, and the user may have to do something about it.
+    @Test func waitingForWiFiHidesNoProblem() {
+        let complete = Status.Outcome.complete(vanished: [])
+        let failed = Status.Outcome.failed(reason: "Bad key. Enter it again.\n\nOr so.")
+        let gap = Status.Outcome.incomplete(missed: [missed])
+        let next = "The next one waits for Wi-Fi."
+        for (before, title, words) in [
+            (
+                status((9, complete), (5, failed)), "The last backup failed",
+                "The last backup failed (5 hours ago): Bad key. Enter it again. \(next)"
+            ),
+            (
+                status((5, failed)), "The last backup failed",
+                "The last backup failed (5 hours ago): Bad key. Enter it again. \(next) There is no complete backup yet."
+            ),
+            (
+                status((9, complete), (5, gap)), "The last backup is incomplete",
+                "The last backup is incomplete (5 hours ago). Not backed up properly: “/Users/example/a”. “Show Missed "
+                    + "Files…” in the Backfetch menu says why, and what you can do. \(next)"
+            ),
+        ] {
+            var status = before
+            // However often it waits.
+            for hoursAgo in [2.0, 1] {
+                let time = now - hoursAgo * 3600
+                status.record(.init(start: time, end: time, outcome: .waitingForWiFi))
+            }
+            let situation = Situation.idle(status)
+            #expect(situation.dog(now: now) == .needsAttention)
+            #expect(situation.title(now: now) == "Needs your attention")
+            #expect(status.problemTitle(now: now) == title)
+            #expect(situation.words(now: now) == words)
+            // The most important problem first, and none of it is lost.
+            #expect(situation.details(now: now).contains(Status.waitingForWiFi))
+            #expect(situation.details(now: now).hasPrefix("The last backup"))
+            let running = Situation.running(.init(phase: .preparing), status)
+            #expect(
+                running.words(now: now) == "Getting ready to back up. \(before.brief(now: now))")
+            #expect(!running.details(now: now).contains("hotspot"))
+
+            status.record(.init(start: now, end: now, outcome: complete))
+            #expect(!status.needsAttention(now: now))
+            status.record(.init(start: now, end: now, outcome: .waitingForWiFi))
+            #expect(!status.needsAttention(now: now))
+        }
     }
 
     @Test func turnedOffIsSaidPlainlyAndIsNoAlarm() {

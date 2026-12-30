@@ -34,7 +34,7 @@ struct DetailsView: View {
     }
 
     @ViewBuilder private var content: some View {
-        switch model.state.status?.lastAttempt?.outcome {
+        switch model.state.status?.lastTry?.outcome {
         case .incomplete(let missed) where missed.isEmpty:
             if !model.isDamaged {
                 Text("Something may be missing, but it is not known what.").textStyle(.body)

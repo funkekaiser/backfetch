@@ -213,7 +213,7 @@ public final class BackupVolume: MountedBackups {
                 tree: VolumeTree(
                     snapshots: snapshots, repository: way, jobs: jobs, listLimit: listLimit,
                     // Nobody should wait for a folder as long as for a file.
-                    folderLimit: patience / 2, lastAttempt: { [status] in status()?.lastAttempt },
+                    folderLimit: patience / 2, lastAttempt: { [status] in status()?.lastTry },
                     onList: { [weak self] in self?.noteList(areSomeUnreadable: $0) }),
                 contents: VolumeContents(
                     folder: folder.contents, repository: way, jobs: jobs,

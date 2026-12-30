@@ -122,6 +122,41 @@ struct NoticeScheduleTests {
         #expect(found == [0, 4])
     }
 
+    /// A Mac that is often on a hotspot, or without its disk, for some hours. That solves nothing, so it is no news again.
+    @Test(
+        arguments: [.waitingForDisk, .waitingForWiFi] as [Status.Outcome],
+        [.failed(reason: "Bad key."), .incomplete(missed: [.init(path: "/a", reason: "b")])]
+            as [Status.Outcome])
+    func aKnownProblemIsNoNewsAfterEachWait(wait: Status.Outcome, problem: Status.Outcome) {
+        for isFirst in [true, false] {
+            var status = Status()
+            if !isFirst {
+                status.record(
+                    .init(start: start - 60, end: start, outcome: .complete(vanished: [])))
+            }
+            let found = hours(
+                { hour in
+                    let time = start + Double(hour) * self.hour - 60
+                    let outcome = hour % 4 < 2 ? problem : wait
+                    status.record(.init(start: time, end: time, outcome: outcome))
+                    return .known(.idle(status))
+                }, count: 144)
+            #expect(found == [0, 24, 48, 72, 96, 120], "\(isFirst)")
+        }
+    }
+
+    /// Whoever has to enter new access keys hears of it every day, also without any Wi-Fi.
+    @Test func onAHotspotAProblemIsStillSaidEveryDay() {
+        let status = Status.after(
+            (start - 7200, .complete(vanished: [])), (start - 3600, .failed(reason: "Bad key.")),
+            (start - 60, .waitingForWiFi))
+        #expect(hours { _ in .known(.idle(status)) } == [0, 24, 48])
+        var schedule = NoticeSchedule()
+        let notice = schedule.notice(
+            for: [.init(id: id, state: .known(.idle(status)), now: start)], now: start)
+        #expect(notice?.title == "Your backup failed" && notice?.text.contains("Bad key.") == true)
+    }
+
     @Test(arguments: [.waitingForDisk, .waitingForWiFi] as [Status.Outcome])
     func whenTheLastCompleteBackupIsTooOld(outcome: Status.Outcome) {
         let old = Status.after((start - 60, .complete(vanished: [])), (start, outcome))

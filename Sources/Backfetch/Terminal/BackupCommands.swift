@@ -51,7 +51,7 @@ struct StatusCommand: AsyncParsableCommand {
         let situation = try await destination.situation()
         print(situation.title(now: .now))
         print(shown(situation.details(now: .now), home: Live.home))
-        if case .incomplete(let missed) = situation.status?.lastAttempt?.outcome {
+        if case .incomplete(let missed) = situation.status?.lastTry?.outcome {
             // More would push the rest off the screen.
             for item in missed.prefix(20) {
                 let why = Explanation(item.explanation, details: item.details)

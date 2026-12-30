@@ -33,6 +33,10 @@ Privacy & Security. Backfetch itself sends no reports.
 
 - Your settings and the results of the last backups, in `~/Library/Application Support/Backfetch`. They can include the
   names of files that could not be backed up. For a server, the SSH key is there too.
+- A log of when backups, checks and clean-ups began, how they ended, and which problems there were, with the versions of
+  Backfetch and macOS. It is the file `log.txt` in the same folder, and "Show Log" at the end of the settings opens it. It
+  contains no names of files, folders, servers or users, and no keys. It never gets larger than 500 KB: the oldest lines
+  go first. Nobody else gets it unless you send it yourself.
 - Encrypted working copies of parts of the backup, in `~/Library/Caches/Backfetch`.
 - While you browse backups in Finder: readable copies of the files that you or your programs open there, in a temporary
   folder that only your user account can open. They are only kept for a short time, and are gone once the backups are

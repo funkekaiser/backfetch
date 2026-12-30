@@ -102,6 +102,11 @@ leaves your Mac, and what stays on it.
 | [Architecture](docs/architecture.md) | How the code is organised |
 | [Release checklist](docs/release-checklist.md) | What is tried by hand before a release |
 
+## If something goes wrong
+
+"Show Log" at the end of the settings opens a small text file that says when backups, checks and clean-ups began and how
+they ended. It contains no names of files or servers, so you can add it to a bug report. Backfetch never sends it anywhere.
+
 ## Contributing
 
 Bug reports and ideas are welcome. Code contributions are not accepted yet, see

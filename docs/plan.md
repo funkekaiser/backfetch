@@ -232,6 +232,14 @@ settings controls.
 - **A newer version:** the app, never the job, asks GitHub at most once a day for the latest release. If its number is
   higher, the menu has one quiet line, "New version available", with a link to it. Any failure is silent. Nothing is
   installed by itself.
+- **The log:** "Show Log" at the end of the settings opens a text file that helps to say what happened. It has a line for
+  the beginning and the end of each backup, check and clean-up, for problems, and for each start of the app, with the
+  versions of Backfetch and macOS. Nothing is sent anywhere.
+  - It has no names of files, folders, servers or users, and no words of restic or macOS. For an unknown problem, it only
+    says that the window knows more. A location is called, for example, "Disk 3F2A", because its name can be that of a
+    server.
+  - It has at most 500 KB: if a line does not fit, the older half goes.
+  - A log that cannot be written never disturbs a backup.
 - **Credits:** the end of the settings leads to everything the app is made with, restic first, with all licences, and to
   [the privacy notice](PRIVACY.md). The build stops if something in the app has no licence.
 - **All versions of a file:** the restore window lists the different ones, each once, and restores one of them

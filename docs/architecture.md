@@ -66,6 +66,12 @@ backup is running or waiting for its turn is decided by the lock of its destinat
 | `Situation` | the state as one plain value. One function in Core turns it into words and the picture of the dog, for app and Terminal alike |
 | `LaunchJobs` | installs, starts, stops and repairs the jobs. The only place that calls `launchctl`. While a backup runs, it repairs nothing, and the next try follows an hour later. It also writes or removes the file that opens the app at login, as the switch in the settings says. The job does not depend on that |
 
+**The log** is one text file, `log.txt` in our folder, to which the job, the app and Terminal add lines with `LogFile`. Each
+line is a `LogEvent` from Core, which has no case with free text, so nobody can put a name into it by accident: errors and
+the words of restic only choose a `LogProblem`. Of an unknown error, only the name of its type or its number gets in. A
+writer locks the file for one line. If it does not get the lock within about a second, or the line cannot be written, the line is
+lost.
+
 In the app, one observed object holds the `Situation` and the windows follow it. It reads the state every 2
 seconds while a backup runs or the menu is open, otherwise every 10. When it opens and then once an hour, the app
 repairs the job. If that fails, for example because the app was moved while it was open, the menu and a notification

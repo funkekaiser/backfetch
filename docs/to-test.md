@@ -30,6 +30,7 @@ New features add their own lines here when they are built.
 - [ ] The menu opens and closes quickly, also during a backup.
 - [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
       "Done" work with the keyboard too, and the links open.
+- [ ] "Show Log" next to it opens the log in TextEdit. After some days, it says what happened, and contains nothing private.
 
 ## Finder: "Show Earlier Versions in Backfetch"
 

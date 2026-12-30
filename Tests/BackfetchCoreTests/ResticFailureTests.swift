@@ -42,7 +42,26 @@ struct ResticFailureTests {
             #"{"message_type":"exit_error","code":1,"message":"Fatal: ssh command exited: exit status 255"}"#
         #expect(
             ResticFailure.reason(in: [greeting, closed, broken])
-                == "Connection to example.org closed by remote host.")
+                == "Connection to example.org closed by remote host.\nssh command exited: exit status 255"
+        )
+        let killed =
+            #"{"message_type":"exit_error","code":1,"message":"Fatal: unable to save snapshot: ssh command exited: signal: killed"}"#
+        #expect(
+            ResticFailure.reason(in: [greeting, killed])
+                == "Authorized users only\nunable to save snapshot: ssh command exited: signal: killed"
+        )
+    }
+
+    /// Whichever of the two names a cause that we know is enough, and what restic says comes first.
+    @Test(arguments: [
+        "ssh command exited: write /tmp/x: no space left on device",
+        "unable to open repository at sftp:x: write /tmp/x: no space left on device",
+    ])
+    func aKnownCauseInTheFinalErrorComesFirst(final: String) {
+        for output in ["Authorized users only", "Host key verification failed."] {
+            #expect(
+                ResticFailure.reason(in: ["subprocess ssh: " + output, "Fatal: " + final]) == final)
+        }
     }
 
     @Test func afterATimeoutTheLastAttemptSaysWhy() {

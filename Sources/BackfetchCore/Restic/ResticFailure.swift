@@ -35,7 +35,7 @@ public enum ResticFailure: Equatable, Sendable {
     /// Finds the most useful explanation while restic runs.
     ///
     /// If an SFTP connection fails, the final error is the same for every cause and only the output
-    /// of `ssh` helps. Otherwise that output is often just a greeting from the server. If restic was
+    /// of `ssh` helps. But that output is often just a greeting from the server. If restic was
     /// stopped while it tried again and again, the last attempt says why.
     struct Reason: Sendable {
         private var fromSSH: String?
@@ -48,6 +48,11 @@ public enum ResticFailure: Equatable, Sendable {
                 !final.contains("ssh command exited")
             {
                 return final
+            }
+            if let fromSSH, let final {
+                // One that names a known cause is enough. Otherwise nobody knows which of them matters.
+                return [final, fromSSH].first { KnownCause(in: $0) != nil } ?? fromSSH + "\n"
+                    + final
             }
             return fromSSH ?? final ?? retry ?? other
         }

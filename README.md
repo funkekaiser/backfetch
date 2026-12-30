@@ -49,7 +49,7 @@ folder shows it as it was in older backups.
 | | Status |
 |---|---|
 | **Disk** connected to the Mac | Works in tests with generated files |
-| **Server** (SFTP) | Works in tests with a simulated server, not yet tried with a real one |
+| **Server** or NAS (SFTP) | Works in tests with a simulated server, not yet tried with a real one. [How to set it up](docs/nas-and-servers.md) |
 | **Cloud storage** (S3-compatible) | Works in tests with simulated storage, not yet tried with a real provider |
 | **Network share** (SMB) | Planned |
 
@@ -94,6 +94,7 @@ leaves your Mac, and what stays on it.
 | Document | What it is about |
 |---|---|
 | [Limits](docs/limits.md) | What Backfetch does not cover, in detail |
+| [Your own server or NAS](docs/nas-and-servers.md) | How to set up a Synology, a QNAP or a Linux server for your backups |
 | [Privacy](docs/PRIVACY.md) | What leaves your Mac, and what stays on it |
 | [Repairing](docs/repairing.md) | What to do if Backfetch says that your backups are damaged |
 | [Removing](docs/removing.md) | How to remove Backfetch, what stays, and what to do if somebody else may have your recovery sheet |

@@ -79,6 +79,8 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] Record what the finished app sends during a setup, a backup and a restore, with a server and with S3: only what
       [PRIVACY.md](PRIVACY.md) says.
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.
+- [ ] Every step of [the guide for servers](nas-and-servers.md) on a real Synology, a real QNAP and a Linux server, by somebody
+  who has not read it before.
 - [ ] A waiting backup that is stopped after its next full hour has passed: whether launchd starts it again at once.
 - [ ] Adding, selecting and removing locations with real clicks, and the menu with five of them on a small screen.
 - [ ] The steps in [removing.md](removing.md#if-somebody-else-may-have-your-recovery-sheet) for a sheet that somebody else

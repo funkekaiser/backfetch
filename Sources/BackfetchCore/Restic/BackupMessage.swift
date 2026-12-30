@@ -7,8 +7,6 @@ import Foundation
 public enum BackupMessage: Equatable, Sendable {
     /// How far the backup has got.
     case progress(Progress)
-    /// restic knows how much there is to look at.
-    case scanFinished(totalFiles: Int, totalBytes: Int64)
     /// restic has finished with a file or folder. The snapshot does not exist yet at this point,
     /// so this does not mean that the file is safely backed up.
     case finished(path: String, change: Change)
@@ -18,12 +16,13 @@ public enum BackupMessage: Equatable, Sendable {
     /// restic's first look, which only counts files, could not read something. That alone is
     /// harmless if the item is still there at the end: the backup itself visits it again and reports its own errors.
     case scanError(path: String?, reason: String)
-    /// Left out because of an exclusion.
-    case excluded(path: String)
-    /// The backup is done. This is the only message that proves a snapshot exists.
-    case summary(Summary)
+    /// The backup is done. This is the only message that proves a snapshot exists. The ID is nil if restic made none,
+    /// for example in a dry run.
+    case summary(snapshotID: String?)
     /// restic is about to exit with an error.
     case exitError(code: Int32, message: String)
+    /// Something that we know and do not need, such as a file that is left out because of an exclusion.
+    case unimportant
     /// A line that is not one of the above.
     case unrecognized(String)
 
@@ -51,18 +50,6 @@ public enum BackupMessage: Equatable, Sendable {
         case unchanged
     }
 
-    /// Totals from the final `summary` line.
-    public struct Summary: Equatable, Sendable {
-        /// The snapshot that was made, or nil if restic made none, for example in a dry run.
-        public var snapshotID: String?
-        /// Files looked at, including unchanged ones.
-        public var filesProcessed: Int
-        /// Size of those files.
-        public var bytesProcessed: Int64
-        /// Bytes added to the repository, before compression.
-        public var bytesAdded: Int64
-    }
-
     /// Reads one line, without its line break.
     public init(line: String) {
         self = Self.parse(line) ?? .unrecognized(line)
@@ -72,6 +59,16 @@ public enum BackupMessage: Equatable, Sendable {
 extension BackupMessage {
     private struct Header: Decodable {
         var messageType: String
+        var action: String?
+
+        private enum CodingKeys: CodingKey { case messageType, action }
+
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            messageType = try values.decode(String.self, forKey: .messageType)
+            // Whatever else is wrong with an error, it stays one.
+            action = try? values.decode(String.self, forKey: .action)
+        }
     }
 
     private struct StatusLine: Decodable {
@@ -88,12 +85,6 @@ extension BackupMessage {
         var item: String
     }
 
-    private struct ScanFinishedLine: Decodable {
-        var action: String
-        var totalFiles: Int
-        var dataSize: Int64
-    }
-
     private struct ErrorLine: Decodable {
         struct Reason: Decodable {
             var message: String
@@ -103,16 +94,9 @@ extension BackupMessage {
         var during: String?
     }
 
-    private struct ExcludedLine: Decodable {
-        var item: String
-    }
-
     private struct SummaryLine: Decodable {
         var snapshotId: String?
         var dryRun: Bool?
-        var totalFilesProcessed: Int
-        var totalBytesProcessed: Int64
-        var dataAdded: Int64
     }
 
     private struct ExitErrorLine: Decodable {
@@ -128,7 +112,8 @@ extension BackupMessage {
             try? decoder.decode(type, from: data)
         }
 
-        switch decode(Header.self)?.messageType {
+        guard let header = decode(Header.self) else { return nil }
+        switch header.messageType {
         case "status":
             return decode(StatusLine.self).map {
                 .progress(
@@ -141,9 +126,7 @@ extension BackupMessage {
                     ))
             }
         case "verbose_status":
-            if let line = decode(ScanFinishedLine.self), line.action == "scan_finished" {
-                return .scanFinished(totalFiles: line.totalFiles, totalBytes: line.dataSize)
-            }
+            if header.action == "scan_finished" { return .unimportant }
             return decode(FinishedLine.self).map { .finished(path: $0.item, change: $0.action) }
         case "error":
             // An error that cannot be read is still an error, so it must not be ignored.
@@ -155,16 +138,11 @@ extension BackupMessage {
                 ? .scanError(path: path, reason: error.error.message)
                 : .itemError(path: path, reason: error.error.message)
         case "excluded_item":
-            return decode(ExcludedLine.self).map { .excluded(path: $0.item) }
+            return .unimportant
         case "summary":
             return decode(SummaryLine.self).map {
                 .summary(
-                    Summary(
-                        snapshotID: $0.dryRun == true || $0.snapshotId == "" ? nil : $0.snapshotId,
-                        filesProcessed: $0.totalFilesProcessed,
-                        bytesProcessed: $0.totalBytesProcessed,
-                        bytesAdded: $0.dataAdded
-                    ))
+                    snapshotID: $0.dryRun == true || $0.snapshotId == "" ? nil : $0.snapshotId)
             }
         case "exit_error":
             return decode(ExitErrorLine.self).map {

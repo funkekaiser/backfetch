@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Security
 import Testing

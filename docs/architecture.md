@@ -21,6 +21,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, setup, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
 | `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. | contain backup logic |
 | `TryShare` | a small program for [trying a real server](try-share.md) with shared folders. In no release | be used by the others |
+| `BackfetchTestSupport` | what the tests of the engine and of the app share, in `Tests/` | be used by anything but tests |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -91,8 +92,8 @@ macOS probably cannot ask. The recovery sheet says how to restore with restic th
   repair removes what is left.
 
 So a folder without settings means that the settings were lost (`DamagedSettings`). The repair removes jobs that belong to
-nothing in the list. If the list cannot be read, it only removes those of versions from before the list. It works for each
-destination separately, so that a problem with one does not keep the others from it.
+nothing in the list. If the list cannot be read, it removes none. It works for each destination separately, so that a
+problem with one does not keep the others from it.
 
 **Two locks,** both of the system, so a crash frees them. `backup.lock` in the folder of a destination says that its job is
 there. `turn.lock` in our folder lets one backup at a time work. The job takes the first, gives up at once if its disk is not
@@ -291,7 +292,8 @@ from an NFS server without an extension or an administrator, so a small one runs
 - `VolumeServer` answers macOS, `VolumeTree` has the lists of folders, and `VolumeContents` the contents of files.
   All of them share one lock. What needs restic waits without it, and the call is answered later.
 - `VolumeRepository` is the way to the backups. If restic fails, it looks whether the disk is at another place or the keys
-  have changed, and then tries once more with these.
+  have changed, and then tries once more with these. Each failure is in the log of the system, with only its kind visible to
+  everybody, because Finder just says that something cannot be read.
 - `VolumeJobs` runs at most three processes of restic, without a lock on the repository, so that backups and clean-ups
   never wait. Lists come from `restic cat tree`, whose format is internal to restic: `TreeEntry` refuses what it does
   not know, and a test with a real backup fails if it changes.
@@ -388,7 +390,7 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | Shared folders are connected with NetFS, not with `mount_smbfs` | that needs the password as an argument, and prints it in an error |
 | Every use of a shared folder has a connection of its own | Finder's can be ejected at any time, and one that a server crash has broken stays broken |
 | The name of the folder for the connections contains the ID of the present start of the Mac | it shows what is from before a restart without a clock, and nothing from then can still be running |
-| `package` for what only `TryShare` needs from the engine | it is no part of what the app uses |
+| `package` for what only `TryShare` or `BackfetchTestSupport` needs from the engine | it is no part of what the app uses |
 
 Add a row for every library, and for a choice that affects several files and would otherwise puzzle the next reader. The
 reason for anything else belongs in a comment at the code.

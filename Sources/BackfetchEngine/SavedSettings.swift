@@ -33,16 +33,12 @@ struct SavedSettings: Sendable {
                 return settings
             }
         } catch is UnreadableFile {
-            let old = try? root.read(OldSettings.self, from: FileName.config)
-            throw DamagedSettings(isOld: old != nil)
+            throw DamagedSettings()
         }
         // Lost, and not "never set up".
         guard try folders().isEmpty else { throw DamagedSettings() }
         return nil
     }
-
-    /// What all versions with one or two fixed places had at the top of the file.
-    private struct OldSettings: Decodable { var repositoryID: String }
 
     /// Changes only what `change` changes, in the settings as they are now.
     func change(_ change: (inout BackupSettings) throws -> Void) throws {

@@ -20,6 +20,11 @@ let package = Package(
         ),
         // Only for scripts/try-share.sh, never part of the app.
         .executableTarget(name: "TryShare", dependencies: ["BackfetchCore", "BackfetchEngine"]),
+        // What several test targets share.
+        .target(
+            name: "BackfetchTestSupport", dependencies: ["BackfetchEngine"],
+            path: "Tests/BackfetchTestSupport"
+        ),
         .testTarget(
             name: "BackfetchCoreTests",
             dependencies: ["BackfetchCore"],
@@ -27,9 +32,11 @@ let package = Package(
         ),
         .testTarget(
             name: "BackfetchEngineTests",
-            dependencies: ["BackfetchCore", "BackfetchEngine", "TryShare"],
+            dependencies: [
+                "BackfetchCore", "BackfetchEngine", "BackfetchTestSupport", "TryShare",
+            ],
             exclude: ["Fixtures"]
         ),
-        .testTarget(name: "BackfetchTests", dependencies: ["Backfetch"]),
+        .testTarget(name: "BackfetchTests", dependencies: ["Backfetch", "BackfetchTestSupport"]),
     ]
 )

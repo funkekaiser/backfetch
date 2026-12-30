@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Testing
 
@@ -62,7 +63,7 @@ struct SSHSetupTests {
     @Test func sshReadsNoSettingsFromFiles() throws {
         _ = try setup.publicKey()
         // -G prints the settings and does not connect.
-        let result = try runForDestinationTest(
+        let result = try runProgram(
             "/usr/bin/ssh", ["-v", "-G"] + Destination.SFTP.sshArguments + ["example.com"],
             in: setup.folder)
         #expect(result.code == 0, "\(result.output)")
@@ -85,7 +86,7 @@ struct SFTPDestinationTests {
     }
 
     private func makeKey(_ name: String) throws {
-        let result = try runForDestinationTest(
+        let result = try runProgram(
             "/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", name], in: scratch.url)
         try #require(result.code == 0, "\(result.output)")
     }
@@ -112,7 +113,7 @@ struct SFTPDestinationTests {
 
     /// Connects without restic, which often ends before it has passed on all that ssh wrote.
     private func sshOutput(port: Int, environment: [String: String] = [:]) throws -> String {
-        try runForDestinationTest(
+        try runProgram(
             "/usr/bin/ssh",
             Destination.SFTP.sshArguments + ["-p", "\(port)", "me@127.0.0.1", "-s", "sftp"],
             in: setup.folder, environment: environment
@@ -168,13 +169,13 @@ struct SFTPDestinationTests {
             "/usr/bin/ssh-agent", ["-D", "-a", "agent"], in: setup.folder)
         _ = try agent.waitForLog(/(SSH_AUTH_SOCK)/)
         let variables = ["SSH_AUTH_SOCK": "agent"]
-        let added = try runForDestinationTest(
+        let added = try runProgram(
             "/usr/bin/ssh-add", ["../agent-key"], in: setup.folder, environment: variables)
         try #require(added.code == 0, "\(added.output)")
 
         let (server, port) = try serve()
         // Proof that the agent would get in, if it were asked.
-        let direct = try runForDestinationTest(
+        let direct = try runProgram(
             "/usr/bin/ssh",
             [
                 "-v", "-F", "/dev/null", "-o", "IdentityFile=none", "-o", "BatchMode=yes",

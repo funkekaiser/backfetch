@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -9,16 +10,16 @@ import Testing
 /// The real program in a temporary folder, with a stand-in for launchd, a password that everybody knows, and the
 /// real restic. Nothing of it touches the settings, the Keychain or the launchd of this Mac.
 final class RealProgram: Sendable {
-    let folder: URL
+    private let scratch: Scratch
+    var folder: URL { scratch.url }
     /// Our own folder.
     let root: JSONStore
     let source: URL
     /// Of the destination that there is from the beginning.
     private let firstID = UUID()
 
-    private static let tests = URL(filePath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-    static let restic = tests.deletingLastPathComponent()
+    static let restic = URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "vendor/restic/restic")
 
     /// Next to the bundle with the tests.
@@ -28,23 +29,15 @@ final class RealProgram: Sendable {
     /// - Parameter isSetUp: whether to do in short what setup does. It then backs up `source`.
     init(isSetUp: Bool = true) throws {
         let files = FileManager.default
-        // scripts/test.sh makes a disk in memory for them.
-        let disk = ProcessInfo.processInfo.environment["TEST_DISK"].map { URL(filePath: $0) }
-        folder = (disk ?? files.temporaryDirectory).appending(
-            path: "backfetch-test-\(UUID().uuidString)")
+        scratch = try Scratch()
+        let folder = scratch.url
         source = folder.appending(path: "source")
-        for name in ["source", "Backfetch.app/Contents/MacOS"]
-            + ["data", "index", "locks", "snapshots"].map({ "repo/\($0)" })
-        {
+        for name in ["source", "Backfetch.app/Contents/MacOS"] {
             try files.createDirectory(
                 at: folder.appending(path: name), withIntermediateDirectories: true)
         }
         root = try JSONStore(folder: folder.appending(path: "Application Support"))
-        let quick = Self.tests.appending(path: "BackfetchEngineTests/Fixtures/quick-repository")
-        for name in ["config", "keys"] {
-            try files.copyItem(
-                at: quick.appending(path: name), to: folder.appending(path: "repo/\(name)"))
-        }
+        try scratch.createQuickRepository()
         try files.createSymbolicLink(
             at: folder.appending(path: "restic"), withDestinationURL: Self.restic)
         try files.createSymbolicLink(
@@ -69,15 +62,8 @@ final class RealProgram: Sendable {
     deinit {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         where name.hasPrefix("pid-") { killJob(named: name) }
-        for (disk, device) in devices.withLock({ $0 }) {
-            // The folder cannot be removed while the disk is mounted in it. Both in one step often fails, because
-            // macOS says that the disk is busy.
-            try? detach(disk)
-            _ = try? Self.patiently {
-                try Self.runTool("/usr/bin/hdiutil", "detach", "-force", device)
-            }
-        }
-        try? FileManager.default.removeItem(at: folder)
+        // The folder cannot be removed while a disk is mounted in it.
+        disks.withLock { $0.removeAll() }
     }
 
     // MARK: A backup disk
@@ -88,8 +74,7 @@ final class RealProgram: Sendable {
     func disk(_ number: Int) -> URL {
         folder.appending(path: "disk \(number)", directoryHint: .isDirectory)
     }
-    /// Such as "/dev/disk9" for each one that there is.
-    private let devices = Mutex<[URL: String]>([:])
+    private let disks = Mutex<[URL: MemoryDisk]>([:])
 
     /// Makes one in memory. Setup refuses a disk image that is stored on the disk of the home folder.
     func createDisk() throws { try create(disk, name: "Test") }
@@ -97,50 +82,22 @@ final class RealProgram: Sendable {
     /// Its name is "Disk 2", "Disk 3" and so on.
     func createDisk(_ number: Int) throws { try create(disk(number), name: "Disk \(number)") }
 
-    private func create(_ disk: URL, name: String) throws {
-        try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
-        // 40 MB, in blocks of 512 bytes.
-        let output = try Self.patiently {
-            try Self.runTool("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
-        }
-        let new = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
-        devices.withLock { $0[disk] = new }
-        try Self.runTool("/sbin/newfs_hfs", "-v", name, new)
-        try attach(disk)
+    private func create(_ folder: URL, name: String) throws {
+        let new = try MemoryDisk(at: folder, name: name)
+        disks.withLock { $0[folder] = new }
     }
 
-    func attachDisk() throws { try attach(disk) }
-
-    private func attach(_ disk: URL) throws {
-        let device = try #require(devices.withLock { $0[disk] })
-        try Self.runTool("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, disk.path)
+    private func made(_ folder: URL) throws -> MemoryDisk {
+        try #require(disks.withLock { $0[folder] })
     }
 
-    func attachDisk(_ number: Int) throws { try attach(disk(number)) }
+    func attachDisk() throws { try made(disk).mount() }
 
-    func detachDisk() throws { try detach(disk) }
+    func attachDisk(_ number: Int) throws { try made(disk(number)).mount() }
 
-    func detachDisk(_ number: Int) throws { try detach(disk(number)) }
+    func detachDisk() throws { try made(disk).unmount() }
 
-    private func detach(_ disk: URL) throws { try Self.runTool("/sbin/umount", "-f", disk.path) }
-
-    /// On a busy Mac, macOS sometimes gives up connecting or removing a disk image. A disk that is not removed stays
-    /// until the next restart. So this tries three times.
-    private static func patiently<T>(_ body: () throws -> T) throws -> T {
-        for _ in 0..<2 {
-            if let result = try? body() { return result }
-            sleep(2)
-        }
-        return try body()
-    }
-
-    @discardableResult
-    private static func runTool(_ program: String, _ arguments: String...) throws -> String {
-        // On a busy Mac, making a disk can take more than half a minute.
-        let result = try Tool.run(URL(filePath: program), arguments, timeout: 120)
-        guard result.code == 0 else { throw POSIXError(.EIO, userInfo: [program: result.errors]) }
-        return result.output
-    }
+    func detachDisk(_ number: Int) throws { try made(disk(number)).unmount() }
 
     // MARK: Running it
 
@@ -216,35 +173,24 @@ final class RealProgram: Sendable {
     }
 
     func write(_ text: String, to path: String) throws {
-        let file = source.appending(path: path)
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: file)
+        try scratch.write(text, to: "source/" + path)
     }
 
     func writeScript(_ script: String, to name: String) throws {
-        let file = folder.appending(path: name)
-        try? FileManager.default.removeItem(at: file)
-        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        try scratch.writeScript(script, to: name)
     }
 
     /// Takes no space on the disk but minutes to read.
-    func createSlowFile() throws {
-        let file = source.appending(path: "slow").path
-        try #require(FileManager.default.createFile(atPath: file, contents: nil))
-        try #require(truncate(file, 400_000_000_000) == 0)
+    func createSlowFile(in folder: String = "source") throws {
+        try scratch.createSparseFile(folder + "/slow", gigabytes: 400)
     }
 
-    /// Cannot be compressed or deduplicated.
-    func writeRandomFile(megabytes: Int) throws {
-        let random = try #require(FileHandle(forReadingAtPath: "/dev/urandom"))
-        try #require(try random.read(upToCount: megabytes * 1_000_000))
-            .write(to: source.appending(path: "random"))
+    func writeRandomFile(_ path: String = "source/random", megabytes: Int) throws {
+        try scratch.writeRandomFile(path, megabytes: megabytes)
     }
 
-    func removeSlowFile() throws {
-        try FileManager.default.removeItem(at: source.appending(path: "slow"))
+    func removeSlowFile(in folder: String = "source") throws {
+        try FileManager.default.removeItem(at: self.folder.appending(path: folder + "/slow"))
     }
 
     /// Starts the program and does not wait for it. The output is stdout and stderr together, unless `errors` takes stderr.
@@ -293,7 +239,8 @@ final class RealProgram: Sendable {
         try run("run", id(index).uuidString)
     }
 
-    /// Waits for at most five minutes, without blocking the thread: there is only one for all windows.
+    /// Like `waitUntil`, but if it takes too long, it shows what the job wrote. A loop of its own, because a condition
+    /// that is handed on would no longer run on the thread of the caller.
     func wait(
         isolation: isolated (any Actor)? = #isolation,
         until condition: () throws -> Bool, sourceLocation: SourceLocation = #_sourceLocation

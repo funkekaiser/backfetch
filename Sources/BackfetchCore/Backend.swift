@@ -36,7 +36,7 @@ public protocol Backend: Sendable {
     /// If this throws, ``BackupSettings/isTurnedOff`` says whether it counts. If not, the hourly repair does the rest.
     func turnOn() async throws
 
-    /// Removes background jobs that belong to no destination, also those of older versions, and applies the setting
+    /// Removes background jobs that belong to no destination, and applies the setting
     /// for opening at login. The app calls this when it opens and once an hour, also before setup and with damaged
     /// settings, and then ``DestinationBackend/repairBackgroundJob()`` for each destination.
     func repairSharedParts() async throws
@@ -380,22 +380,15 @@ public struct FolderAccess: Equatable, Sendable {
 
 /// The settings cannot be read, so there are no backups until setup is done again.
 public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
-    /// Whether they are intact, but from a version of Backfetch that had another format.
-    public var isOld: Bool
-
     /// Creates the error.
-    public init(isOld: Bool = false) { self.isOld = isOld }
+    public init() {}
 
     /// For the user.
     public var description: String {
-        (isOld
-            ? "The settings are from an older version of Backfetch, and this one cannot read them, "
-            : "Backfetch cannot read its settings, ")
-            + "so nothing is being backed up. The backups you have are not changed. "
-            // Nobody knows whether they are damaged or macOS just does not open them at the moment.
-            + (isOld ? "Set" : "Restart the Mac, and if that does not help, set")
-            + " up Backfetch again and choose a new folder for the backups.\n\nYour recovery sheet still opens the old "
-            + "ones. If you had several backup locations, add each of them again."
+        // Nobody knows whether they are damaged or macOS just does not open them at the moment.
+        "Backfetch cannot read its settings, so nothing is being backed up. The backups you have are not changed. "
+            + "Restart the Mac, and if that does not help, set up Backfetch again and choose a new folder for the "
+            + "backups.\n\nYour recovery sheet still opens the old ones. If you had several backup locations, add each of them again."
     }
 }
 

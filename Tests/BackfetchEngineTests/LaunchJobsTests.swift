@@ -1,48 +1,28 @@
+import BackfetchTestSupport
 import Foundation
 import Testing
 
 @testable import BackfetchEngine
 
-/// With a script in place of `launchctl`, so nothing reaches the launchd of this Mac.
 struct LaunchJobsTests {
     private let scratch: Scratch
     private let store: JSONStore
+    private let launchd: FakeLaunchd
     private var jobs: LaunchJobs
     private let id = UUID()
     private var label: String { "app.backfetch.job.\(id.uuidString)" }
 
-    /// Answers with the number in the file `answer-<command>`, or 0. Knows a job after `bootstrap`.
     init() throws {
         scratch = try Scratch()
         store = try JSONStore(folder: scratch.url.appending(path: "store"))
-        let script = try scratch.fakeRestic(
-            #"""
-            cd "$(dirname "$0")"
-            echo "$*" >>calls
-            [ -f "answer-$1" ] && exit "$(cat "answer-$1")"
-            for last; do :; done
-            job=loaded-$(basename "$last" .plist)
-            case $1 in
-              print) [ -f "$job" ] || exit 113 ;;
-              bootout) [ -f "$job" ] || exit 3; rm "$job" ;;
-              bootstrap) touch "$job" ;;
-            esac
-            exit 0
-            """#
-        ).executable
-        jobs = LaunchJobs(
-            program: try scratch.fakeApp(),
-            folder: scratch.url.appending(path: "Library/LaunchAgents"), launchctl: script)
+        launchd = try FakeLaunchd(in: scratch)
+        jobs = launchd.jobs
     }
 
+    /// Those since the last time.
     private func calls() -> [String] {
-        let text = try? String(contentsOf: scratch.url.appending(path: "calls"), encoding: .utf8)
-        try? FileManager.default.removeItem(at: scratch.url.appending(path: "calls"))
-        return text?.split(separator: "\n").map(String.init) ?? []
-    }
-
-    private func answer(_ command: String, _ code: Int) throws {
-        try scratch.write("\(code)", to: "answer-\(command)")
+        defer { launchd.forgetCalls() }
+        return launchd.calls()
     }
 
     private func plist(_ label: String) throws -> NSDictionary {
@@ -107,10 +87,9 @@ struct LaunchJobsTests {
         #expect(try moved.repair(id, store: store))
         #expect(try !moved.repair(id, store: store))
         // launchd no longer knows the job.
-        try FileManager.default.removeItem(
-            at: scratch.url.appending(path: "loaded-\(label)"))
+        try launchd.forget(label)
         #expect(try moved.repair(id, store: store))
-        try scratch.write("", to: "Library/LaunchAgents/\(label).plist")
+        try scratch.write("", to: "LaunchAgents/\(label).plist")
         #expect(try moved.repair(id, store: store))
     }
 
@@ -121,12 +100,10 @@ struct LaunchJobsTests {
         try jobs.install(id)
         try jobs.remove(id)
         #expect(!FileManager.default.fileExists(atPath: file))
-        #expect(
-            !FileManager.default.fileExists(
-                atPath: scratch.url.appending(path: "loaded-\(label)").path))
+        #expect(try launchd.loaded().isEmpty)
         // If launchd refuses, at least the file is gone, so the job is not there after the next login.
         try jobs.install(id)
-        try answer("bootout", 1)
+        try launchd.answer("bootout", 1)
         #expect(throws: LaunchProblem.notTurnedOff(1)) { try jobs.remove(id) }
         #expect(!FileManager.default.fileExists(atPath: file))
     }
@@ -199,19 +176,17 @@ struct LaunchJobsTests {
         FileManager.default.fileExists(atPath: scratch.path(of: "loaded-\(label)"))
     }
 
-    /// Of a destination that was removed, and of the versions with fixed places.
     @Test func jobsThatBelongToNoDestinationAreRemoved() throws {
         // Nothing there yet.
         try jobs.removeOthers(than: [])
         let (listed, gone) = (UUID(), UUID())
         try jobs.install(listed)
         let foreign = ["app.backfetch.jobs", "app.backfetch.login", "com.example.job"]
-        let old = ["app.backfetch.job", "app.backfetch.job.second"]
         func bringBack() throws {
             try jobs.install(gone)
-            for label in old + foreign {
-                try scratch.write("x", to: "Library/LaunchAgents/\(label).plist")
-                try scratch.write("", to: "loaded-\(label)")
+            for label in foreign {
+                try scratch.write("x", to: "LaunchAgents/\(label).plist")
+                try launchd.load(label)
             }
         }
         let label = { (id: UUID) in "app.backfetch.job.\(id.uuidString)" }
@@ -220,21 +195,15 @@ struct LaunchJobsTests {
         _ = calls()
         try jobs.removeOthers(than: [listed])
         #expect(try labels() == Set(foreign + [label(listed)]))
-        #expect(old.allSatisfy { !isLoaded($0) } && !isLoaded(label(gone)))
+        #expect(!isLoaded(label(gone)))
         #expect(isLoaded(label(listed)) && foreign.allSatisfy(isLoaded))
         #expect(!calls().contains { $0.contains(listed.uuidString) })
 
-        // Without a list, nobody knows which of the new ones are still needed.
-        try bringBack()
-        try jobs.removeOthers(than: nil)
-        #expect(try labels() == Set(foreign + [label(listed), label(gone)]))
-        #expect(old.allSatisfy { !isLoaded($0) } && isLoaded(label(gone)))
-
         // If launchd refuses, the next try still finds it.
         try bringBack()
-        try answer("bootout", 1)
+        try launchd.answer("bootout", 1)
         #expect(throws: LaunchProblem.notTurnedOff(1)) { try jobs.removeOthers(than: [listed]) }
-        #expect(try labels() == Set(foreign + old + [label(listed), label(gone)]))
+        #expect(try labels() == Set(foreign + [label(listed), label(gone)]))
         try FileManager.default.removeItem(atPath: scratch.path(of: "answer-bootout"))
         try jobs.removeOthers(than: [])
         #expect(try labels() == Set(foreign))
@@ -287,19 +256,19 @@ struct LaunchJobsTests {
             ])
         // Not running, and not even installed.
         for code in [3, 113] {
-            try answer("kill", code)
+            try launchd.answer("kill", code)
             try jobs.stop(id)
         }
     }
 
     @Test func refusalsOfLaunchdAreErrors() throws {
-        try answer("kickstart", 113)
+        try launchd.answer("kickstart", 113)
         #expect(throws: LaunchProblem.notStarted(113)) { try jobs.start(id) }
-        try answer("kill", 1)
+        try launchd.answer("kill", 1)
         #expect(throws: LaunchProblem.notStopped(1)) { try jobs.stop(id) }
-        try answer("bootstrap", 119)
+        try launchd.answer("bootstrap", 119)
         #expect(throws: LaunchProblem.notTurnedOn(119)) { try jobs.install(id) }
-        try answer("bootout", 1)
+        try launchd.answer("bootout", 1)
         #expect(throws: LaunchProblem.notTurnedOff(1)) { try jobs.install(id) }
     }
 

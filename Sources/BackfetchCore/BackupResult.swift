@@ -88,7 +88,8 @@ public struct BackupReport: Sendable {
     /// What restic could not read when it only counted files.
     private var unreadWhileCounting: [MissedItem] = []
     private var snapshotID: String?
-    private var exitMessage: String?
+    /// Why it failed, if it did.
+    private var reason = ResticFailure.Reason()
     private var hasUnnamedError = false
     private var unseenSources: [String]
     private let sources: Set<String>
@@ -113,6 +114,7 @@ public struct BackupReport: Sendable {
 
     /// Takes note of one message. Order does not matter.
     public mutating func record(_ message: BackupMessage) {
+        reason.record(message)
         switch message {
         case .itemError(let path, let reason):
             if reason.contains("the repository could be damaged") { suggestsDamage = true }
@@ -127,10 +129,8 @@ public struct BackupReport: Sendable {
         case .finished(let path, _):
             let path = Self.withoutTrailingSlash(path)
             unseenSources.removeAll { $0 == path }
-        case .summary(let summary):
-            snapshotID = summary.snapshotID
-        case .exitError(_, let message):
-            exitMessage = message
+        case .summary(let id):
+            snapshotID = id
         case .unrecognized(let line):
             // Known already, because the source is never reported as finished.
             if sources.contains(where: { line == "\($0) does not exist, skipping" }) { return }
@@ -141,7 +141,7 @@ public struct BackupReport: Sendable {
             if !Self.isAbsent(path, in: reason), unreadPaths.insert(path).inserted {
                 unreadWhileCounting.append(MissedItem(path: path, reason: reason))
             }
-        case .progress, .scanFinished, .scanError, .excluded:
+        case .progress, .scanError, .exitError, .unimportant:
             break
         }
     }
@@ -160,7 +160,7 @@ public struct BackupReport: Sendable {
     ///   among them, for example an unplugged disk, nothing is excused.
     public func result(exitCode: Int32, vanished: Set<String> = []) -> BackupResult {
         guard let snapshotID, exitCode == 0 || exitCode == 3 else {
-            let why = Explanation(restic: exitMessage, exitCode: exitCode)
+            let why = Explanation(restic: reason.text, exitCode: exitCode)
             return .failed(reason: why.words, details: why.details)
         }
         let reported =

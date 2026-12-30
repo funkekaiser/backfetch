@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -596,6 +597,28 @@ extension BackupJobTests {
         }
         #expect(status.lastAttempt?.outcome.withoutDetails == full)
         #expect(status.tidyUpProblem == RepositoryError.tooLittleSpace.description)
+    }
+
+    /// Above the margin, only the words of restic say that the disk is full, wherever they are. That makes room.
+    @Test func whatResticSaysAboutSpaceMakesRoom() throws {
+        try setUp()
+        let old = try makeHistory(old: [3, 3, 3])
+        let error =
+            #"Fatal: unable to save snapshot\nwrite /repo/data/a0/a01b: no space left on device"#
+        let script = """
+            if [ $command = backup ]; then
+              echo 'subprocess ssh: Authorized users only' >&2
+              printf '%s\n' '{"message_type":"exit_error","code":1,"message":"\(error)"}' >&2
+              exit 1
+            fi
+            """
+        // 2 MB have to stay free, and 3 MB are.
+        let used = Int64(try scratch.dataFiles().values.reduce(0, +))
+        let disk = madeUpDisk(size: 100_000_000, otherFiles: 97_000_000 - used)
+        let status = try backUp(0, script) { $0.diskSpace = disk }
+        #expect(status.lastAttempt?.outcome.withoutDetails == full)
+        #expect(try count("check") == 1 && count("forget") > 0)
+        #expect(try times().prefix(1) == old.suffix(2).prefix(1))
     }
 
     // MARK: - Size limit

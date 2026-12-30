@@ -39,7 +39,7 @@ struct BackupSettingsTests {
     }
 
     /// They must not look like settings without a destination.
-    @Test func settingsOfAnOlderVersionAreNotRead() throws {
+    @Test func settingsWithoutAListAreNotRead() throws {
         let url = try #require(
             Bundle.module.url(
                 forResource: "config-1", withExtension: "json", subdirectory: "Fixtures"))

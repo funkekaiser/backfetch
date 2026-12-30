@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Security
 import Synchronization
@@ -12,9 +13,11 @@ final class SetupFixture: Sendable {
     let secrets = LockableSecretStore()
     let store: JSONStore
     let disk: URL
+    let launchd: FakeLaunchd
 
     init() throws {
         scratch = try Scratch()
+        launchd = try FakeLaunchd(in: scratch)
         store = try JSONStore(folder: scratch.url.appending(path: "app"))
         disk = scratch.url.appending(path: "disk")
         for folder in ["disk", "home/Library"] {
@@ -38,6 +41,14 @@ final class SetupFixture: Sendable {
             cacheDirectory: scratch.url.appending(path: "cache"),
             home: scratch.path(of: "home"), questions: questions, limit: limit,
             refuseDiskInUse: allowsAnyDisk ? { @Sendable _ in } : nil, confirmOwner: confirmOwner)
+    }
+
+    /// The app with this setup, also as after a new start.
+    func backend(setup: Setup? = nil) -> LiveBackend {
+        LiveBackend(
+            root: store, secrets: secrets, restic: scratch.restic().executable,
+            cacheDirectory: scratch.url.appending(path: "cache"), launchJobs: launchd.jobs,
+            home: scratch.path(of: "home"), setup: setup ?? self.setup())
     }
 
     var savedKey: RecoveryKey {
@@ -195,9 +206,7 @@ struct SetupTests {
         let late = Task {
             try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
         }
-        while !FileManager.default.fileExists(atPath: began) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await waitUntil { FileManager.default.fileExists(atPath: began) }
         // As if a wrong one had been there until now, and was typed in again.
         try fixture.secrets.remove(SecretName.recoveryKey)
         try fixture.secrets.add(RecoveryKey.random().text, for: SecretName.recoveryKey)
@@ -875,7 +884,7 @@ struct ServerSetupTests {
     @Test func setsUpAServer() async throws {
         let ours = try SSHSetup(folder: fixture.store.folder).publicKey()
         try scratch.write(ours, to: "authorized")
-        let made = try runForDestinationTest(
+        let made = try runProgram(
             "/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", "host-key"],
             in: scratch.url)
         try #require(made.code == 0, "\(made.output)")
@@ -886,7 +895,7 @@ struct ServerSetupTests {
         let setup = fixture.setup()
         let keys = try await setup.sshKeys(host: "127.0.0.1", port: port)
         #expect(keys.ours == ours)
-        let shown = try runForDestinationTest(
+        let shown = try runProgram(
             "/usr/bin/ssh-keygen", ["-l", "-f", "host-key.pub"], in: scratch.url)
         #expect(shown.output.contains(keys.server.fingerprint))
 

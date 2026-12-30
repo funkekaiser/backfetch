@@ -98,8 +98,8 @@ struct ExplanationTests {
             + [
                 Explanation(restic: nil, exitCode: 1).words, Status.damageWarning,
                 Status.waitingForWiFi, Status.noTidyUpForWeeks,
+                DamagedSettings().description,
             ]
-            + [true, false].map { DamagedSettings(isOld: $0).description }
             + full.flatMap { [$0.cleanUpExplanation, $0.unfinishedCleanUpExplanation] }
         for text in texts { #expect(Explanation(text).sentencesInBrief <= 3, "\(text)") }
         for cause in KnownCause.allCases where cause != .damagedData {
@@ -213,9 +213,7 @@ struct ExplanationTests {
                 isICloudOnly: true, inode: 7))
         let plan = DownloadPlan(files: [large], freeSpace: 10_000_000_000)
         var finished = BackupReport(sources: ["/s"])
-        finished.record(
-            .summary(
-                .init(snapshotID: "abc", filesProcessed: 1, bytesProcessed: 1, bytesAdded: 1)))
+        finished.record(.summary(snapshotID: "abc"))
         guard case .incomplete(_, let absent) = finished.result(exitCode: 0) else {
             Issue.record("expected a missing source")
             return

@@ -247,9 +247,8 @@ final class VolumeContents: @unchecked Sendable {
                         old() ?? shouldStop()
                     }
                     progress.withLock { $0.time = .now }
-                    let (exit, lines) = try repository.output(
+                    try repository.run(
                         ["dump", "--no-lock", "--target", name.path, "--", snapshotID, path])
-                    try Repository.throwIfFailed(exit, lines)
                 }
                 isRight = Self.size(of: file) == node.entry.size
             } catch {
@@ -336,12 +335,11 @@ extension Repository {
         }
         let folder = split(first).folder
         try Self.withPatternFile(for: paths.map { "/" + split($0).name }, in: temporaryFolder) {
-            let (exit, lines) = try output(
+            _ = try run(
                 [
                     "restore", "--no-lock", "--exclude-xattr", "*", "--include-file", $0.path,
                     "--target", target.path, "--", "\(snapshotID):\(folder)",
-                ], timeLimit: timeLimit)
-            try Self.throwIfFailed(exit, lines)
+                ], timeLimit)
         }
     }
 }

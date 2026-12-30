@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -104,9 +105,9 @@ import Testing
         defer { mount.disconnect() }
         var restic = scratch.restic()
         restic.repository = mount.repository
-        #expect(Repository(restic: restic).isOnDisk)
+        #expect(Repository(restic: restic).folder == mount.backupFolder)
         restic.share = mount
-        #expect(!Repository(restic: restic).isOnDisk)
+        #expect(Repository(restic: restic).folder == nil)
     }
 
     // MARK: - Children
@@ -165,51 +166,44 @@ import Testing
         }
     }
 
-    /// Waits as long as it takes, up to a limit that only a broken program reaches.
-    private func wait(until isTrue: () -> Bool) {
-        let limit = ContinuousClock.now + .seconds(120)
-        while !isTrue(), ContinuousClock.now < limit { usleep(20_000) }
-        #expect(isTrue())
-    }
-
-    @Test func aServerThatAnswersIsAskedFromTimeToTime() {
+    @Test func aServerThatAnswersIsAskedFromTimeToTime() throws {
         var limits = ShareLimits()
         limits.betweenSigns = 0.2
         limits.slowSign = 600
         let watch = ShareWatch(limits: limits)
         let server = Server()
-        wait {
+        try blockUntil {
             #expect(!watch.isSilent { server.ask(limit: 0) })
             return server.asked >= 3
         }
         #expect(!watch.wasInterrupted)
     }
 
-    @Test func aSilentServerIsAskedOnlyOnceAndThenGivenUp() {
+    @Test func aSilentServerIsAskedOnlyOnceAndThenGivenUp() throws {
         var limits = ShareLimits()
         limits.betweenSigns = 0
         limits.noSign = 1
         let watch = ShareWatch(limits: limits)
         let server = Server()
         server.beSilent()
-        wait { watch.isSilent { server.ask(limit: 1) } }
+        try blockUntil { watch.isSilent { server.ask(limit: 1) } }
         #expect(server.asked == 1)
         #expect(watch.wasInterrupted)
     }
 
     /// Once macOS has noticed that a server hangs, it answers at once that there is no answer.
-    @Test func aServerWithoutAnswersForLongIsGivenUpAlsoIfThatIsSaidAtOnce() {
+    @Test func aServerWithoutAnswersForLongIsGivenUpAlsoIfThatIsSaidAtOnce() throws {
         var limits = ShareLimits()
         limits.betweenSigns = 0
         limits.noSign = 1
         let watch = ShareWatch(limits: limits)
         let start = SuspendingClock.now
-        wait { watch.isSilent { false } }
+        try blockUntil { watch.isSilent { false } }
         #expect(start.duration(to: .now) >= .seconds(1))
         #expect(watch.wasInterrupted)
     }
 
-    @Test func onlyAnswersMissedInARowCount() {
+    @Test func onlyAnswersMissedInARowCount() throws {
         var limits = ShareLimits()
         limits.betweenSigns = 0
         // Longer than even a busy Mac needs between two answers.
@@ -217,7 +211,7 @@ import Testing
         let watch = ShareWatch(limits: limits)
         let asked = Mutex(0)
         let start = SuspendingClock.now
-        wait {
+        try blockUntil {
             let isSilent = watch.isSilent {
                 asked.withLock { $0 += 1 }
                 return asked.withLock { $0 % 2 == 0 }
@@ -228,12 +222,12 @@ import Testing
         #expect(watch.wasInterrupted)
     }
 
-    @Test func aSlowAnswerIsAnInterruptionButNoEnd() {
+    @Test func aSlowAnswerIsAnInterruptionButNoEnd() throws {
         var limits = ShareLimits()
         limits.slowSign = 0
         let watch = ShareWatch(limits: limits)
         #expect(!watch.isSilent { true })
-        wait { watch.wasInterrupted }
+        try blockUntil { watch.wasInterrupted }
         #expect(!watch.isSilent { false })
     }
 

@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Testing
 
@@ -15,14 +16,7 @@ struct BrowsingTests {
 
     init() throws {
         test = try BackupJobTests()
-        var backend = LiveBackend(
-            root: test.root, secrets: test.secrets, restic: test.job.restic,
-            cacheDirectory: test.job.cacheDirectory,
-            launchJobs: LaunchJobs(
-                program: try test.scratch.fakeApp(),
-                folder: test.scratch.url.appending(path: "LaunchAgents"),
-                launchctl: try test.scratch.fakeRestic("exit 0").executable),
-            home: test.source, confirmOwner: {})
+        var backend = try test.backend()
         roomy = try Scratch(isOnStartupDisk: true)
         backend.volumes = roomy.url.appending(path: "volumes")
         backend.hidesVolumes = true
@@ -185,18 +179,5 @@ struct BrowsingTests {
         try Data("decrypted".utf8).write(to: old.appending(path: "file"))
         await backend.removeOldVolumes()
         #expect(try FileManager.default.contentsOfDirectory(atPath: backend.volumes.path) == [])
-    }
-}
-
-extension BackupLock {
-    /// While another program has the lock, as during a backup.
-    fileprivate static func held<Result>(
-        in store: JSONStore, _ body: () async throws -> Result
-    ) async throws -> Result {
-        let descriptor = open(
-            store.folder.appending(path: lockFile).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        defer { close(descriptor) }
-        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
-        return try await body()
     }
 }

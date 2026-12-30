@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -42,8 +43,7 @@ extension BackupJobTests {
             fi
             """)
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = evict
+        job.eviction = .standIn(evict)
         return job
     }
 
@@ -494,10 +494,9 @@ extension BackupJobTests {
 
     private func hdiutil(_ arguments: [String]) throws {
         // The password is only for this image. "-stdinpass" reads it from stdin.
-        let result = try runForDestinationTest(
-            "/bin/sh", ["-c", "printf secret | /usr/bin/hdiutil \"$@\"", "sh"] + arguments,
+        try output(
+            of: "/bin/sh", ["-c", "printf secret | /usr/bin/hdiutil \"$@\"", "sh"] + arguments,
             in: scratch.url)
-        guard result.code == 0 else { throw DestinationTestFailure(result.output) }
     }
 
     @Test func aRealEncryptedImageInUseIsNamedAndFineOnceItIsClosed() throws {

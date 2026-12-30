@@ -189,9 +189,9 @@ public final class BackupVolume: MountedBackups {
         do {
             var reading = repository
             reading.shouldStop = shouldStop
-            let (snapshots, areSomeUnreadable) = try reading.readableSnapshots()
+            let (snapshots, unreadable) = try reading.readableSnapshots()
             if VolumeLayout.moments(for: snapshots, timeZone: .current).isEmpty {
-                if areSomeUnreadable { throw UnreadableBackups(others: []) }
+                if !unreadable.isEmpty { throw UnreadableBackups(others: []) }
                 throw NoBackupsYet()
             }
 
@@ -238,7 +238,7 @@ public final class BackupVolume: MountedBackups {
             current.withLock {
                 // Unless it was ejected already.
                 if $0.server === server {
-                    $0.state = .mounted(folder.mountPoint, areSomeUnreadable: areSomeUnreadable)
+                    $0.state = .mounted(folder.mountPoint, areSomeUnreadable: !unreadable.isEmpty)
                 }
             }
             return folder.mountPoint
@@ -262,9 +262,7 @@ public final class BackupVolume: MountedBackups {
     static let reserve = 2 * BackupWatch.floor
 
     private static func usableSpace(at path: String) -> Int64 {
-        var info = statfs()
-        guard statfs(path, &info) == 0 else { return 0 }
-        return Int64(info.f_bavail) * Int64(info.f_bsize) - reserve
+        Volumes.space(at: path).map { $0.free - reserve } ?? 0
     }
 }
 

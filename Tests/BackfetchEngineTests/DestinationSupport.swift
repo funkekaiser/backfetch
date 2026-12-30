@@ -1,46 +1,9 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Testing
 
 @testable import BackfetchEngine
-
-struct DestinationTestFailure: Error {
-    var message: String
-    init(_ message: String) { self.message = message }
-}
-
-/// Runs a program to its end, or for at most 30 seconds. `output` has stdout and stderr together.
-@discardableResult
-func runForDestinationTest(
-    _ program: String, _ arguments: [String], in folder: URL, environment: [String: String] = [:],
-    input: String = ""
-) throws -> (code: Int32, output: String) {
-    let id = UUID().uuidString
-    let inputFile = folder.appending(path: ".in-\(id)")
-    let outputFile = folder.appending(path: ".out-\(id)")
-    try Data(input.utf8).write(to: inputFile)
-    try Data().write(to: outputFile)
-    defer {
-        try? FileManager.default.removeItem(at: inputFile)
-        try? FileManager.default.removeItem(at: outputFile)
-    }
-    let process = Process()
-    process.executableURL = URL(filePath: program)
-    process.arguments = arguments
-    process.currentDirectoryURL = folder
-    process.environment = environment
-    process.standardInput = try FileHandle(forReadingFrom: inputFile)
-    let output = try FileHandle(forWritingTo: outputFile)
-    process.standardOutput = output
-    process.standardError = output
-    try process.run()
-    // Only against hanging for ever: on a busy Mac, making a disk image can take more than half a minute.
-    let stop = DispatchWorkItem { process.terminate() }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 120, execute: stop)
-    defer { stop.cancel() }
-    process.waitUntilExit()
-    return (process.terminationStatus, try String(contentsOf: outputFile, encoding: .utf8))
-}
 
 extension Scratch {
     /// restic for a destination, prepared by the same code that a real backup uses.
@@ -159,7 +122,7 @@ final class DestinationTestServer {
             if let match = text.firstMatch(of: pattern) { return String(match.1) }
             Thread.sleep(forTimeInterval: 0.05)
         }
-        throw DestinationTestFailure("the server did not start")
+        throw ProgramFailure("the server did not start")
     }
 }
 
@@ -224,9 +187,7 @@ final class TestDisk {
     }
 
     private static func hdiutil(_ arguments: [String]) throws {
-        let result = try runForDestinationTest(
-            "/usr/bin/hdiutil", arguments, in: FileManager.default.temporaryDirectory)
-        guard result.code == 0 else { throw DestinationTestFailure(result.output) }
+        try output(of: "/usr/bin/hdiutil", arguments)
     }
 }
 
@@ -257,53 +218,4 @@ func fillDisk(with path: String) throws {
         sleep(1)
     }
     Issue.record("The disk never stayed full.")
-}
-
-/// On a busy Mac, macOS sometimes gives up connecting or removing a disk image. A disk that is not removed stays until the
-/// next restart. So this tries three times.
-func patiently<T>(_ body: () throws -> T) throws -> T {
-    for _ in 0..<2 {
-        if let result = try? body() { return result }
-        sleep(2)
-    }
-    return try body()
-}
-
-/// A disk in memory. Unlike an image in a file, macOS takes it for another disk.
-final class MemoryDisk: Sendable {
-    private let device: String
-    private let mountPoint: URL
-
-    /// Mounts a new one at this folder, which it creates.
-    init(at mountPoint: URL) throws {
-        self.mountPoint = mountPoint
-        try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
-        // 40 MB, in blocks of 512 bytes.
-        let output = try patiently {
-            try Self.run("/usr/bin/hdiutil", "attach", "-nomount", "ram://80000")
-        }
-        device = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
-        try Self.run("/sbin/newfs_hfs", "-v", "Test", device)
-        try mount()
-    }
-
-    deinit {
-        // Together, even with force, macOS often says that the disk is busy.
-        try? unmount()
-        _ = try? patiently { try Self.run("/usr/bin/hdiutil", "detach", "-force", device) }
-    }
-
-    func mount() throws {
-        try Self.run("/sbin/mount", "-t", "hfs", "-o", "nobrowse", device, mountPoint.path)
-    }
-
-    func unmount() throws { try Self.run("/sbin/umount", "-f", mountPoint.path) }
-
-    @discardableResult
-    private static func run(_ program: String, _ arguments: String...) throws -> String {
-        let result = try runForDestinationTest(
-            program, arguments, in: FileManager.default.temporaryDirectory)
-        guard result.code == 0 else { throw DestinationTestFailure(result.output) }
-        return result.output
-    }
 }

@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -11,40 +12,12 @@ import Testing
 struct DestinationListTests {
     private let fixture: SetupFixture
     private var scratch: Scratch { fixture.scratch }
-    private let launchctl: URL
-    private let app: URL
+    private var launchd: FakeLaunchd { fixture.launchd }
 
-    init() throws {
-        fixture = try SetupFixture()
-        // Fails if there is a file "refuse-<command>-<job>".
-        launchctl = try fixture.scratch.fakeRestic(
-            """
-            cd '\(fixture.scratch.url.path)'
-            for last; do :; done
-            job=$(basename "$last" .plist)
-            echo "$1 $job" >>calls
-            [ -f "refuse-$1-$job" ] && exit 5
-            case $1 in
-              print) [ -f "loaded-$job" ] || exit 113 ;;
-              bootout) [ -f "loaded-$job" ] || exit 3; rm "loaded-$job" ;;
-              bootstrap) touch "loaded-$job" ;;
-            esac
-            """
-        ).executable
-        app = try fixture.scratch.fakeApp()
-    }
+    init() throws { fixture = try SetupFixture() }
 
     /// Like starting the app again: nothing in memory is left.
-    private func open() -> LiveBackend {
-        LiveBackend(
-            root: fixture.store, secrets: fixture.secrets,
-            restic: scratch.restic().executable,
-            cacheDirectory: scratch.url.appending(path: "cache"),
-            launchJobs: LaunchJobs(
-                program: app, folder: scratch.url.appending(path: "LaunchAgents"),
-                launchctl: launchctl),
-            home: scratch.path(of: "home"), setup: fixture.setup())
-    }
+    private func open() -> LiveBackend { fixture.backend() }
 
     private func disk(_ number: Int) -> URL { scratch.url.appending(path: "disk \(number)") }
 
@@ -64,25 +37,13 @@ struct DestinationListTests {
 
     private func label(_ id: UUID) -> String { "app.backfetch.job.\(id.uuidString)" }
 
-    private func refuse(_ command: String, _ id: UUID, _ isRefused: Bool = true) throws {
-        let name = "refuse-\(command)-\(label(id))"
-        if isRefused {
-            try scratch.write("", to: name)
-        } else {
-            try FileManager.default.removeItem(atPath: scratch.path(of: name))
-        }
-    }
-
-    private func calls(_ command: String) throws -> [String] {
-        try String(contentsOfFile: scratch.path(of: "calls"), encoding: .utf8)
-            .split(separator: "\n").filter { $0.hasPrefix(command) }.map(String.init)
-    }
-
-    /// The jobs that launchd has.
-    private func loaded() throws -> Set<String> {
-        Set(
-            try FileManager.default.contentsOfDirectory(atPath: scratch.url.path)
-                .filter { $0.hasPrefix("loaded-") }.map { String($0.dropFirst(7)) })
+    private func expectOneCall(
+        _ command: String, _ label: String, _ location: SourceLocation = #_sourceLocation
+    ) {
+        let calls = launchd.calls(of: command)
+        #expect(
+            calls.count == 1 && calls.first?.hasSuffix("/" + label) == true,
+            sourceLocation: location)
     }
 
     /// The files for launchd, without that for opening at login.
@@ -97,7 +58,7 @@ struct DestinationListTests {
         _ ids: [UUID], _ location: SourceLocation = #_sourceLocation
     ) throws {
         let labels = Set(ids.map(label))
-        #expect(try loaded() == labels && files() == labels, sourceLocation: location)
+        #expect(try launchd.loaded() == labels && files() == labels, sourceLocation: location)
     }
 
     /// What the app does every hour. Each problem stays with its part.
@@ -160,7 +121,7 @@ struct DestinationListTests {
         }
         await #expect(throws: TurnedOff.self) { try await add(2) }
         #expect(!FileManager.default.fileExists(atPath: disk(2).path))
-        #expect(try listed().count == 1 && loaded().isEmpty)
+        #expect(try listed().count == 1 && launchd.loaded().isEmpty)
     }
 
     /// Until its first backup is finished, a repository is as empty as that of a setup that was broken off, and it opens
@@ -288,14 +249,12 @@ struct DestinationListTests {
     @Test func withoutItsJobTheNewDestinationIsThereAndSaysSo() async throws {
         try await add(0)
         // Launchd refuses everything new, whatever its name is.
-        let working = try String(contentsOf: launchctl, encoding: .utf8)
-        try working.replacingOccurrences(of: "bootstrap) touch", with: "bootstrap) exit 5; touch")
-            .write(to: launchctl, atomically: false, encoding: .utf8)
+        try launchd.answer("bootstrap")
         let off = await #expect(throws: HourlyBackupsOff.self) { try await add(1) }
         #expect(off?.reason == LaunchProblem.notTurnedOn(5).description)
         #expect(try off?.destination == listed().last && listed().count == 2)
-        #expect(try loaded().count == 1)
-        try working.write(to: launchctl, atomically: false, encoding: .utf8)
+        #expect(try launchd.loaded().count == 1)
+        try launchd.workAgain("bootstrap")
         try await repair()
         try expectJobs(listed())
     }
@@ -318,11 +277,11 @@ struct DestinationListTests {
 
         switch broken {
         case .atTheJob:
-            try refuse("bootout", id)
+            try launchd.answer("bootout", for: label(id))
             await #expect(throws: LaunchProblem.self) { try await open().remove(id) }
-            try refuse("bootout", id, false)
+            try launchd.workAgain("bootout", for: label(id))
         case .whileItStillRuns:
-            try await BackupLock.running(in: fixture.saved.createStore(of: id)) {
+            try await BackupLock.held(in: fixture.saved.createStore(of: id)) {
                 await #expect(throws: BackupLock.Busy.self) { try await open().remove(id) }
             }
         case .never: break
@@ -396,7 +355,9 @@ struct DestinationListTests {
 
     // MARK: - Damaged settings
 
-    @Test(arguments: ["damaged", "{}", nil])
+    @Test(arguments: [
+        "damaged", "{}", #"{"destination":{},"host":"a","repositoryID":"abc","sources":[]}"#, nil,
+    ])
     func damagedSettingsAreNeverNotSetUp(content: String?) async throws {
         let ids = try await addThree()
         for id in ids { _ = try fixture.saved.createStore(of: id) }
@@ -431,35 +392,6 @@ struct DestinationListTests {
         let kept = try FileManager.default.contentsOfDirectory(atPath: fixture.store.folder.path)
             .filter { $0.contains("unreadable") }
         #expect(kept.count == (content == nil ? 0 : 1))
-    }
-
-    /// Of a version with fixed places. Its jobs would fail every hour, and nothing would remove them.
-    @Test func settingsOfAnOlderVersionAskForSetupAndItsJobsGo() async throws {
-        let old = ["app.backfetch.job", "app.backfetch.job.second"]
-        for label in old {
-            try scratch.write("x", to: "LaunchAgents/\(label).plist")
-            try scratch.write("", to: "loaded-\(label)")
-        }
-        let file = #"{"destination":{},"host":"a","repositoryID":"abc","sources":[]}"#
-        try Data(file.utf8).write(to: fixture.store.folder.appending(path: FileName.config))
-        await #expect(throws: DamagedSettings(isOld: true)) { try await open().settings() }
-        #expect(DamagedSettings(isOld: true).description != DamagedSettings().description)
-        await #expect(throws: DamagedSettings(isOld: true)) {
-            try await open().repairSharedParts()
-        }
-        #expect(try loaded().isEmpty && files().isEmpty)
-        // Nothing else is touched.
-        #expect(
-            try String(
-                contentsOf: fixture.store.folder.appending(path: FileName.config), encoding: .utf8)
-                == file)
-
-        for label in old {
-            try scratch.write("x", to: "LaunchAgents/\(label).plist")
-            try scratch.write("", to: "loaded-\(label)")
-        }
-        let new = try await add(0)
-        try expectJobs([new])
     }
 
     // MARK: - The key
@@ -549,15 +481,15 @@ struct DestinationListTests {
         let stores = try ids.map { try fixture.saved.createStore(of: $0) }
         try await open().destination(ids[1]).backUpNow()
         #expect(try stores.map { try BackupRequest.take(from: $0) } == [false, true, false])
-        #expect(try calls("kickstart") == ["kickstart \(label(ids[1]))"])
+        expectOneCall("kickstart", label(ids[1]))
         // While one has a backup, another can be asked for one, and be stopped.
-        try await BackupLock.running(in: stores[0]) {
+        try await BackupLock.held(in: stores[0]) {
             #expect(try await open().destination(ids[0]).situation() == .running(nil, Status()))
             #expect(try await open().destination(ids[1]).situation() == .idle(Status()))
             try await open().destination(ids[1]).backUpNow()
         }
         try await open().destination(ids[1]).stop()
-        #expect(try calls("kill") == ["kill \(label(ids[1]))"])
+        expectOneCall("kill", label(ids[1]))
         await #expect(throws: UnknownDestination()) {
             try await open().destination(UUID()).backUpNow()
         }
@@ -568,11 +500,11 @@ struct DestinationListTests {
     func whatLaunchdRefusesForOneIsDoneForTheOthers(number: Int) async throws {
         let ids = try await addThree()
         let refused = ids[number]
-        try refuse("bootout", refused)
+        try launchd.answer("bootout", for: label(refused))
         await #expect(throws: LaunchProblem.notTurnedOff(5)) { try await open().turnOff() }
-        #expect(try loaded() == [label(refused)])
+        #expect(try launchd.loaded() == [label(refused)])
         #expect(try await open().settings()?.isTurnedOff == true)
-        try refuse("bootout", refused, false)
+        try launchd.workAgain("bootout", for: label(refused))
         try await repair()
         try expectJobs([])
         for id in ids {
@@ -583,9 +515,9 @@ struct DestinationListTests {
         }
 
         // The same when turning on.
-        try refuse("bootstrap", refused)
+        try launchd.answer("bootstrap", for: label(refused))
         await #expect(throws: LaunchProblem.notTurnedOn(5)) { try await open().turnOn() }
-        #expect(try loaded() == Set(ids.filter { $0 != refused }.map(label)))
+        #expect(try launchd.loaded() == Set(ids.filter { $0 != refused }.map(label)))
 
         // And in the hourly repair, which tells whose job it is.
         for id in ids { try open().launchJobs.remove(id) }
@@ -599,8 +531,8 @@ struct DestinationListTests {
                 try await destination.repairBackgroundJob()
             }
         }
-        #expect(try loaded() == Set(ids.filter { $0 != refused }.map(label)))
-        try refuse("bootstrap", refused, false)
+        #expect(try launchd.loaded() == Set(ids.filter { $0 != refused }.map(label)))
+        try launchd.workAgain("bootstrap", for: label(refused))
         try await repair()
         try expectJobs(ids)
     }

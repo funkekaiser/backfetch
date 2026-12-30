@@ -42,7 +42,38 @@ struct ResticFailureTests {
             #"{"message_type":"exit_error","code":1,"message":"Fatal: ssh command exited: exit status 255"}"#
         #expect(
             ResticFailure.reason(in: [greeting, closed, broken])
-                == "Connection to example.org closed by remote host.")
+                == "Connection to example.org closed by remote host.\nssh command exited: exit status 255"
+        )
+        let killed =
+            #"{"message_type":"exit_error","code":1,"message":"Fatal: unable to save snapshot: ssh command exited: signal: killed"}"#
+        #expect(
+            ResticFailure.reason(in: [greeting, killed])
+                == "Authorized users only\nunable to save snapshot: ssh command exited: signal: killed"
+        )
+    }
+
+    /// Without a connection, restic always ends with the same words. They only count if ssh does not say more.
+    @Test func sshKnowsBestWhyThereIsNoConnection() {
+        let final =
+            #"{"message_type":"exit_error","code":1,"message":"Fatal: unable to open repository at sftp:x: unable to start the sftp session, error: unexpected EOF"}"#
+        let refused = "me@example.org: Permission denied (publickey)."
+        #expect(ResticFailure.reason(in: ["subprocess ssh: " + refused, final]) == refused)
+        let closed = ResticFailure.reason(
+            in: ["subprocess ssh: Connection closed by 127.0.0.1 port 22", final])
+        #expect(closed?.hasPrefix("Connection closed by 127.0.0.1 port 22\n") == true)
+        #expect(closed.flatMap { KnownCause(in: $0) } == .noSession)
+    }
+
+    /// Whichever of the two names a cause that we know is enough, and what restic says comes first.
+    @Test(arguments: [
+        "ssh command exited: write /tmp/x: no space left on device",
+        "unable to open repository at sftp:x: write /tmp/x: no space left on device",
+    ])
+    func aKnownCauseInTheFinalErrorComesFirst(final: String) {
+        for output in ["Authorized users only", "Host key verification failed."] {
+            #expect(
+                ResticFailure.reason(in: ["subprocess ssh: " + output, "Fatal: " + final]) == final)
+        }
     }
 
     @Test func afterATimeoutTheLastAttemptSaysWhy() {

@@ -29,6 +29,9 @@ final class VolumeNode: @unchecked Sendable {
     /// The full path in the snapshot. Nil if it is no valid text, so that restic cannot be asked for it.
     let path: String?
 
+    /// Which moment the folder of a time stands for: ``VolumeLayout/Moment/id``.
+    var momentID: String?
+
     // For a folder.
     var contents = Contents.ours
     var isLoading = false

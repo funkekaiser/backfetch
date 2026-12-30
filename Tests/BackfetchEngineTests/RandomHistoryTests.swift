@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -225,8 +226,7 @@ private final class RandomHistory {
             ).executable,
             cacheDirectory: scratch.url.appending(path: "cache"), home: scratch.path(of: "home"))
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { _ in }
+        job.eviction = .standIn()
         // In the past, all files are newer than the last backup, and are read again each time. In the
         // future, none is.
         realTime = Date(
@@ -860,7 +860,7 @@ private final class RandomHistory {
         let (code, lines) = try run([
             "restore", id, "--no-lock", "--target", scratch.path(of: target),
         ])
-        try runForDestinationTest(
+        try runProgram(
             "/bin/chmod", ["-R", "u+rwX", scratch.path(of: target)], in: scratch.url)
         try require(code == 0, "\(id) cannot be restored: \(lines.suffix(10))")
         let root = scratch.path(of: target) + scratch.url.path

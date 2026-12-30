@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -48,6 +49,8 @@ extension BackupJobTests {
         // An error is an answer too.
         let locked = scratch.path(of: "locked")
         try #require(mkdir(locked, 0) == 0)
+        // Otherwise the scratch folder cannot be removed.
+        defer { chmod(locked, 0o700) }
         for path in [source, locked, scratch.path(of: "gone")] {
             try questions.check(path, shouldStop: { nil })
         }
@@ -308,10 +311,8 @@ extension BackupJobTests {
     @Test func aStopDoesNotWaitForEvictions() throws {
         let paths = (0..<20).map { "file \($0)" }
         for path in paths { try scratch.createICloudOnlyFile(path) }
-        var eviction = Eviction()
-        eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
         let end = DispatchSemaphore(value: 0)
-        eviction.evict = { _ in
+        let eviction = Eviction.standIn { _ in
             end.wait()
             end.signal()
         }

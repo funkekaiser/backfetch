@@ -1,3 +1,4 @@
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -64,7 +65,7 @@ final class SambaServer: Sendable {
         let limit = ContinuousClock.now + .seconds(60)
         while !isListening {
             guard !process.waitForExit(seconds: 0.1), ContinuousClock.now < limit else {
-                throw DestinationTestFailure("Samba did not start")
+                throw ProgramFailure("Samba did not start")
             }
         }
     }
@@ -184,9 +185,8 @@ final class SambaServer: Sendable {
     }
 
     private func run(_ program: String, _ arguments: [String], input: String = "") throws {
-        let result = try runForDestinationTest(
-            program, arguments, in: folder, environment: ["HOME": folder.path], input: input)
-        guard result.code == 0 else { throw DestinationTestFailure(result.output) }
+        try output(
+            of: program, arguments, in: folder, environment: ["HOME": folder.path], input: input)
     }
 
     private static func address(port: Int) -> sockaddr_in {

@@ -1,3 +1,4 @@
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -165,17 +166,8 @@ struct BackupLockTests {
 
     /// However a program ends, the next one can go on at once.
     @Test func aKilledProgramLetsGoOfItsTurn() throws {
-        let path = scratch.url.appending(path: BackupLock.turnFile).path
-        let ready = scratch.url.appending(path: "ready").path
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/perl")
-        process.arguments = [
-            "-e",
-            "use Fcntl ':flock'; open(F, '>>', $ARGV[0]); flock(F, LOCK_EX); open(R, '>', $ARGV[1]); close(R); sleep",
-            path, ready,
-        ]
-        try process.run()
-        while !FileManager.default.fileExists(atPath: ready) { usleep(20_000) }
+        let process = try startProcess(
+            thatLocks: scratch.url.appending(path: BackupLock.turnFile))
         #expect(try turn(shouldStop: { "busy" }, {}) == nil)
         kill(process.processIdentifier, SIGKILL)
         process.waitUntilExit()

@@ -1,3 +1,5 @@
+import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Security
 import Synchronization
@@ -59,6 +61,32 @@ struct SecretStoreTests {
         #expect(query[kSecAttrSynchronizable] == nil)
         let other = KeychainStore(service: "app.backfetch.other").query(for: "a")
         #expect(other[kSecAttrService] as? String == "app.backfetch.other")
+    }
+
+    /// Under another name, a later version would not find the key of the backups any more. Never change them.
+    @Test func theNamesOfTheSecretsStayTheSame() throws {
+        let id = UUID()
+        let store = InMemorySecretStore()
+        let entries = store.entries(of: id)
+        for account in [SecretName.recoveryKey, SecretName.s3KeyID, SecretName.s3Secret] {
+            try entries.add("value of \(account)", for: account)
+        }
+        #expect(try store.secret(for: "recovery-key") == "value of recovery-key")
+        for account in ["s3-access-key-id", "s3-secret-access-key"] {
+            #expect(try store.secret(for: "\(account)-\(id.uuidString)") == "value of \(account)")
+        }
+    }
+
+    /// The same for the files, whose contents are in `SavedFilesTests` of Core.
+    @Test func theNamesOfTheSavedFilesStayTheSame() throws {
+        let scratch = try Scratch()
+        let id = UUID()
+        let saved = SavedSettings(root: try JSONStore(folder: scratch.url))
+        try saved.save(.init(host: "mac", selection: .init()))
+        try saved.createStore(of: id).write(Status(), to: FileName.status)
+        for path in ["config.json", "destinations/\(id.uuidString)/status.json"] {
+            #expect(FileManager.default.fileExists(atPath: scratch.path(of: path)), "\(path)")
+        }
     }
 
     @Test func failuresSayWhatToDo() {

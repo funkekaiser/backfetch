@@ -37,10 +37,7 @@ struct BackupMessageTests {
             {"message_type":"summary","total_files_processed":1,"total_bytes_processed":2,\
             "data_added":3,"snapshot_id":""}
             """
-        #expect(
-            BackupMessage(line: line)
-                == .summary(
-                    .init(snapshotID: nil, filesProcessed: 1, bytesProcessed: 2, bytesAdded: 3)))
+        #expect(BackupMessage(line: line) == .summary(snapshotID: nil))
     }
 
     @Test func aDryRunHasNoSnapshot() {
@@ -48,10 +45,7 @@ struct BackupMessageTests {
             {"message_type":"summary","dry_run":true,"total_files_processed":1,\
             "total_bytes_processed":2,"data_added":3,"snapshot_id":"abc"}
             """
-        #expect(
-            BackupMessage(line: line)
-                == .summary(
-                    .init(snapshotID: nil, filesProcessed: 1, bytesProcessed: 2, bytesAdded: 3)))
+        #expect(BackupMessage(line: line) == .summary(snapshotID: nil))
     }
 
     @Test func tellsScanErrorsFromBackupErrors() {
@@ -62,8 +56,11 @@ struct BackupMessageTests {
         #expect(BackupMessage(line: line("archival")) == .itemError(path: "/a", reason: "no"))
     }
 
-    @Test func anErrorItCannotReadIsStillAnError() {
-        let line = #"{"message_type":"error","item":"/a"}"#
+    @Test(arguments: [
+        #"{"message_type":"error","item":"/a"}"#,
+        #"{"message_type":"error","action":7,"error":{"message":7},"item":"/a"}"#,
+    ])
+    func anErrorItCannotReadIsStillAnError(line: String) {
         #expect(BackupMessage(line: line) == .itemError(path: nil, reason: line))
     }
 

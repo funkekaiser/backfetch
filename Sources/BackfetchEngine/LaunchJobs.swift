@@ -75,16 +75,11 @@ public struct LaunchJobs: Sendable {
         try file.get()
     }
 
-    /// Removes the jobs that belong to no destination in the list, also those of older versions, which had other names.
-    /// Each is tried, whatever goes wrong with the others.
-    ///
-    /// - Parameter listed: nil if the list cannot be read. Then only those of older versions go.
-    func removeOthers(than listed: [UUID]?) throws {
-        let kept = listed.map { Set($0.map(label)) }
-        let results = try installed().map { label in
+    /// Removes the jobs that belong to no destination in the list. Each is tried, whatever goes wrong with the others.
+    func removeOthers(than listed: [UUID]) throws {
+        let kept = Set(listed.map(label))
+        let results = try installed().filter { !kept.contains($0) }.map { label in
             Result {
-                let isOld = UUID(uuidString: String(label.dropFirst("\(name).job.".count))) == nil
-                if kept.map({ $0.contains(label) }) ?? !isOld { return }
                 // The file last. It is all that tells the next try about the job.
                 try unload(label)
                 try removeFile(label)
@@ -102,7 +97,7 @@ public struct LaunchJobs: Sendable {
             return []
         }
         return files.filter { $0.hasSuffix(".plist") }.map { String($0.dropLast(".plist".count)) }
-            .filter { $0 == "\(name).job" || $0.hasPrefix("\(name).job.") }
+            .filter { $0.hasPrefix("\(name).job.") }
     }
 
     /// Turns on or off that the app opens at login. The hourly backups do not depend on it.

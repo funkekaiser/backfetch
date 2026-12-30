@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -31,6 +32,15 @@ struct BackupJobTests {
         BackupJob(
             root: root, id: id, secrets: secrets, restic: scratch.restic().executable,
             cacheDirectory: scratch.url.appending(path: "cache"), home: source)
+    }
+
+    /// The app for the same settings, with a made-up launchd.
+    func backend(restic: URL? = nil, launchd: FakeLaunchd? = nil) throws -> LiveBackend {
+        LiveBackend(
+            root: root, secrets: secrets, restic: restic ?? job.restic,
+            cacheDirectory: job.cacheDirectory,
+            launchJobs: try (launchd ?? FakeLaunchd(in: scratch)).jobs, home: source,
+            confirmOwner: {})
     }
 
     /// Does what setup will do, and returns the repository.
@@ -351,9 +361,7 @@ struct BackupJobTests {
         let evicted = Mutex<Set<String>>([])
         var job = job
         job.iCloud = .standIn
-        // Nothing has this flag, so every file looks as if it had just been downloaded.
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { url in _ = evicted.withLock { $0.insert(url.path) } }
+        job.eviction = .standIn { url in _ = evicted.withLock { $0.insert(url.path) } }
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
         #expect(evicted.withLock { $0 } == [scratch.path(of: "source/cloud.txt")])
     }
@@ -364,8 +372,7 @@ struct BackupJobTests {
         let evicted = Mutex<[String]>([])
         var job = job
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { url in evicted.withLock { $0.append(url.path) } }
+        job.eviction = .standIn { url in evicted.withLock { $0.append(url.path) } }
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
         #expect(evicted.withLock { $0.count } == 1)
         // Unchanged now, so restic does not read it.
@@ -482,8 +489,7 @@ struct BackupJobTests {
         let read = Mutex(0)
         var job = job
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { _ in read.withLock { $0 += 1 } }
+        job.eviction = .standIn { _ in read.withLock { $0 += 1 } }
         for _ in 1...2 { _ = try job.run() }
         let id = try repository.snapshots().sorted { $0.time < $1.time }[index].id
         let file = scratch.path(of: "repo/snapshots/\(id)")
@@ -551,10 +557,8 @@ struct BackupJobTests {
     @Test func goesOnWithoutEvictingIfThatHangs() throws {
         let paths = (0..<20).map { "file \($0)" }
         for path in paths { try scratch.createICloudOnlyFile(path) }
-        var eviction = Eviction()
-        eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
         let end = DispatchSemaphore(value: 0)
-        eviction.evict = { _ in
+        let eviction = Eviction.standIn { _ in
             end.wait()
             end.signal()
         }

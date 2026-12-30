@@ -1,40 +1,12 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
 
 @testable import BackfetchEngine
 
-/// A temporary folder that disappears with the test.
-final class Scratch: Sendable {
-    let url: URL
-
-    init(isOnStartupDisk: Bool = false) throws {
-        // scripts/test.sh makes a disk in memory for them.
-        let disk = ProcessInfo.processInfo.environment["TEST_DISK"].map { URL(filePath: $0) }
-        let parent = isOnStartupDisk ? nil : disk
-        url = (parent ?? FileManager.default.temporaryDirectory)
-            .appending(path: "backfetch-test-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    }
-
-    deinit {
-        // What a shared folder leaves is protected.
-        let shares = url.appending(path: "shares")
-        for path in (try? FileManager.default.subpathsOfDirectory(atPath: shares.path)) ?? []
-        where path.hasSuffix("/mount") {
-            chmod(shares.appending(path: path).deletingLastPathComponent().path, 0o700)
-        }
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    func write(_ text: String, to path: String) throws {
-        let file = url.appending(path: path)
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: file)
-    }
-
+extension Scratch {
     /// An empty program in an app of its own. Returns the program.
     func fakeApp(in folder: String = "Applications") throws -> URL {
         let program = "\(folder)/Backfetch.app/Contents/MacOS/Backfetch"
@@ -51,34 +23,13 @@ final class Scratch: Sendable {
         return runner(root.appending(path: "vendor/restic/restic"), password: password)
     }
 
-    /// Puts an empty repository in this folder. restic opens it in milliseconds, instead of spending half a
-    /// second of computing time on the password each time. The password is "test-password" or
-    /// ``quickRecoveryKey``.
-    func createQuickRepository(at path: String? = nil) throws {
-        let fixture = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "Fixtures/quick-repository")
-        // A test may have mounted a disk there.
-        let repo = path.map { URL(filePath: $0) } ?? url.appending(path: "repo")
-        for folder in ["data", "index", "locks", "snapshots"] {
-            try FileManager.default.createDirectory(
-                at: repo.appending(path: folder), withIntermediateDirectories: true)
-        }
-        for item in ["config", "keys"] {
-            try FileManager.default.copyItem(
-                at: fixture.appending(path: item), to: repo.appending(path: item))
-        }
-    }
-
     static func quickRecoveryKey() throws -> RecoveryKey {
         try RecoveryKey(typed: String(repeating: "test", count: 10))
     }
 
     /// A runner for a shell script that stands in for restic.
     func fakeRestic(_ script: String) throws -> ResticRunner {
-        try write("#!/bin/sh\n" + script, to: "fake-restic")
-        let file = url.appending(path: "fake-restic")
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-        return runner(file, password: "test-password")
+        runner(try writeScript(script, to: "fake-restic"), password: "test-password")
     }
 
     /// The real restic behind a shell script that can step in. `$command` is restic's command, and
@@ -100,21 +51,6 @@ final class Scratch: Sendable {
     func calls(of command: String) throws -> Int {
         try String(contentsOf: url.appending(path: "calls"), encoding: .utf8)
             .split(separator: "\n").count { $0 == command }
-    }
-
-    /// Cannot be compressed or deduplicated.
-    func writeRandomFile(_ path: String, megabytes: Int) throws {
-        let random = try #require(FileHandle(forReadingAtPath: "/dev/urandom"))
-        try #require(try random.read(upToCount: megabytes * 1_000_000))
-            .write(to: url.appending(path: path))
-    }
-
-    /// Creates a file that takes no space on the disk but a while to read: restic manages a few
-    /// gigabytes per second at most.
-    func createSparseFile(_ path: String, gigabytes: Int) throws {
-        let file = url.appending(path: path)
-        try #require(FileManager.default.createFile(atPath: file.path, contents: nil))
-        try #require(truncate(file.path, off_t(gigabytes) * 1_000_000_000) == 0)
     }
 
     /// The files in the repository that contain the saved data, with their sizes.

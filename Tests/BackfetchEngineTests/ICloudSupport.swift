@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Darwin
 import Foundation
 
@@ -9,6 +10,16 @@ let iCloudStandInFlag = UInt32(UF_NODUMP)
 
 extension FileSystem {
     static let standIn = FileSystem(iCloudOnlyFlag: iCloudStandInFlag)
+}
+
+extension Eviction {
+    /// Every file looks as if it had just been downloaded, because nothing has the flag that this one looks for.
+    static func standIn(_ evict: @escaping @Sendable (URL) throws -> Void = { _ in }) -> Self {
+        var eviction = Self()
+        eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
+        eviction.evict = evict
+        return eviction
+    }
 }
 
 extension Scratch {
@@ -32,8 +43,6 @@ extension Scratch {
             throw POSIXFailure("chflags")
         }
     }
-
-    func path(of path: String) -> String { url.path + "/" + path }
 
     /// Scans this folder, or the given ones in it.
     func scan(

@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -161,6 +162,18 @@ struct VolumeTests {
         }
     }
 
+    /// The log of the system is open to others, and restic names files.
+    @Test(arguments: [
+        (RepositoryError.restic(.other(1), reason: "secret.txt"), "restic: other(1)"),
+        (.restic(.stopped, reason: "secret.txt"), "restic: stopped"),
+        (.noAnswer(reason: "secret.txt"), "no answer"),
+        (.unexpectedOutput("secret.txt"), "unexpected output"),
+        (.damaged("secret.txt"), "RepositoryError"),
+    ])
+    func publiclyOnlyTheKindOfAFailureIsLogged(error: RepositoryError, kind: String) {
+        #expect(VolumeRepository.kind(of: error) == kind)
+    }
+
     /// macOS asks for a long list in hundreds of parts, and everything else waits while one is made.
     @Test func makesTheListOfAFolderOnlyOnce() {
         let folder = VolumeNode(
@@ -265,7 +278,7 @@ struct VolumeTests {
         let result = try Tool.run(
             URL(filePath: "/usr/sbin/diskutil"), ["unmount", folder.path], timeout: 60)
         #expect(result.code == 0, "\(result.output) \(result.errors)")
-        try await wait { volume.state == .stopped }
+        try await waitUntil(seconds: 60) { volume.state == .stopped }
         #expect(try backups.leftovers() == [])
         // And once more.
         try await backups.withVolume(volume) { _, folder in
@@ -401,7 +414,7 @@ struct VolumeTests {
             isEnded.withLock { $0 = true }
         }
         do {
-            try await wait { isEnded.withLock { $0 } }
+            try await waitUntil(seconds: 60) { isEnded.withLock { $0 } }
         } catch {
             shutdown(client, SHUT_RDWR)
             throw error
@@ -602,7 +615,7 @@ struct VolumeTests {
                 }
                 result.withLock { $0 = code }
             }
-            try await wait(seconds: 150) { result.withLock { $0 != nil } }
+            try await waitUntil(seconds: 150) { result.withLock { $0 != nil } }
             #expect(result.withLock { $0 } == EIO)
             #expect(volume.state == .mounted(folder, areSomeUnreadable: false))
         }
@@ -661,11 +674,11 @@ struct VolumeTests {
             try backups.repository.label(snapshotID: id, with: "complete")
             try backups.backUp("2026-12-29 12:00:00")
             // macOS itself remembers a list for up to a minute.
-            try await wait(seconds: 120) {
+            try await waitUntil(seconds: 120) {
                 try MadeUpBackups.names(in: volume) == ["2026-12-01", "2026-12-29"]
             }
             let old = volume.appending(path: "2026-12-01")
-            try await wait(seconds: 120) {
+            try await waitUntil(seconds: 120) {
                 try MadeUpBackups.names(in: old).allSatisfy { !$0.contains("incomplete") }
             }
             let time = try #require(try MadeUpBackups.names(in: old).first)
@@ -724,7 +737,7 @@ struct VolumeTests {
             open(home.appending(path: "Documents/a.txt").path, O_RDONLY)
         }
         let hangs = backups.scratch.url.appending(path: "hangs").path
-        try await wait { FileManager.default.fileExists(atPath: hangs) }
+        try await waitUntil { FileManager.default.fileExists(atPath: hangs) }
         // Everything else still works.
         #expect(try MadeUpBackups.names(in: folder).count == 1)
         try await volume.stop()
@@ -746,7 +759,7 @@ struct VolumeTests {
             .appending(path: "Home Folder/Documents/large")
         async let result = onOwnThread { _ in (try? readFile(large)) == nil }
         let hangs = backups.scratch.url.appending(path: "hangs").path
-        try await wait { FileManager.default.fileExists(atPath: hangs) }
+        try await waitUntil { FileManager.default.fileExists(atPath: hangs) }
         for _ in 1...2 {
             let start = ContinuousClock.now
             await #expect(throws: BackupsInUse.self) { try await volume.eject() }
@@ -774,7 +787,7 @@ struct VolumeTests {
                 try FileManager.default.removeItem(at: file)
                 try Data("damaged".utf8).write(to: file)
                 try? FileManager.default.removeItem(at: backups.runner.cacheDirectory)
-                try await wait(seconds: 150) {
+                try await waitUntil(seconds: 150) {
                     _ = try MadeUpBackups.names(in: folder)
                     return volume.areSomeDamaged
                 }
@@ -788,7 +801,7 @@ struct VolumeTests {
             // One that was removed on purpose does.
             try FileManager.default.removeItem(
                 at: backups.scratch.url.appending(path: "repo/snapshots/\(ids[0])"))
-            try await wait(seconds: 150) { try MadeUpBackups.names(in: folder) == [days[1]] }
+            try await waitUntil(seconds: 150) { try MadeUpBackups.names(in: folder) == [days[1]] }
         }
     }
 
@@ -834,8 +847,8 @@ struct VolumeTests {
         func hasFailed() -> Bool {
             if case .failed = tree.load(time) { true } else { false }
         }
-        try await wait { jobs.lock.withLock { hasFailed() } }
-        try await wait {
+        try await waitUntil(seconds: 60) { jobs.lock.withLock { hasFailed() } }
+        try await waitUntil(seconds: 60) {
             jobs.lock.withLock {
                 tree.updateListIfNeeded(isShown: true)
                 return !time.name.contains(Data("incomplete".utf8))
@@ -854,16 +867,6 @@ struct VolumeTests {
         await #expect(throws: RepositoryError.self) { try await volume.start() }
         #expect(volume.state == .stopped)
         #expect(!FileManager.default.fileExists(atPath: backups.volumes.path))
-    }
-
-    private func wait(
-        seconds: TimeInterval = 60, until isTrue: () throws -> Bool
-    ) async throws {
-        let limit = Date.now + seconds
-        while try !isTrue() {
-            try #require(Date.now < limit, "it did not happen in time")
-            try await Task.sleep(for: .milliseconds(100))
-        }
     }
 }
 

@@ -335,7 +335,7 @@ public struct Repository: Sendable {
     // MARK: - Running restic
 
     /// Whether the repository is in a folder of this Mac, and not on a server.
-    var isOnDisk: Bool { restic.repository.hasPrefix("local:") }
+    var isOnDisk: Bool { restic.share == nil && restic.repository.hasPrefix("local:") }
 
     /// Whether the repository is in a folder that we can read but not change. restic would not say
     /// so, but keep trying for 15 minutes to create a lock there.

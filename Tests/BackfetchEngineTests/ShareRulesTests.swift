@@ -98,6 +98,17 @@ import Testing
         #expect(!place.hasPrefix(FileManager.default.temporaryDirectory.path))
     }
 
+    /// Its address looks like one of a disk, but other Macs can use it at the same time.
+    @Test func aShareIsNoDisk() throws {
+        let mount = try ShareMount(share: share, in: parent, limits: limits)
+        defer { mount.disconnect() }
+        var restic = scratch.restic()
+        restic.repository = mount.repository
+        #expect(Repository(restic: restic).isOnDisk)
+        restic.share = mount
+        #expect(!Repository(restic: restic).isOnDisk)
+    }
+
     // MARK: - Children
 
     @Test func aChildThatDoesNotAnswerIsNotWaitedFor() throws {

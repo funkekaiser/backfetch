@@ -75,6 +75,15 @@ struct ExplanationTests {
         }
     }
 
+    /// Whoever has new access keys has to find out where they go.
+    @Test func theMenuSaysWhereToEnterNewAccessKeys() {
+        let brief = Explanation(KnownCause.loginRefused.words).brief
+        // Also for whoever has mistyped them in setup, before there is anything in Settings.
+        #expect(
+            brief.hasSuffix(
+                "Enter both keys again: if this location is set up already, click it in Settings."))
+    }
+
     /// The first paragraph is for the menu and has all that is important. The safety text for a full disk needs one more
     /// sentence.
     @Test func whatTheMenuSaysIsShort() {
@@ -250,7 +259,7 @@ struct ExplanationTests {
                 "user@example.org: Permission denied (publickey).", "no",
                 "does not accept the SSH key of Backfetch. Check", true
             ),
-            ("Stat: Access Denied.", "no", "does not accept the access keys. Check", true),
+            ("Stat: Access Denied.", "no", "does not accept the access keys. Enter", true),
         ] as [(String?, String, String, Bool)])
     func anIncompleteRestoreSaysWhatToDo(
         reason: String?, item: String, advice: String, hasDetails: Bool

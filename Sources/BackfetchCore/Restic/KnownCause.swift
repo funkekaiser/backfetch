@@ -58,9 +58,9 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
                 + "If they confirm the new key, add this server again as a new backup location in Settings, with another "
                 + "folder."
         case .loginRefused:
-            "The storage provider does not accept the access keys. \(Explanation.noHarm) Check that "
-                + "both keys are right and may use this bucket.\n\nIf they have changed, click this location in Settings "
-                + "and enter them again."
+            "The storage provider does not accept the access keys. \(Explanation.noHarm) Enter both keys "
+                + "again: if this location is set up already, click it in Settings.\n\nIf that does not help, they may not be allowed to use this "
+                + "bucket. Check that at your provider."
         case .noSpace:
             "There is not enough space, at this backup location or on this Mac. \(Explanation.noHarm) "
                 + "Free up some space on this Mac, or get more at the location, but change nothing in the backup "

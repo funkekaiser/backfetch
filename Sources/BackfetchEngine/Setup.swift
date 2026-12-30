@@ -9,11 +9,11 @@ import Synchronization
 /// Until ``finishSetup(keyGroups:selection:sizeLimit:)``, only the keychain remembers anything. So a setup that was broken
 /// off begins again, and finds its empty repository by the key that opens it.
 public final class Setup: Sendable {
-    private let installation: Installation
-    private let questions: FolderQuestions
+    let installation: Installation
+    let questions: FolderQuestions
     private let confirmOwner: @Sendable () async throws -> Void
     /// Throws if the folder is on the disk of the home folder or of a destination in the list.
-    private let refuseDiskInUse: @Sendable (URL) throws -> Void
+    let refuseDiskInUse: @Sendable (URL) throws -> Void
     /// How many seconds creating a repository may take in all. restic itself tries for up to 15 minutes.
     private let limit: TimeInterval
 
@@ -387,62 +387,6 @@ public final class Setup: Sendable {
         }
     }
 
-    /// Creates the folder if it is not there, and removes it again if it is refused.
-    private func checkedOrNew(
-        _ folder: URL, shouldStop: () -> String?
-    ) throws -> Destination.Folder {
-        // First, because opening it can make macOS ask, and a disk can hang.
-        try questions.check(folder.deletingLastPathComponent().path, shouldStop: shouldStop)
-        let isNew = mkdir(folder.path, 0o700) == 0
-        if !isNew, errno != EEXIST {
-            let failure = POSIXFailure("mkdir")
-            throw failure.code == ENOENT ? SetupProblem.diskIsGone : SetupProblem.noAccess(failure)
-        }
-        do {
-            return try checked(folder, isForNewBackups: true, shouldStop: shouldStop)
-        } catch {
-            // Only removes an empty folder.
-            if isNew { rmdir(folder.path) }
-            throw error
-        }
-    }
-
-    /// Refuses a folder that could not be used, or that no backup would find again.
-    private func checked(
-        _ folder: URL, isForNewBackups: Bool, shouldStop: () -> String?
-    ) throws -> Destination.Folder {
-        try questions.check(folder.path, shouldStop: shouldStop)
-        do {
-            guard try !Self.isLeftOverMountPoint(folder) else {
-                throw SetupProblem.diskIsGone
-            }
-            let destination = try Volumes.destination(
-                for: folder, isForNewBackups: isForNewBackups)
-            guard isForNewBackups else { return destination }
-            guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
-            try refuseDiskInUse(folder)
-            try Volumes.refuseFolder(inHome: URL(filePath: installation.home), for: folder)
-            try Volumes.refuseFolder(inBackup: folder)
-            // Now, because creating the repository could stop halfway, and nobody could use that folder again.
-            if Volumes.space(at: folder.path)?.isBelowMargin == true {
-                throw SetupProblem.diskIsFull()
-            }
-            return destination
-        } catch let failure as POSIXFailure {
-            throw SetupProblem.noAccess(failure)
-        }
-    }
-
-    /// Whether this is an ordinary folder on the startup disk where another disk used to be. A backup there would
-    /// fill the startup disk.
-    ///
-    /// - Parameter mounts: where macOS shows other disks.
-    static func isLeftOverMountPoint(_ folder: URL, mounts: String = "/Volumes") throws -> Bool {
-        let path = try Volumes.realPath(of: folder)
-        return try path.hasPrefix(Volumes.realPath(of: URL(filePath: mounts)) + "/")
-            && Volumes.areOnSameVolume(path, mounts)
-    }
-
     /// Creates the repository, or takes the empty one of a setup that was broken off. Any other stays untouched.
     private func create(
         _ repository: Repository, shouldStop: @escaping @Sendable () -> String?
@@ -547,84 +491,4 @@ private struct TypedSecrets: SecretStore {
     }
     func add(_ secret: String, for account: String) throws { throw SecretExists(account: account) }
     func remove(_ account: String) throws { throw SecretExists(account: account) }
-}
-
-/// Why setup cannot go on, with an explanation for the user.
-public struct SetupProblem: DetailedError, Equatable {
-    /// What is wrong and what to do about it.
-    public let description: String
-    /// What macOS said.
-    public let details: String?
-
-    init(_ description: String, details: String? = nil) {
-        self.description = description
-        self.details = details
-    }
-
-    static let noDestination = SetupProblem("First choose where the backups go.")
-    static let diskIsGone = SetupProblem(
-        "This disk is no longer connected. Connect it and choose the folder again.")
-    static let notWritable = SetupProblem(
-        "Nothing can be saved in this folder. Choose one that you are allowed to change.")
-    static let unfinishedRepository = SetupProblem(
-        "This folder contains a part of a backup that cannot be used. It was not changed. Choose another, "
-            + "empty folder.")
-
-    static let noBackup = SetupProblem(
-        "There is no backup in this location. Compare it with your recovery sheet. On a disk, choose the "
-            + "backup folder itself, which contains a file named “config”.")
-
-    static let changedMeanwhile = SetupProblem(
-        "The recovery key was changed meanwhile, so nothing was saved. Please try again."
-    )
-
-    static let savedKeyDoesNotFit = SetupProblem(
-        "The recovery key in the keychain does not open the backups in this location, so it is not shown. "
-            + "Your recovery sheet has the right one. Enter it again in Settings.")
-
-    static let cannotLeaveOutMore = SetupProblem(
-        "Nothing was saved, because nothing more can be left out here. Your settings have a fixed list of files. Go back, "
-            + "and take off the list what you have added.")
-
-    static let diskNeedsNoLimit = SetupProblem(
-        "These backups go to a disk. It needs no size limit, because the disk itself is the limit."
-    )
-
-    static func noAccess(_ failure: POSIXFailure) -> SetupProblem {
-        switch failure.code {
-        case ENOSPC, EDQUOT: diskIsFull(details: failure.words)
-        case ENOENT:
-            SetupProblem(
-                "Backfetch does not find this folder. If it is on another disk, connect that. Then choose the "
-                    + "folder again.", details: failure.words)
-        case EROFS:
-            SetupProblem(
-                "Nothing can be saved here, because macOS can only read this disk. Choose another folder or disk.",
-                details: failure.words)
-        default:
-            SetupProblem(
-                "Backfetch cannot use this folder. Choose another one, or allow access in System Settings under "
-                    + "Privacy & Security.", details: failure.words)
-        }
-    }
-
-    static func diskIsFull(details: String? = nil) -> SetupProblem {
-        SetupProblem(
-            "This disk is full, so there is no room for backups. Nothing was changed. Choose another disk. Or make room: "
-                + "\(FullDisk.makeSpace) Then try again.", details: details)
-    }
-
-    static let missingKey = SetupProblem(
-        "The recovery key is no longer in the keychain. Enter it again in Settings first, so that all locations "
-            + "have the same one. It is on your recovery sheet.")
-
-    static func unreadableKey(_ failure: KeychainFailure) -> SetupProblem {
-        SetupProblem(
-            "There is a recovery key from an earlier setup, but Backfetch cannot read it. "
-                + "Unlock the login keychain and try again. If that does not help, "
-                + "enter the key again in Settings. If you have no backup location there, "
-                + "open the app Keychain Access, delete the entry “Backfetch” with the account "
-                + "“\(SecretName.recoveryKey)”, and set up Backfetch again. Backups made with the old key can "
-                + "then only be opened with its recovery sheet.", details: failure.details)
-    }
 }

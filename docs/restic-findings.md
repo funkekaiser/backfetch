@@ -224,12 +224,15 @@ server.
 - NetFS connects a shared folder of the same Mac also without `kNetFSAllowLoopbackKey`. So it does not keep anybody from
   saving backups on the same disk.
 - NetFS does not keep the dispatch queue for its answer alive. If we do not either, the program crashes.
-- **The first use of a share was held up twice** although the server was fine: for 80 seconds in an app that was opened by
-  macOS, and for more than 3 minutes in a program started from Terminal. Both were ended by us. The cause is not known. It can
-  be a question of macOS, but nobody saw one. SIGKILL ends such a wait, unlike one for a silent server.
-  Later both `ls` on a new share and opening a folder of our own NFS volume hung in one test run, the second for more than
-  15 minutes, while other programs could use the same folder. In the log of the system, the last two requests of `sandboxd`
-  to the permission service (`tccd`) before that have no end. So the check for permissions may be what hangs. Not proven.
+- **An open question of macOS can hold up every program that opens something on a network volume,** also on our own NFS
+  volume, and also if the question is about another app. Seen on macOS 27.3.1, once for more than 15 minutes:
+  - macOS checks the permission for network volumes in `open`. `stat` and `df` are answered at once, and our server gets
+    no call at all. A program that has the permission waits too, but only when macOS asks its permission service (`tccd`)
+    again. Between that, it uses what it remembers, so most runs of a test went well.
+  - `tccd` shows one question at a time, and the next one waits. For us, that was a question that nobody had answered for a
+    day. `sandboxd` passes on the requests for network volumes one after the other, so all others wait behind the first
+    that needs an answer. This order was read from the stacks of `tccd`, the log and the code of the system library.
+  - SIGKILL ends such a wait, unlike one for a silent server.
 - **`restic init` needs 5 to 25 seconds** over a share of the same Mac, because it makes 256 folders.
 - **On a full server,** restic tries again and again for more than 6 minutes.
 

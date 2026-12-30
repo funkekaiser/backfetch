@@ -3,9 +3,9 @@ import Foundation
 import Synchronization
 
 /// Everything that is done with a repository, except for the backup itself. All calls block.
-public struct Repository: Sendable {
+package struct Repository: Sendable {
     /// Starts restic for this repository.
-    public var restic: ResticRunner
+    package var restic: ResticRunner
     /// Asked before each command and about once a second while it runs. A returned reason stops it
     /// with ``ResticFailure/stopped``.
     var shouldStop: @Sendable () -> String? = { nil }
@@ -23,8 +23,7 @@ public struct Repository: Sendable {
     /// The space where a restore writes to, or nil if it cannot be measured, which is no reason to stop.
     var spaceForRestore: @Sendable (_ folder: String) -> RestoreSpace? = Volumes.spaceForRestore
 
-    /// Creates a value. Nothing is started yet.
-    public init(restic: ResticRunner) {
+    package init(restic: ResticRunner) {
         self.restic = restic
     }
 
@@ -33,7 +32,7 @@ public struct Repository: Sendable {
     /// - Parameter timeLimit: restic tries again for up to 15 minutes, which is too long to wait.
     /// - Returns: the ID of the repository, which stays the same for its whole life.
     @discardableResult
-    public func open(timeLimit: TimeInterval = 30) throws -> String {
+    package func open(timeLimit: TimeInterval = 30) throws -> String {
         var impatient = self
         impatient.restic.timeToStop = { [restic] in min(restic.timeToStop(), 2) }
         // Without a lock, nothing is left behind if restic has to be killed.
@@ -49,7 +48,7 @@ public struct Repository: Sendable {
 
     /// Creates the repository and returns its ID. Only for setup: during a backup, a missing
     /// repository means that something is wrong, such as a disk that is not connected.
-    public func create() throws -> String {
+    package func create() throws -> String {
         do {
             try open()
             throw RepositoryError.alreadyExists
@@ -63,12 +62,12 @@ public struct Repository: Sendable {
     }
 
     /// Removes locks of restic processes that no longer run. Locks in use stay.
-    public func unlockStale() throws {
+    func unlockStale() throws {
         try run(["unlock"], shortCommandLimit)
     }
 
     /// All snapshots, including those that Backfetch did not make. Throws if one is damaged.
-    public func snapshots() throws -> [Snapshot] {
+    package func snapshots() throws -> [Snapshot] {
         try list([])
     }
 
@@ -76,7 +75,7 @@ public struct Repository: Sendable {
     ///
     /// - Parameter id: the full ID. Abbreviations and "latest" are refused.
     @discardableResult
-    public func confirm(snapshotID id: String) throws -> Snapshot {
+    package func confirm(snapshotID id: String) throws -> Snapshot {
         try confirm(snapshotID: id, timeLimit: shortCommandLimit)
     }
 
@@ -312,7 +311,7 @@ public struct Repository: Sendable {
     /// of files again, so it does not notice if they have changed.
     ///
     /// Throws ``RepositoryError/damaged(_:)`` for damage, and another error if the check could not finish.
-    public func check() throws {
+    package func check() throws {
         let (exit, output) = try output(
             lockArguments + ["check", "--json"], timeLimit: longCommandLimit)
         // Unlike other commands, this one also wraps the messages of ssh in JSON.

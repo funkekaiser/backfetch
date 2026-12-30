@@ -3,12 +3,12 @@ import Darwin
 import Foundation
 import Synchronization
 
-/// Sets up a new destination, and has the keys typed in again. The public functions are those of ``Backend`` and
-/// ``DestinationBackend``, which say what they promise.
+/// Sets up a new destination, and has the keys typed in again. The functions named like those of
+/// ``Backend`` and ``DestinationBackend`` do what these promise.
 ///
 /// Until ``finishSetup(keyGroups:selection:sizeLimit:)``, only the keychain remembers anything. So a setup that was broken
 /// off begins again, and finds its empty repository by the key that opens it.
-public final class Setup: Sendable {
+final class Setup: Sendable {
     let installation: Installation
     let questions: FolderQuestions
     private let confirmOwner: @Sendable () async throws -> Void
@@ -60,8 +60,7 @@ public final class Setup: Sendable {
 
     // MARK: - The steps
 
-    /// See ``Backend/sshKeys(host:port:)``.
-    public func sshKeys(host: String, port: Int) async throws -> SSHKeys {
+    func sshKeys(host: String, port: Int) async throws -> SSHKeys {
         try await onOwnThread { [installation] _ in
             // First the server, because its address is what can be wrong.
             let server = try SSHSetup.scanHostKey(host: host, port: port)
@@ -70,18 +69,15 @@ public final class Setup: Sendable {
         }
     }
 
-    /// See ``Backend/prepare(_:)``.
-    public func prepare(_ destination: NewDestination) async throws {
+    func prepare(_ destination: NewDestination) async throws {
         try await onOwnThread { try self.prepare(destination, shouldStop: $0) }
     }
 
-    /// See ``Backend/askForFolders(_:)``.
-    public func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
+    func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
         try await onOwnThread { [questions] in try questions.ask(scope, shouldStop: $0) }
     }
 
-    /// See ``Backend/filesSize(_:)``.
-    public func filesSize(_ selection: Selection) async throws -> FilesSize {
+    func filesSize(_ selection: Selection) async throws -> FilesSize {
         try await onOwnThread { [questions, home = installation.home] shouldStop in
             let names = try Library.names(
                 home: home, system: questions.system, limit: questions.limit,
@@ -99,8 +95,7 @@ public final class Setup: Sendable {
         }
     }
 
-    /// See ``Backend/roomOnDisk()``.
-    public func roomOnDisk() async throws -> Int64? {
+    func roomOnDisk() async throws -> Int64? {
         guard let destination = prepared.withLock({ $0?.destination }) else {
             throw SetupProblem.noDestination
         }
@@ -113,8 +108,7 @@ public final class Setup: Sendable {
         }
     }
 
-    /// See ``Backend/newRecoverySheet()``.
-    public func newRecoverySheet() async throws -> RecoverySheet {
+    func newRecoverySheet() async throws -> RecoverySheet {
         guard let destination = prepared.withLock({ $0?.destination }) else {
             throw SetupProblem.noDestination
         }
@@ -293,8 +287,7 @@ public final class Setup: Sendable {
 
     // MARK: - Backups that exist already
 
-    /// See ``Backend/openExisting(_:key:)``.
-    public func openExisting(
+    func openExisting(
         _ place: NewDestination, key: RecoveryKey
     ) async throws -> any StoredBackups {
         try await onOwnThread { shouldStop in

@@ -6,9 +6,9 @@ import Synchronization
 ///
 /// restic reads and decrypts everything, without a lock, so that this is never in the way of a backup or a clean-up.
 /// If this program ends without ``stop()``, macOS removes the volume within a minute.
-public final class BackupVolume: MountedBackups {
+final class BackupVolume: MountedBackups {
     /// Whether the volume is there.
-    public enum State: Equatable, Sendable {
+    enum State: Equatable, Sendable {
         /// There is none: not started, stopped, or ejected in Finder.
         case stopped
         /// The list of backups is being read.
@@ -26,7 +26,7 @@ public final class BackupVolume: MountedBackups {
     }
 
     /// What Finder calls the volume, such as "Backups on T7".
-    public let name: String
+    let name: String
     private let repository: Repository
     /// See ``VolumeRepository``.
     private let renew: VolumeRepository.Renewal
@@ -76,16 +76,14 @@ public final class BackupVolume: MountedBackups {
         .appending(path: "app.backfetch.volumes")
 
     /// Whether the volume is there. It can be ejected in Finder at any time.
-    public var state: State { current.withLock { $0.state } }
+    var state: State { current.withLock { $0.state } }
 
-    /// See ``MountedBackups/folder``.
-    public var folder: URL? {
+    var folder: URL? {
         guard case .mounted(let folder, _) = state else { return nil }
         return folder
     }
 
-    /// See ``MountedBackups/areSomeDamaged``.
-    public var areSomeDamaged: Bool {
+    var areSomeDamaged: Bool {
         guard case .mounted(_, let areSomeUnreadable) = state else { return false }
         return areSomeUnreadable || status()?.damage != nil
     }
@@ -101,7 +99,7 @@ public final class BackupVolume: MountedBackups {
     /// Reads the list of backups and mounts the volume. Returns where it is mounted. To stop it before that, cancel
     /// the task. Throws if there is nothing to show.
     @discardableResult
-    public func start() async throws -> URL {
+    func start() async throws -> URL {
         try current.withLock {
             guard $0.state == .stopped else { throw VolumeError.alreadyThere }
             $0.state = .starting
@@ -109,8 +107,7 @@ public final class BackupVolume: MountedBackups {
         return try await onOwnThread { try self.mount(shouldStop: $0) }
     }
 
-    /// See ``MountedBackups/eject()``.
-    public func eject() async throws {
+    func eject() async throws {
         let start = ContinuousClock.now
         while let folder {
             let state = ejecting.withLock { $0 }
@@ -169,7 +166,7 @@ public final class BackupVolume: MountedBackups {
 
     /// Removes the volume, also while a program reads from it. Returns when it is gone. Throws if macOS keeps it,
     /// which it then shows without its contents.
-    public func stop() async throws {
+    func stop() async throws {
         try await onOwnThread { _ in
             guard let server = self.current.withLock({ $0.server }) else { return }
             server.stop()
@@ -267,7 +264,7 @@ public final class BackupVolume: MountedBackups {
 }
 
 /// Why the volume with the backups is not there, or still there.
-public enum VolumeError: DetailedError, Equatable {
+enum VolumeError: DetailedError, Equatable {
     /// It is there or just being started.
     case alreadyThere
     /// macOS did not mount it.
@@ -275,8 +272,7 @@ public enum VolumeError: DetailedError, Equatable {
     /// macOS did not remove it.
     case stillThere
 
-    /// For the user.
-    public var description: String {
+    var description: String {
         switch self {
         case .alreadyThere:
             "Your backups are already shown in Finder."
@@ -288,7 +284,7 @@ public enum VolumeError: DetailedError, Equatable {
     }
 
     /// The words of macOS.
-    public var details: String? {
+    var details: String? {
         if case .notMounted(let reason) = self { reason } else { nil }
     }
 }

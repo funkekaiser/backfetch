@@ -4,9 +4,9 @@ import Foundation
 import IOKit
 
 /// Finds folder destinations on the disks that are connected right now.
-public enum Volumes {
+enum Volumes {
     /// Where a folder destination is at the moment.
-    public enum Location: Equatable, Sendable {
+    enum Location: Equatable, Sendable {
         /// The disk is connected. The folder itself may not exist yet.
         case here(path: String)
         /// The disk is not connected, or not mounted.
@@ -16,7 +16,7 @@ public enum Volumes {
     /// Turns a folder that the user picked into a destination.
     ///
     /// - Parameter isForNewBackups: false if it is enough to read it.
-    public static func destination(
+    static func destination(
         for folder: URL, isForNewBackups: Bool = true
     ) throws -> Destination.Folder {
         let path = try realPath(of: folder)
@@ -49,7 +49,7 @@ public enum Volumes {
     /// Refuses a backup folder on the disk of the home folder, for setup, also on another partition or in a disk
     /// image. If that disk fails, both are gone, and a backup inside a folder that is backed up would copy itself
     /// every time.
-    public static func refuseDisk(ofHome home: URL, for folder: URL) throws {
+    static func refuseDisk(ofHome home: URL, for folder: URL) throws {
         guard try disk(of: folder.path) != disk(of: home.path) else {
             throw VolumeProblem(
                 "This folder is on the same disk as your files, so both would be lost together. Choose a "
@@ -149,7 +149,7 @@ public enum Volumes {
 
     /// Looks for the disk among the mounted volumes, by UUID only. An empty folder left behind in
     /// `/Volumes` is not a mounted volume and therefore never found.
-    public static func locate(_ folder: Destination.Folder) throws -> Location {
+    static func locate(_ folder: Destination.Folder) throws -> Location {
         guard let volume = try mounted(folder) else { return .notConnected }
         let path = URL(filePath: volume.mountPoint).appending(path: folder.path).path
         guard try isOnVolume(path, volume) else {
@@ -323,9 +323,9 @@ public enum Volumes {
 }
 
 /// A disk or folder that cannot be used, with an explanation for the user.
-public struct VolumeProblem: Error, Equatable, CustomStringConvertible {
+struct VolumeProblem: Error, Equatable, CustomStringConvertible {
     /// What is wrong and what to do about it.
-    public var description: String
+    var description: String
 
     init(_ description: String) { self.description = description }
 }

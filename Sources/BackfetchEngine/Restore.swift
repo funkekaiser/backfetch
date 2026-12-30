@@ -18,7 +18,7 @@ extension Repository {
     ///   - paths: absolute paths, spelled as in the snapshot. A folder includes its contents.
     ///   - snapshotID: the full ID.
     ///   - folder: must not exist yet, but the folder it is in must.
-    public func restore(
+    package func restore(
         _ paths: [String], from snapshotID: String, into folder: URL
     ) throws -> RestoreResult {
         // Without any path, restic would restore everything.

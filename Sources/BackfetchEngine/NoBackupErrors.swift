@@ -1,12 +1,11 @@
 import BackfetchCore
 
 /// The destination can be read but not changed.
-public struct ReadOnlyDestination: Error, CustomStringConvertible {
+struct ReadOnlyDestination: Error, CustomStringConvertible {
     /// Whether it is only that this user account may not change the folder.
     var isForbidden = false
 
-    /// For the user.
-    public var description: String {
+    var description: String {
         isForbidden
             ? "Your user account may not change the backup folder, so no new backup was made. The stored ones are still "
                 + "there. Click the folder in Finder, choose Get Info, and allow “Read & Write” under Sharing & "
@@ -24,9 +23,8 @@ struct NotStarted: DetailedError {
 }
 
 /// The user has turned Backfetch off.
-public struct TurnedOff: Error, CustomStringConvertible {
-    /// For the user.
-    public var description: String {
+struct TurnedOff: Error, CustomStringConvertible {
+    var description: String {
         "Backfetch is turned off, so nothing is being backed up. Open Backfetch to turn it on again."
     }
 }

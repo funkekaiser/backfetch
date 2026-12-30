@@ -4,23 +4,21 @@ import Foundation
 import Synchronization
 
 /// Starts restic for one repository.
-public struct ResticRunner: Sendable {
-    /// The restic program.
-    public var executable: URL
+package struct ResticRunner: Sendable {
+    var executable: URL
     /// Where the backup lives, as restic writes it.
-    public var repository: String
+    var repository: String
     /// The repository password. restic reads it from stdin, because other programs of the same
     /// user can see arguments and environment variables.
-    public var password: String
-    /// restic's cache.
-    public var cacheDirectory: URL
+    var password: String
+    var cacheDirectory: URL
     /// Storage credentials and the like. Nothing else is taken over from our own environment
     /// except the few variables in `inheritedVariables`.
-    public var environment: [String: String] = [:]
+    var environment: [String: String] = [:]
     /// Options that go before every command, such as `-o s3.region=…`.
-    public var options: [String] = []
+    var options: [String] = []
     /// Where restic runs, or nil for our own folder. For SFTP, ssh finds its settings there.
-    public var workingDirectory: URL?
+    var workingDirectory: URL?
     /// The connection, if the repository is in a shared folder. While its server is silent, restic does not even end when
     /// it is killed.
     package var share: ShareMount?
@@ -41,8 +39,7 @@ public struct ResticRunner: Sendable {
     /// How long the streams must be silent after the end of restic until we stop reading.
     private static let silence: Duration = .seconds(5)
 
-    /// Creates a runner. Nothing is started yet.
-    public init(executable: URL, repository: String, password: String, cacheDirectory: URL) {
+    package init(executable: URL, repository: String, password: String, cacheDirectory: URL) {
         self.executable = executable
         self.repository = repository
         self.password = password
@@ -50,11 +47,11 @@ public struct ResticRunner: Sendable {
     }
 
     /// How restic ended.
-    public struct Exit: Equatable, Sendable {
+    package struct Exit: Equatable, Sendable {
         /// restic's exit code, or 128 plus the signal that ended it.
-        public var code: Int32
+        package var code: Int32
         /// Why we stopped it, or nil if it ended by itself.
-        public var stopReason: String?
+        package var stopReason: String?
         /// False if it was killed, but macOS still holds it up on a shared folder. It does nothing any more.
         var hasEnded = true
     }
@@ -65,7 +62,7 @@ public struct ResticRunner: Sendable {
     ///   - arguments: the command and its arguments, without repository and password.
     ///   - onLine: gets each line from stdout and stderr. Never called twice at the same time.
     ///   - shouldStop: asked about once a second. A returned reason stops restic.
-    public func run(
+    package func run(
         _ arguments: [String],
         onLine: @escaping @Sendable (String) -> Void,
         shouldStop: () -> String? = { nil }

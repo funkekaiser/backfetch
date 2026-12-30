@@ -4,22 +4,22 @@ import Foundation
 import Synchronization
 
 /// What in the source folders exists only in iCloud. Looking never downloads anything.
-public struct ICloudScan: Sendable {
+struct ICloudScan: Sendable {
     /// Files whose content is only in iCloud.
-    public private(set) var files: [ICloudFile] = []
+    private(set) var files: [ICloudFile] = []
     /// Folders whose list of contents is only in iCloud. What is in them is unknown, so it is not
     /// in `files` either.
-    public private(set) var folders: [String] = []
+    private(set) var folders: [String] = []
     /// Folders and sources that could not be looked at, at least in part.
-    public private(set) var unreadable: [MissedItem] = []
+    private(set) var unreadable: [MissedItem] = []
     /// Files on this Mac that may have changed without restic noticing it, and folders in which that is
     /// true of every file. Also what could not be looked at, at least in part, because restic may be able to
     /// read it a moment later. One folder instead of its files keeps the list short, because restic
     /// compares every file with every entry: with 200,000 files, `rewrite` took 2.5 seconds for one entry
     /// and 37 for 20,000.
-    public private(set) var unnoticed: [String] = []
+    private(set) var unnoticed: [String] = []
     /// How many bytes the files take up. One that is only in iCloud counts with its full size.
-    public private(set) var size: Int64 = 0
+    private(set) var size: Int64 = 0
     /// How many of these bytes are in each folder that is directly in one of `foldersToSplit`, by its path. Those are
     /// not in it themselves.
     private(set) var folderSizes: [String: Int64] = [:]
@@ -32,18 +32,13 @@ public struct ICloudScan: Sendable {
     ///   - sources: absolute paths, the same as for restic.
     ///   - exclusions: the same as for restic.
     ///   - change: finds the files for ``unnoticed``, or nil if there is nothing to compare with.
-    public init(sources: [String], exclusions: [Exclusion], change: UnnoticedChange?) throws {
-        try self.init(sources: sources, exclusions: exclusions, change: change, system: .real)
-    }
-
-    /// - Parameters:
     ///   - limit: how many seconds nothing may move, not counting sleep. Then this throws
     ///     ``UnansweredFolder``.
     ///   - shouldStop: asked about once a second. With a reason, this throws ``ResticFailure/stopped``.
     init(
         sources: [String], exclusions: [Exclusion], change: UnnoticedChange? = nil,
         foldersToSplit: [String] = [],
-        system: FileSystem, limit: TimeInterval = 60, shouldStop: () -> String? = { nil }
+        system: FileSystem = .real, limit: TimeInterval = 60, shouldStop: () -> String? = { nil }
     ) throws {
         let watch = WalkWatch()
         // On a thread of its own, because one that a folder holds up cannot be ended.

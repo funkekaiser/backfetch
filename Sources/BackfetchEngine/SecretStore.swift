@@ -146,16 +146,15 @@ private enum LoginKeychainPrompts: PromptSwitch {
 }
 
 /// The keychain refused. Contains the error code, never the secret.
-public struct KeychainFailure: DetailedError, Equatable {
+struct KeychainFailure: DetailedError, Equatable {
     /// What did not work.
     enum Attempt { case readRecoveryKey, readLogin, change }
 
     /// The code from Apple's Security framework.
-    public var status: OSStatus
+    var status: OSStatus
     var attempt = Attempt.readRecoveryKey
 
-    /// For the user.
-    public var description: String {
+    var description: String {
         switch attempt {
         case .readRecoveryKey:
             "macOS does not let Backfetch read the recovery key at the moment. Your backups are still there. Take your "
@@ -172,7 +171,7 @@ public struct KeychainFailure: DetailedError, Equatable {
     }
 
     /// The words of macOS.
-    public var details: String? {
+    var details: String? {
         let words = SecCopyErrorMessageString(status, nil) as String? ?? "unknown error"
         return "The keychain says: \(words) (\(status))"
     }

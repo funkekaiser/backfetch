@@ -3,17 +3,17 @@ import Darwin
 
 /// Whether reading an iCloud-only file downloads it. macOS keeps one setting per process, which
 /// child processes inherit, and one per thread, which wins and is not inherited.
-public enum DownloadPolicy {
+enum DownloadPolicy {
     /// Lets this process, and every process it starts from now on, download iCloud-only files.
     ///
     /// Background jobs may not do that by default: reading such a file fails with `EDEADLK`.
-    public static func allowDownloads() throws {
+    static func allowDownloads() throws {
         try set(IOPOL_MATERIALIZE_DATALESS_FILES_ON, scope: IOPOL_SCOPE_PROCESS)
     }
 
     /// Runs `body` so that looking at files never downloads anything. Not for async code: `body`
     /// must stay on this thread.
-    public static func withoutDownloads<T>(_ body: () throws -> T) throws -> T {
+    static func withoutDownloads<T>(_ body: () throws -> T) throws -> T {
         let previous = getiopolicy_np(type, IOPOL_SCOPE_THREAD)
         guard previous >= 0 else { throw POSIXFailure("getiopolicy_np") }
         try set(IOPOL_MATERIALIZE_DATALESS_FILES_OFF, scope: IOPOL_SCOPE_THREAD)

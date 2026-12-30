@@ -2,9 +2,9 @@ import BackfetchCore
 import Foundation
 
 /// Removes the local copies that a backup had to download, so that it does not fill the disk.
-public struct Eviction: Sendable {
+struct Eviction: Sendable {
     /// What happened to one file.
-    public enum Outcome: Equatable, Sendable {
+    enum Outcome: Equatable, Sendable {
         /// The content is only in iCloud again.
         case evicted
         /// Nothing was done, on purpose.
@@ -19,16 +19,13 @@ public struct Eviction: Sendable {
         try FileManager.default.evictUbiquitousItem(at: $0)
     }
 
-    /// Creates the real thing.
-    public init() {}
-
     /// Evicts one file, if it is still as it was when it was recorded.
     ///
     /// Call this once restic has reported the file as finished, because restic never returns to it.
     /// Blocks the calling thread.
     ///
     /// - Parameter file: from an ``ICloudScan`` that was made before the backup.
-    public func run(_ file: ICloudFile) -> Outcome {
+    func run(_ file: ICloudFile) -> Outcome {
         do {
             if let reason = file.reasonToKeep(now: try state(of: file.path)) {
                 return .skipped(reason)

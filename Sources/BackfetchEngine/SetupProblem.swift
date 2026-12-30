@@ -3,11 +3,11 @@ import Darwin
 import Foundation
 
 /// Why setup cannot go on, with an explanation for the user.
-public struct SetupProblem: DetailedError, Equatable {
+struct SetupProblem: DetailedError, Equatable {
     /// What is wrong and what to do about it.
-    public let description: String
+    let description: String
     /// What macOS said.
-    public let details: String?
+    let details: String?
 
     init(_ description: String, details: String? = nil) {
         self.description = description

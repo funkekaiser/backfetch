@@ -2,31 +2,21 @@ import BackfetchCore
 import Foundation
 
 /// Finds the destination and opens the repository there.
-public struct Connection: Sendable {
+struct Connection: Sendable {
     /// The folder of the destination, or one just for this connection. ssh finds its files there.
-    public var store: JSONStore
+    var store: JSONStore
     /// See ``SSHSetup/write(for:keyFolder:)``.
     var keyFolder: String?
     /// Where the recovery key and the storage keys are.
-    public var secrets: any SecretStore
-    /// The restic program.
-    public var restic: URL
-    /// restic's cache.
-    public var cacheDirectory: URL
+    var secrets: any SecretStore
+    var restic: URL
+    var cacheDirectory: URL
     /// See ``Repository/shouldStop``. Only for opening the repository.
     var shouldStop: @Sendable () -> String? = { nil }
 
-    /// Creates a value. Nothing is started yet.
-    public init(store: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL) {
-        self.store = store
-        self.secrets = secrets
-        self.restic = restic
-        self.cacheDirectory = cacheDirectory
-    }
-
     /// The repository of a finished setup, opened and compared with the one that setup created.
     /// Nil if the backup disk is not connected.
-    public func repository(for configuration: Configuration) throws -> Repository? {
+    func repository(for configuration: Configuration) throws -> Repository? {
         try repository(for: configuration, unlike: nil)
     }
 
@@ -62,7 +52,7 @@ public struct Connection: Sendable {
 
     /// Prepares restic for a destination, without contacting it. Nil if the backup disk is not
     /// connected.
-    public func runner(for destination: Destination, password: String) throws -> ResticRunner? {
+    func runner(for destination: Destination, password: String) throws -> ResticRunner? {
         var environment: [String: String] = [:]
         let repository: String
         switch destination {
@@ -91,13 +81,13 @@ public struct Connection: Sendable {
 }
 
 /// The names of our secrets in the ``SecretStore``.
-public enum SecretName {
+enum SecretName {
     /// The recovery key, which is restic's password.
-    public static let recoveryKey = "recovery-key"
+    static let recoveryKey = "recovery-key"
     /// The public part of the S3 keys.
-    public static let s3KeyID = s3Prefix + "access-key-id"
+    static let s3KeyID = s3Prefix + "access-key-id"
     /// The secret part of the S3 keys.
-    public static let s3Secret = s3Prefix + "secret-access-key"
+    static let s3Secret = s3Prefix + "secret-access-key"
     static let s3Prefix = "s3-"
 }
 
@@ -122,9 +112,8 @@ public enum MissingSecret: Error, Equatable, CustomStringConvertible {
 }
 
 /// The destination holds a different backup than the one that was set up.
-public struct WrongRepository: Error, CustomStringConvertible {
-    /// For the user.
-    public var description: String {
+struct WrongRepository: Error, CustomStringConvertible {
+    var description: String {
         "This location has other backups than the ones that were set up on this Mac. Backfetch changed nothing there. "
             + "If the disk is a copy, connect the original, or else add a new backup location in Settings."
     }

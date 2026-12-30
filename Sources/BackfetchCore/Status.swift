@@ -280,6 +280,21 @@ extension Status {
             inDays: isDamageSuspected ? 0 : 1, sizeLimit: sizeLimit)
     }
 
+    /// Takes note that a hotspot has cut off the tidy-up. It stays due, and that is no problem, unless none could end for
+    /// two weeks after its time: nobody would hear of damage then.
+    public mutating func recordTidyUpCutOffByHotspot(now: Date) {
+        let due = nextTidyUp ?? now
+        nextTidyUp = due
+        guard !isTidyUpFailing, now.timeIntervalSince(due) > 14 * Self.day else { return }
+        tidyUpProblem = Self.noTidyUpForWeeks
+        tidyUpDetails = nil
+        tidyUpProblemKind = nil
+    }
+
+    static let noTidyUpForWeeks =
+        "For more than two weeks, no clean-up with its check for damage could finish, the last time because of a hotspot. "
+        + "Leave this Mac on Wi-Fi until a backup has ended."
+
     /// Whether the tidy-up needs the user's attention. Not if it was only stopped, because nothing is wrong then.
     public var isTidyUpFailing: Bool {
         tidyUpProblem != nil && tidyUpProblemKind != .stopped

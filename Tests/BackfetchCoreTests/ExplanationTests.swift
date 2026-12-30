@@ -83,7 +83,7 @@ struct ExplanationTests {
             KnownCause.allCases.map(\.words) + full.map(\.explanation)
             + [
                 Explanation(restic: nil, exitCode: 1).words, Status.damageWarning,
-                Status.waitingForWiFi,
+                Status.waitingForWiFi, Status.noTidyUpForWeeks,
             ]
             + [true, false].map { DamagedSettings(isOld: $0).description }
         for text in texts { #expect(Explanation(text).sentencesInBrief <= 3, "\(text)") }

@@ -150,6 +150,34 @@ extension BackupJobTests {
         #expect(try repository.snapshots().count < 3)
     }
 
+    /// A single time is no problem. But damage could stay unnoticed if nobody heard that there was never a check.
+    @Test func ifNoCheckEndsForWeeksTheUserIsTold() throws {
+        _ = try setUpServer()
+        let marker = scratch.path(of: "changed")
+        var job = try serverJob(
+            """
+            if [ $command = check ] && [ ! -e '\(scratch.path(of: "home"))' ]; then
+              trap 'exit 130' INT
+              touch '\(marker)'
+              while :; do sleep 0.1; done
+            fi
+            """)
+        let start = Date.now
+        for (day, isProblem) in [(0.0, false), (7, false), (13.9, false), (14.1, true), (15, true)]
+        {
+            try? FileManager.default.removeItem(atPath: marker)
+            job.now = { start + day * 24 * 3600 }
+            let status = try job.run(isOnHotspot: { isThere(marker) })
+            #expect(status.lastAttempt?.outcome == .complete(vanished: []))
+            #expect(status.isTidyUpFailing == isProblem, "\(day)")
+            #expect(status.needsAttention(now: job.now()) == isProblem)
+            #expect(status.tidyUpProblem?.contains("hotspot") == (isProblem ? true : nil))
+            #expect(status.isTidyUpDue(now: job.now() + 60))
+        }
+        try scratch.write("", to: "home")
+        #expect(try job.run(isOnHotspot: { false }).tidyUpProblem == nil)
+    }
+
     /// The user can stop it too, and that is something else.
     @Test func aStopByTheUserIsNotTheHotspot() throws {
         _ = try setUpServer()

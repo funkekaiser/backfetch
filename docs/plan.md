@@ -102,6 +102,8 @@ whole month. Disks go on as usual, a cable counts before the hotspot, and restor
   mentions it. Neither makes a known problem news again.
 - If the connection becomes a hotspot during a backup, that stops and has not failed. If it is noticed only by a broken
   connection, that is no failure either, unless the reason is certainly another one.
+- A clean-up that a hotspot cuts off stays due, and nobody has to know. If none could end for two weeks after its time, the
+  user is told, because damage would go unnoticed.
 - "Back Up Now" does not care about it, and there is no setting. If macOS does not say what the connection is, the backup is
   made.
 - The job looks again every hour, and needs no turn for that. So a server that waits holds up nobody.
@@ -308,7 +310,6 @@ Besides those in [limits.md](limits.md):
   downloads iCloud-only files again.
 - Once a problem is solved, such as a disk that was pulled out or a missing connection, the next automatic try can
   still be 4 hours away, or almost 5 after a try that did not begin with the hourly start. "Back up now" does not wait.
-- If every check of a server is cut off by a hotspot, nobody hears of it. The backups themselves are made.
 - If the connection breaks some seconds before the hotspot takes over, that backup counts as failed.
 - A backup that ends while a restore from the same place is running gets no label, so it is kept for good.
 - The size limit counts the data of the backups. What failed ones leave on a server is not in it until the next

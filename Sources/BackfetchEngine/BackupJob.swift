@@ -368,7 +368,10 @@ public struct BackupJob: Sendable {
             _ = try? backup.repository.label(snapshotID: id, with: Retention.incomplete)
         }
         // Nothing is begun after a stop, so it is still due with the next backup.
-        if stop.now() != nil { return }
+        if let reason = stop.now() {
+            if reason == Self.hotspot { status.recordTidyUpCutOffByHotspot(now: attempt.start) }
+            return
+        }
         // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
         let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
         if status.isTidyUpShortOfSpace, backup.mustBeFree == nil, let bytes = try? missing(),
@@ -459,7 +462,7 @@ public struct BackupJob: Sendable {
                 })
             status.planTidyUp(now: now, inDays: 7)
         } catch RepositoryError.restic(.stopped, reason: Self.hotspot) {
-            // Still due, with the next backup.
+            status.recordTidyUpCutOffByHotspot(now: now)
         } catch RepositoryError.restic(.stopped, _) {
             status.recordStoppedTidyUp(
                 now: now, isDamageSuspected: backup.suggestsDamage,
@@ -472,7 +475,7 @@ public struct BackupJob: Sendable {
             // Tomorrow it would remove more backups for nothing.
             status.planTidyUp(now: now, problem: Explanation(error), inDays: 7)
         } catch  where Self.isHotspot(Explanation(error), stop) {
-            // The same.
+            status.recordTidyUpCutOffByHotspot(now: now)
         } catch {
             var why = Self.explanation(Explanation(error), at: configuration.destination)
             var days = 1.0

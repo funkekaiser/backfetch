@@ -100,6 +100,54 @@ struct BackupJobTests {
         #expect(try scratch.calls(of: "check") == 1 && scratch.calls(of: "forget") == 0)
     }
 
+    /// What the log says, without the times.
+    func logged() throws -> [String] {
+        try String(contentsOf: job.installation.log.url, encoding: .utf8)
+            .split(separator: "\n").dropFirst().map { line in
+                String(line[(line.firstRange(of: ": ")?.upperBound ?? line.startIndex)...])
+            }
+    }
+
+    @Test func theLogSaysWhatHappenedButNoNames() throws {
+        try setUp()
+        try scratch.write("x", to: "source/private name.txt")
+        let refused = source + "/private name.txt"
+        #expect(chmod(refused, 0) == 0)
+        _ = try job.run()
+        // The next check is not due yet.
+        #expect(chmod(refused, 0o600) == 0)
+        _ = try job.run(isOnHotspot: { false })
+        try FileManager.default.removeItem(at: scratch.url.appending(path: "repo/config"))
+        _ = try job.run()
+
+        let lines = try logged()
+        let versions = "Backfetch development version, macOS "
+        #expect(lines.count == 10, "\(lines)")
+        guard lines.count == 10 else { return }
+        #expect(lines[0].hasPrefix("Backup started, asked for by the user. \(versions)"))
+        #expect(
+            lines[1...5] == [
+                "Backup ended: incomplete. Files or folders missed: 1.", "Check started.",
+                "Check ended: no damage found.", "Clean-up started.", "Clean-up ended.",
+            ])
+        #expect(lines[6].hasPrefix("Backup started, automatic. \(versions)"))
+        #expect(lines[7] == "Backup ended: complete.")
+        #expect(
+            lines[9] == "Backup ended: failed. There are no backups at this place any more.")
+
+        let text = try String(contentsOf: job.installation.log.url, encoding: .utf8)
+        for name in ["private name", source, scratch.url.path, "test-password", "repo"] {
+            #expect(!text.contains(name), "\(name) in \(text)")
+        }
+    }
+
+    @Test func withoutALogTheBackupIsMadeAllTheSame() throws {
+        try setUp()
+        try FileManager.default.createDirectory(
+            at: job.installation.log.url, withIntermediateDirectories: false)
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+    }
+
     /// If only the app noticed, a backup that is cut off again and again would be news each time: the start of the next one
     /// would hide the one before.
     @Test func theNextBackupTakesNoteOfOneThatWasCutOff() throws {
@@ -576,6 +624,11 @@ struct BackupJobTests {
             + "Connect it again, and the next backup starts by itself.\n\nIf you did not disconnect it, check the cable."
         #expect(status.lastAttempt?.outcome.withoutDetails == .failed(reason: reason))
         #expect(try job.run().lastAttempt?.outcome == .waitingForDisk)
+        #expect(
+            try logged().dropFirst() == [
+                "Backup ended: failed. The backup disk was disconnected.",
+                "No backup: the disk is not connected.",
+            ])
     }
 
     /// A backup must not hang because macOS does not answer.

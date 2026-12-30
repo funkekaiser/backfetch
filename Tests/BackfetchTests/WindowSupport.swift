@@ -256,6 +256,10 @@ actor TestBackend: Backend, StoredBackups {
     private var isMountingForEver = false
     func set(_ volume: Result<TestVolume, any Error>) { self.volume = volume }
     func set(isMountingForEver: Bool) { self.isMountingForEver = isMountingForEver }
+    func logFile() throws -> URL {
+        if isFailing { throw Failure() }
+        return URL(filePath: "/log.txt")
+    }
     func removeOldVolumes() { try? note(.removeOldVolumes) }
     fileprivate func mountBackups(of id: UUID) async throws -> any MountedBackups {
         try note(.mountBackups, for: id)
@@ -401,6 +405,7 @@ final class TestMac: Mac {
     var inFinder: [URL] = []
     /// Folders with a window of their own.
     var openedInFinder: [URL] = []
+    var openedDocuments: [URL] = []
     var isAskedToNotify = false
     var allowsNotifications = true
 
@@ -414,6 +419,7 @@ final class TestMac: Mac {
     func pickItems(message: String, button: String) -> [URL] { items }
     func showInFinder(_ urls: [URL]) { inFinder = urls }
     func openInFinder(_ folder: URL) { openedInFinder.append(folder) }
+    func openDocument(_ file: URL) { openedDocuments.append(file) }
     func openFullDiskAccess() {}
     func openNotificationSettings() {}
     func print(_ sheet: RecoverySheet) -> Bool { doesPrint }

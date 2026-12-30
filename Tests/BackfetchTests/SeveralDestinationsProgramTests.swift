@@ -191,6 +191,10 @@ struct SeveralDestinationsProgramTests {
                     DamagedSettings().description))
         }
         for repository in repositories { #expect(try repository.snapshots().isEmpty) }
+        let log = try String(contentsOf: program.backend().installation.log.url, encoding: .utf8)
+        #expect(
+            log.contains(
+                "  Location \(id.prefix(4)): The background job gave up. DamagedSettings.\n"))
     }
 
     @Test(arguments: 0..<3)

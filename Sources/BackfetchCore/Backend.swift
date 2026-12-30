@@ -120,6 +120,11 @@ public protocol Backend: Sendable {
     /// Saves that the user was asked, or has answered.
     func save(_ reminder: SheetReminder) async throws
 
+    // MARK: The log
+
+    /// The text file with the log. Throws if there is none.
+    func logFile() async throws -> URL
+
     // MARK: Other backups
 
     /// Removes the volumes and files that ``DestinationBackend/mountBackups()`` has left after a crash. The app calls this

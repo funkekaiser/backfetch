@@ -19,6 +19,8 @@ protocol Mac: AnyObject {
     func showInFinder(_ urls: [URL])
     /// Opens a window in Finder with what is in this folder. If there is one, it comes to the front.
     func openInFinder(_ folder: URL)
+    /// Opens a file with the app that the user has for such files.
+    func openDocument(_ file: URL)
     /// Opens the page for Full Disk Access in System Settings.
     func openFullDiskAccess()
     /// Opens the page for notifications in System Settings.

@@ -11,6 +11,13 @@ public struct LiveDestination: DestinationBackend {
     /// Its folder, with the status and the lock. It may not be there yet.
     public var store: JSONStore { saved.store(of: id) }
 
+    /// Adds a line about this destination to the log.
+    public func note(_ event: LogEvent) {
+        // Without the settings, only its ID is known.
+        let destination = try? saved.current()?[id: id]?.destination
+        backend.installation.log.write(event, for: LogLocation(id: id, destination))
+    }
+
     // MARK: - Backups
 
     /// See ``DestinationBackend/situation()``.
@@ -65,6 +72,7 @@ public struct LiveDestination: DestinationBackend {
         } catch {
             // Or a later start of the job would take an old wish for a new one.
             _ = try? BackupRequest.take(from: store)
+            note(.jobNotSetUp(LogProblem(error)))
             throw error
         }
     }
@@ -80,7 +88,12 @@ public struct LiveDestination: DestinationBackend {
             try SavedSettings.changing.withLock { _ in
                 guard let settings = try saved.current(), settings[id: id] != nil else { return }
                 if settings.isTurnedOff == true { return try backend.launchJobs.remove(id) }
-                try backend.launchJobs.repair(id, store: store)
+                do {
+                    try backend.launchJobs.repair(id, store: store)
+                } catch {
+                    note(.jobNotSetUp(LogProblem(error)))
+                    throw error
+                }
             }
         }
     }

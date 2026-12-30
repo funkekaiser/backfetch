@@ -97,9 +97,27 @@ public struct BackupJob: Sendable {
             outcome = .waitingForWiFi
         }
         let time = now()
+        note(.backupEnded(.init(outcome)), destination)
         return try save(
             readStatus(now: time),
             with: .init(asked: asked, start: time, end: time, outcome: outcome))
+    }
+
+    private func note(_ event: LogEvent, _ destination: Destination) {
+        installation.log.write(event, for: LogLocation(id: id, destination), at: now())
+    }
+
+    /// Runs a part of the clean-up, and notes how it ended.
+    private func noting(
+        _ end: (LogProblem?) -> LogEvent, _ destination: Destination, _ part: () throws -> Void
+    ) throws {
+        do {
+            try part()
+        } catch {
+            note(end(LogProblem(error)), destination)
+            throw error
+        }
+        note(end(nil), destination)
     }
 
     /// Why a backup stops when the connection becomes a hotspot. Never shown.
@@ -145,8 +163,12 @@ public struct BackupJob: Sendable {
         status.beginTurn(at: start)
         // If that fails, for example because this Mac is full, it is no reason to do without a backup.
         try? store.write(status, to: FileName.status)
+        note(
+            .backupStarted(isRequested: isOnHotspot == nil, installation.versions),
+            configuration.destination)
 
         let backup: FinishedBackup?
+        var problem: LogProblem?
         var attempt = Status.Attempt(
             asked: asked, start: start, end: start, outcome: .waitingForDisk)
         do {
@@ -161,6 +183,7 @@ public struct BackupJob: Sendable {
         } catch {
             backup = nil
             attempt.outcome = Self.failure(Explanation(error))
+            problem = LogProblem(error)
         }
         if case .failed(let reason, let details) = attempt.outcome {
             if let stopReason = stop.now() {
@@ -171,12 +194,14 @@ public struct BackupJob: Sendable {
                     attempt.outcome = .stopped
                 }
             } else {
-                attempt.outcome = Self.failure(
-                    Self.explanation(
-                        Explanation(reason, details: details), at: configuration.destination))
+                let why = Self.explanation(
+                    Explanation(reason, details: details), at: configuration.destination)
+                if why.words == Self.diskDisconnected { problem = .diskDisconnected }
+                attempt.outcome = Self.failure(why)
             }
         }
         attempt.end = now()
+        note(.backupEnded(.init(attempt.outcome, problem: problem)), configuration.destination)
         // Now, because the tidy-up can take hours, and this run could be cut short in it. If that fails, the snapshot
         // still needs its label, and the last save reports the problem.
         _ = try? save(status, with: attempt)
@@ -193,6 +218,11 @@ public struct BackupJob: Sendable {
         return try save(status, with: attempt)
     }
 
+    private static let diskDisconnected =
+        "The backup disk was disconnected before Backfetch was finished. The backups made before are still there. "
+        + "Connect it again, and the next backup starts by itself.\n\nIf you did not disconnect it, check the "
+        + "cable."
+
     /// The reason for the user. If the disk was pulled out, that is the reason, and restic only complains about
     /// some file on it.
     private static func explanation(
@@ -201,10 +231,7 @@ public struct BackupJob: Sendable {
         guard case .folder(let folder) = destination,
             case .notConnected? = try? Volumes.locate(folder)
         else { return reason }
-        return Explanation(
-            "The backup disk was disconnected before Backfetch was finished. The backups made before are still there. "
-                + "Connect it again, and the next backup starts by itself.\n\nIf you did not disconnect it, check the "
-                + "cable.", details: reason.full)
+        return Explanation(diskDisconnected, details: reason.full)
     }
 
     private static func failure(_ why: Explanation) -> Status.Outcome {
@@ -374,8 +401,11 @@ public struct BackupJob: Sendable {
             // What failed backups have written could be all that fills the disk, and block every backup until the
             // next tidy-up. No backup is removed. If it fails, the next one tries again.
             progress.enter(.makingRoom)
-            try? stoppable.prune(
-                freeSpace: { backup.folder.flatMap(diskSpace)?.free }, isSpaceShort: false)
+            note(.cleanUpStarted, configuration.destination)
+            try? noting(LogEvent.cleanUpEnded, configuration.destination) {
+                try stoppable.prune(
+                    freeSpace: { backup.folder.flatMap(diskSpace)?.free }, isSpaceShort: false)
+            }
         }
     }
 
@@ -396,7 +426,8 @@ public struct BackupJob: Sendable {
             repository.restic.timeToStop = stop.timeLeft
             repository.restic.environment["TMPDIR"] = temporaryFolder.path
             repository.shouldStop = stop.now
-            try repository.check()
+            note(.checkStarted, configuration.destination)
+            try noting(LogEvent.checkEnded, configuration.destination) { try repository.check() }
             // Nothing has compared it yet.
             if try repository.open() == configuration.repositoryID { status.recordCleanCheck() }
             status.postponeTidyUp(now: now)
@@ -430,18 +461,26 @@ public struct BackupJob: Sendable {
     ) {
         progress.enter(.checking)
         let now = attempt.start
+        let destination = configuration.destination
+        note(.checkStarted, destination)
         var isChecked = false
+        // The clean-up only begins after a clean check.
+        let end = { isChecked ? LogEvent.cleanUpEnded($0) : .checkEnded($0) }
         do {
-            try repository.tidyUp(
-                newest: backup.time,
-                freeSpace: { backup.folder.flatMap(diskSpace)?.free }, missing: missing,
-                onCleanCheck: {
-                    isChecked = true
-                    status.recordCleanCheck()
-                    attempt.outcome = .init(backup.result, isDamaged: false)
-                    try save(status, with: attempt)
-                    progress.enter(.makingRoom)
-                })
+            try noting(end, destination) {
+                try repository.tidyUp(
+                    newest: backup.time,
+                    freeSpace: { backup.folder.flatMap(diskSpace)?.free }, missing: missing,
+                    onCleanCheck: {
+                        isChecked = true
+                        note(.checkEnded(nil), destination)
+                        note(.cleanUpStarted, destination)
+                        status.recordCleanCheck()
+                        attempt.outcome = .init(backup.result, isDamaged: false)
+                        try save(status, with: attempt)
+                        progress.enter(.makingRoom)
+                    })
+            }
             status.planTidyUp(now: now, inDays: 7)
         } catch RepositoryError.suspectedDamage(let detail) {
             // Whoever has stopped it: it is told at once, and tried again with the next backup.

@@ -58,6 +58,11 @@ final class RealMac: NSObject, Mac {
 
     func openInFinder(_ folder: URL) { NSWorkspace.shared.open(folder) }
 
+    func openDocument(_ file: URL) {
+        // If there is no such app, it can at least be found.
+        if !NSWorkspace.shared.open(file) { showInFinder([file]) }
+    }
+
     // MARK: System Settings
 
     func openFullDiskAccess() {

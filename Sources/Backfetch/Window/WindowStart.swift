@@ -17,6 +17,7 @@ enum WindowStart {
         #endif
         do {
             let backend = try Live.backend()
+            backend.installation.log.write(.appOpened(backend.installation.versions))
             run(
                 backend: backend,
                 mac: RealMac(

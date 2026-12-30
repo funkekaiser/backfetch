@@ -6,6 +6,14 @@ public struct BackupWatch: Sendable {
     /// How many bytes must stay free on this Mac while files are being downloaded.
     public static let floor: Int64 = 2_000_000_000
 
+    /// How the reason begins if nothing moves any more.
+    static let stoodStill = "The backup stood still for "
+    /// The reason if there is no space for more downloads.
+    static let noSpaceForDownloads =
+        "This Mac has less than 2 GB of free space. Backfetch needs more to download files from iCloud, so it "
+        + "stopped the backup. \(Explanation.noHarm) Free up some space on this Mac, and the "
+        + "next backup tries again."
+
     private let isDownloading: Bool
     private var lastChange: Duration
     private var lastProgress: BackupMessage.Progress?
@@ -39,15 +47,10 @@ public struct BackupWatch: Sendable {
         now: Duration, freeSpace: Int64, backupDisk: FullDisk.Space? = nil
     ) -> String? {
         if let backupDisk, backupDisk.isBelowMargin { return FullDisk.backupDisk.explanation }
-        if isDownloading, freeSpace < Self.floor {
-            return
-                "This Mac has less than 2 GB of free space. Backfetch needs more to download files from iCloud, so it "
-                + "stopped the backup. \(Explanation.noHarm) Free up some space on this Mac, and the "
-                + "next backup tries again."
-        }
+        if isDownloading, freeSpace < Self.floor { return Self.noSpaceForDownloads }
         guard now - lastChange >= Self.stallLimit else { return nil }
         let files = lastProgress?.currentFiles ?? []
-        return "The backup stood still for \(Self.stallLimit.components.seconds / 60) minutes"
+        return "\(Self.stoodStill)\(Self.stallLimit.components.seconds / 60) minutes"
             + (files.isEmpty ? "" : " while reading \(files.joined(separator: ", "))")
             + ", so Backfetch ended it. \(Explanation.noHarm) "
             + (files.isEmpty

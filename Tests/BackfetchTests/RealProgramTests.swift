@@ -260,6 +260,18 @@ struct RealProgramTests {
         #expect(try program.status()?.lastComplete != nil)
     }
 
+    /// The job, the app and Terminal write the same file. None of it says what the files or the folders are called.
+    @Test func theLogIsThereAndHasNoNames() async throws {
+        await #expect(throws: (any Error).self) { try await program.backend().logFile() }
+        #expect(try await program.backUp() == .complete(vanished: []))
+        try await program.waitForJob()
+        let log = try String(contentsOf: await program.backend().logFile(), encoding: .utf8)
+        let place = "  Disk \(try program.id().uuidString.prefix(4)): "
+        #expect(log.contains(place + "Backup started, asked for by the user. Backfetch "))
+        #expect(log.contains(place + "Backup ended: complete.\n"))
+        #expect(!log.contains(program.folder.path) && !log.contains("one.txt"))
+    }
+
     /// Only a new backup puts the status aside, so it must be possible to ask for one.
     @Test func anUnreadableStatusStopsNeitherBackupNorStop() async throws {
         #expect(try await program.backUp() == .complete(vanished: []))

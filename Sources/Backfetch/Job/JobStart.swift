@@ -22,6 +22,17 @@ enum JobStart {
 
     private static func backUpIfNeeded(to id: UUID, _ stop: StopSignal) throws {
         let backend = try Live.backend()
+        do {
+            try backUpIfNeeded(to: id, backend, stop)
+        } catch {
+            backend.live(id).note(.jobFailed(LogProblem(error)))
+            throw error
+        }
+    }
+
+    private static func backUpIfNeeded(
+        to id: UUID, _ backend: LiveBackend, _ stop: StopSignal
+    ) throws {
         let store = backend.live(id).store
         let wasRequested = try BackupRequest.take(from: store)
         guard try wasRequested || isDue(store) else { return }

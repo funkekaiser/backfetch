@@ -31,7 +31,8 @@ enum Live {
                     folder: .applicationSupportDirectory.appending(path: "Backfetch")),
                 secrets: KeychainStore(),
                 restic: app.appending(path: "Contents/Helpers/restic"),
-                cacheDirectory: .cachesDirectory.appending(path: "Backfetch"), home: home),
+                cacheDirectory: .cachesDirectory.appending(path: "Backfetch"), home: home,
+                version: AppVersion.number),
             launchJobs: LaunchJobs(
                 program: app.appending(path: "Contents/MacOS/Backfetch"),
                 folder: .libraryDirectory.appending(path: "LaunchAgents")),

@@ -13,17 +13,26 @@ public struct Installation: Sendable {
     public var cacheDirectory: URL
     /// The full path of the home folder.
     public var home: String
+    /// Of the app and of macOS, for the log.
+    public let versions: LogEvent.Versions
 
     /// Creates a value. Nothing is started yet.
+    ///
+    /// - Parameter version: of the app, or nil for a development version.
     public init(
-        root: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String
+        root: JSONStore, secrets: any SecretStore, restic: URL, cacheDirectory: URL, home: String,
+        version: String? = nil
     ) {
         self.root = root
         self.secrets = secrets
         self.restic = restic
         self.cacheDirectory = cacheDirectory
         self.home = home
+        versions = .init(app: version, system: ProcessInfo.processInfo.operatingSystemVersion)
     }
+
+    /// What has happened, for the user and whoever helps them.
+    public var log: LogFile { LogFile(folder: root.folder) }
 
     var saved: SavedSettings { SavedSettings(root: root) }
 

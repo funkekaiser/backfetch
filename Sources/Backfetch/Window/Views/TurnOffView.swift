@@ -36,6 +36,7 @@ struct TurnOffSection: View {
                 Text(AppVersion.text).textStyle(.small).foregroundStyle(Palette.secondaryText)
                     .textSelection(.enabled)
                 Spacer()
+                Button("Show Log") { Task { await app.showLog() } }
                 Button("Credits and Licences") { isShowingCredits = true }
                 if let page = AppVersion.privacyNotice() { Link("Privacy", destination: page) }
             }

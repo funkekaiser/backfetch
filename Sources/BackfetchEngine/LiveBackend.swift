@@ -238,6 +238,13 @@ public struct LiveBackend: Backend {
         try? installation.root.write(SheetReminder(seen: .now), to: FileName.sheetReminder)
     }
 
+    /// See ``Backend/logFile()``.
+    public func logFile() async throws -> URL {
+        let file = installation.log.url
+        guard FileManager.default.fileExists(atPath: file.path) else { throw NoLog() }
+        return file
+    }
+
     /// See ``Backend/removeOldVolumes()``.
     public func removeOldVolumes() async {
         // Nothing depends on it, and the next volume and the next start try it again.

@@ -599,6 +599,15 @@ struct AppModelTests {
         #expect(model.one.problem == "It did not work." && model.title == "Backed up")
     }
 
+    @Test func theLogIsOpenedOrTheReasonIsShown() async {
+        let model = await model(.idle(.after((now, .complete(vanished: [])))))
+        await model.showLog()
+        #expect(mac.openedDocuments.map(\.path) == ["/log.txt"] && model.problem == nil)
+        await backend.set(isFailing: true)
+        await model.showLog()
+        #expect(mac.openedDocuments.count == 1 && model.problem == "It did not work.")
+    }
+
     @Test func theWordsOfMacOSAreOnlyDetails() {
         #expect(mac.explain(DestinationNotConnected()).words == "\(DestinationNotConnected())")
         let error = CocoaError(.fileNoSuchFile)

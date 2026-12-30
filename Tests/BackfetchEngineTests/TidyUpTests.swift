@@ -56,6 +56,7 @@ extension BackupJobTests {
         #expect(status.lastAttempt?.outcome == .incomplete(missed: []))
         #expect(status.lastComplete == nil && status.lastSnapshot != nil)
         #expect(try store.read(Status.self, from: FileName.status) == status)
+        #expect(try logged().last == "Check ended with a problem. The backups are damaged.")
         // Nothing was missed, so the label is the same.
         #expect(try repository.snapshots().map(\.isComplete) == [true])
         #expect(status.isTidyUpDue(now: .now + 25 * 60 * 60))

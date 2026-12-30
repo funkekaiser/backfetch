@@ -212,6 +212,9 @@
             parts[id] = nil
         }
 
+        /// Nothing opens it.
+        func logFile() -> URL { URL(filePath: "\(DemoData.home)/log.txt") }
+
         func removeOldVolumes() {}
 
         fileprivate func eject() async throws {

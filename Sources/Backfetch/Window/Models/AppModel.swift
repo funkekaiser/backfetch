@@ -344,6 +344,12 @@ final class AppModel {
         await refresh()
     }
 
+    /// Opens the log, which the user can then read or send to somebody.
+    func showLog() async {
+        problem = nil
+        do { mac.openDocument(try await backend.logFile()) } catch { problem = mac.explain(error) }
+    }
+
     // MARK: Backups
 
     var canBackUp: Bool { state == .known && destinations.contains(where: \.canBackUp) }

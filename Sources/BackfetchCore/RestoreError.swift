@@ -35,11 +35,9 @@ public enum RestoreError: Error, Equatable, CustomStringConvertible {
                 + "location runs or waits. Nothing was restored, and your backups were not changed. Stop the backup in "
                 + "the menu, then try again."
         case .notEnoughSpace(let missing, let isOnThisMac, let folder):
-            // In English, like the rest.
             "There is not enough space for this restore. The disk needs at least "
-                + missing.formatted(
-                    .byteCount(style: .file).locale(Locale(identifier: "en_US")))
-                + " more" + (isOnThisMac ? ", because 2 GB have to stay free on this Mac" : "")
+                + missing.bytesInEnglish() + " more"
+                + (isOnThisMac ? ", because 2 GB have to stay free on this Mac" : "")
                 + ". "
                 + (folder.map {
                     "What was restored until then is in “\($0.path)”. The last files in it may be cut off, so better delete "

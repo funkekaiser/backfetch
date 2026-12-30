@@ -371,7 +371,7 @@ struct RestoreView: View {
                 .lineLimit(1).truncationMode(.middle).help(model.name(of: item.path))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let size = item.size {
-                Text(size.formatted(.byteCount(style: .file))).textStyle(.small)
+                Text(size.bytesInEnglish()).textStyle(.small)
                     .foregroundStyle(detail).fixedSize()
             }
             Text(item.modified.formatted(date: .abbreviated, time: .omitted)).textStyle(.small)
@@ -416,9 +416,9 @@ struct RestoreView: View {
                     label: "Restore progress")
                 Text(
                     """
-                    \(progress.filesDone.formatted()) of \(progress.totalFiles.formatted()) files, \
-                    \(progress.bytesDone.formatted(.byteCount(style: .file))) of \
-                    \(progress.totalBytes.formatted(.byteCount(style: .file)))
+                    \(progress.filesDone.inEnglish) of \(progress.totalFiles.inEnglish) files, \
+                    \(progress.bytesDone.bytesInEnglish()) of \
+                    \(progress.totalBytes.bytesInEnglish())
                     """
                 )
                 .textStyle(.body).monospacedDigit()

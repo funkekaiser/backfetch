@@ -487,18 +487,16 @@ final class SetupModel {
                 """
         }
         let about = filesSize.unmeasured.isEmpty ? "about" : "at least"
-        let files = "Your files take up \(about) \(Self.text(filesSize.bytes))"
+        let files = "Your files take up \(about) \(filesSize.bytes.bytesInEnglish())"
         if isDiskTooSmall {
             return """
-                \(files), but the disk only has room for about \(Self.text(room)). Leave out some folders, or go back \
+                \(files), but the disk only has room for about \(room.bytesInEnglish()). Leave out some folders, or go back \
                 and choose a larger disk.
                 """
         }
-        return "\(files). The disk has room for about \(Self.text(room))."
+        return "\(files). The disk has room for about \(room.bytesInEnglish())."
             + (isDiskLargeEnough ? " You can continue." : "")
     }
-
-    static func text(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file)) }
 
     /// Compares the files with the disk. If that fails or is cancelled, setup can go on all the same.
     ///

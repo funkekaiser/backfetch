@@ -431,7 +431,7 @@ private struct DiskStep: View {
         let isLeftOut = model.isLeftOut(folder)
         return GroupLine(name, isDense: true) {
             // Not as a value, which would make room for a long name. The size is what people decide by.
-            Text((isLeftOut ? "Left out, " : "") + SetupModel.text(folder.bytes))
+            Text((isLeftOut ? "Left out, " : "") + folder.bytes.bytesInEnglish())
                 .textStyle(.small).foregroundStyle(Palette.secondaryText).fixedSize()
             Button(isLeftOut ? "Include" : "Leave Out") {
                 if Self.isSecondClick { return }

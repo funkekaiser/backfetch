@@ -390,8 +390,8 @@ final class DestinationModel: Identifiable {
     /// What stands above the list of missed files.
     var missedFilesText: String {
         guard case .incomplete(let missed) = state.status?.lastAttempt?.outcome else { return "" }
-        // The number, because nobody can tell from a long list. Written the English way, like the words around it.
-        let number = missed.count.formatted(.number.locale(Locale(identifier: "en_US")))
+        // The number, because nobody can tell from a long list.
+        let number = missed.count.inEnglish
         let files = missed.count == 1 ? "file or folder was" : "files or folders were"
         // With damage, no backup can be relied on.
         // It says nothing about all other files: restic does not name everything that goes wrong.

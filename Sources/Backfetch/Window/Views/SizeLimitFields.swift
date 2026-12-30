@@ -1,3 +1,4 @@
+import BackfetchCore
 import SwiftUI
 
 /// Typing in how much space the backups may use, in setup and in the settings.
@@ -20,7 +21,7 @@ struct SizeLimitFields: View {
                 .textStyle(.body).foregroundStyle(Palette.secondaryText)
         } else if let size = form.filesSize {
             Text(
-                "Your files take up at least \(size.formatted(.byteCount(style: .file))), including those that are only in iCloud. Twice as much is a good limit."
+                "Your files take up at least \(size.bytesInEnglish()), including those that are only in iCloud. Twice as much is a good limit."
             )
             .textStyle(.body).foregroundStyle(Palette.secondaryText)
         } else {

@@ -53,7 +53,7 @@ struct VersionsView: View {
         guard case .done(let found) = model.search, found.unsearched > 0 else { return nil }
         let backups =
             found.unsearched == 1
-            ? "1 backup" : "\(found.unsearched.formatted()) backups"
+            ? "1 backup" : "\(found.unsearched.inEnglish) backups"
         return
             "\(backups) could not be searched. Damage can be the reason, or a clean-up that has just removed old backups. There may be more versions."
     }
@@ -92,8 +92,8 @@ struct VersionsView: View {
                     done: Double(progress.done) / Double(progress.total), label: "Search progress")
                 Text(
                     progress.isComparing
-                        ? "Comparing versions: \(progress.done.formatted()) of \(progress.total.formatted())"
-                        : "\(progress.done.formatted()) of \(progress.total.formatted()) backups searched"
+                        ? "Comparing versions: \(progress.done.inEnglish) of \(progress.total.inEnglish)"
+                        : "\(progress.done.inEnglish) of \(progress.total.inEnglish) backups searched"
                 )
                 .textStyle(.body).monospacedDigit()
             } else {
@@ -133,7 +133,7 @@ struct VersionsView: View {
                 Text(date(version.file.modified)).textStyle(.small).foregroundStyle(detail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("File last changed \(date(version.file.modified))")
-                Text((version.file.size ?? 0).formatted(.byteCount(style: .file)))
+                Text((version.file.size ?? 0).bytesInEnglish())
                     .textStyle(.small).foregroundStyle(detail)
                     .frame(width: Self.sizeWidth, alignment: .trailing)
             }

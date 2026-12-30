@@ -154,15 +154,13 @@ public enum Situation: Equatable, Sendable {
         case .makingRoom: return "Making room for new backups."
         case .backingUp:
             guard let counters = progress?.counters else { return "This can take a while." }
-            // Always written the English way, like the words around them.
-            let english = Locale(identifier: "en_US")
-            let files = [counters.filesDone, counters.totalFiles].map {
-                $0.formatted(.number.locale(english))
-            }
             let bytes = [counters.bytesDone, counters.totalBytes].map {
-                $0.formatted(.byteCount(style: .file, spellsOutZero: false).locale(english))
+                $0.bytesInEnglish(spellsOutZero: false)
             }
-            return "\(files[0]) of \(files[1]) files, \(bytes[0]) of \(bytes[1])."
+            return """
+                \(counters.filesDone.inEnglish) of \(counters.totalFiles.inEnglish) files, \
+                \(bytes[0]) of \(bytes[1]).
+                """
         }
     }
 }

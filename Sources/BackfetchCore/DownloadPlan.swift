@@ -72,16 +72,11 @@ public struct DownloadPlan: Sendable {
     private func reason(for file: ICloudFile) -> String {
         let start =
             "It is only in iCloud and has to be downloaded for the backup, which needs "
-            + "\(Self.text(file.state.size)) of space. This Mac has \(Self.text(freeSpace)) free, "
+            + "\(file.state.size.bytesInEnglish()) of space. This Mac has \(freeSpace.bytesInEnglish()) free, "
         return file.state.size > limit
             ? start
-                + "and the backup may use \(Self.text(limit)) of that. Free up some space."
+                + "and the backup may use \(limit.bytesInEnglish()) of that. Free up some space."
             : start + "but not enough for this file together with the other large ones. The next "
                 + "backup tries again."
-    }
-
-    /// Always in English, like the rest of the message.
-    private static func text(_ bytes: Int64) -> String {
-        bytes.formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))
     }
 }

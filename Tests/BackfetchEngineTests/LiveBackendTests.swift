@@ -57,6 +57,31 @@ struct LiveBackendTests {
         #expect(try await destination.situation() == .running(nil, status))
     }
 
+    /// A crash or a power cut in the middle of a backup that had its turn after a wait. It no longer waits.
+    @Test(arguments: [.waitingForWiFi, .waitingForDisk] as [Status.Outcome])
+    func aBackupThatWasCutOffDoesNotWait(wait: Status.Outcome) async throws {
+        try test.setUp()
+        let time = Date.now - 3600
+        var status = Status()
+        status.record(.init(start: time - 60, end: time - 50, outcome: .complete(vanished: [])))
+        // It became a hotspot during that turn.
+        status.beginTurn(at: time)
+        status.record(.init(start: time, end: time + 9, outcome: wait))
+        try test.store.write(status, to: FileName.status)
+        #expect(try await destination.situation() == .idle(status))
+
+        status.beginTurn(at: time + 600)
+        try test.store.write(status, to: FileName.status)
+        let situation = try await destination.situation()
+        #expect(situation.status?.lastAttempt?.outcome == .stopped)
+        #expect(situation.words(now: .now).hasPrefix("The last backup was stopped before"))
+        #expect(situation.needsAttention(now: .now))
+        // The next one waits again.
+        status.record(.init(start: .now, end: .now, outcome: wait))
+        try test.store.write(status, to: FileName.status)
+        #expect(try await destination.situation() == .idle(status))
+    }
+
     @Test func aDamagedFileIsAnErrorAndNotAnEmptyOne() async throws {
         try test.setUp()
         try Data("damaged".utf8).write(to: test.store.folder.appending(path: FileName.status))

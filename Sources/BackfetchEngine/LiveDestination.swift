@@ -27,7 +27,7 @@ public struct LiveDestination: DestinationBackend {
         }
         // Before the status, which the job saves before it lets go of the lock. The other way round, the end of
         // a backup in between would go unnoticed.
-        let isRunning = try BackupLock.isHeld(in: store)
+        var isRunning = try BackupLock.isHeld(in: store)
         if settings.isTurnedOff == true, !isRunning {
             return .turnedOff(try? store.read(Status.self, from: FileName.status) ?? Status())
         }
@@ -38,7 +38,14 @@ public struct LiveDestination: DestinationBackend {
         } catch let error as UnreadableFile {
             throw UnreadableStatus(reason: error.details ?? error.reason)
         }
-        guard isRunning else { return .idle(status.shown(withSizeLimit: destination.sizeLimit)) }
+        // It can also have begun just now.
+        if !isRunning, status.hasTurnAfterWait(now: .now) {
+            isRunning = try BackupLock.isHeld(in: store)
+        }
+        guard isRunning else {
+            return .idle(
+                status.shownAsCutOff(now: .now).shown(withSizeLimit: destination.sizeLimit))
+        }
         // It is only for showing, and gone at the end of a backup.
         let progress = try? store.read(BackupProgress.self, from: FileName.progress)
         return .running(progress, status)

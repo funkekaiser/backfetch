@@ -165,9 +165,7 @@ struct RemoveDestinationView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Remove “\(destination.name)”?").textStyle(.title)
-                .accessibilityAddTraits(.isHeader)
+        Dialog("Remove “\(destination.name)”?") {
             if isLast {
                 ProblemText(
                     "This is the only backup location. After this, nothing is backed up until you add another one."
@@ -193,7 +191,7 @@ struct RemoveDestinationView: View {
                 }
                 Spacer()
                 Button("Cancel", action: close)
-                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                    .isCancelButton()
                 Button("Remove") {
                     Task {
                         await app.remove(destination)
@@ -204,7 +202,6 @@ struct RemoveDestinationView: View {
             }
             .disabled(isBusy)
         }
-        .dialog(width: 540)
     }
 }
 
@@ -214,11 +211,7 @@ struct RecoverySheetView: View {
     var sheet: RecoverySheet
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Recovery sheet").textStyle(.title).accessibilityAddTraits(.isHeader)
-                NameNote("For", model.destination.name)
-            }
+        Dialog("Recovery sheet", for: model.destination.name) {
             SheetCard(sheet: sheet)
             Text(
                 "Keep this somewhere other than on this Mac. The printed sheet also says how to get your files back without Backfetch."
@@ -231,7 +224,6 @@ struct RecoverySheetView: View {
                 Button("Done", action: model.hideSheet).isDefaultButton()
             }
         }
-        .dialog(width: 540)
     }
 }
 
@@ -246,9 +238,7 @@ struct KeyView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Enter the recovery key again").textStyle(.title)
-                .accessibilityAddTraits(.isHeader)
+        Dialog("Enter the recovery key again") {
             Text(
                 "macOS sometimes no longer lets Backfetch read the key, for example after an update. Your backups are still there. The key is on your recovery sheet."
             )
@@ -269,12 +259,11 @@ struct KeyView: View {
                     Spinner().accessibilityLabel("Trying the key")
                 }
                 Button("Cancel", action: model.forgetKey)
-                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                    .isCancelButton()
                 Button("Save") { Task { await model.saveKey() } }
                     .isDefaultButton().disabled(!model.canSaveKey)
             }
         }
-        .dialog(width: 540)
     }
 }
 
@@ -283,11 +272,7 @@ struct LoginView: View {
     @Bindable var model: DestinationSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Enter the login again").textStyle(.title).accessibilityAddTraits(.isHeader)
-                NameNote("For", model.destination.name)
-            }
+        Dialog("Enter the login again", for: model.destination.name) {
             Text("You get both access keys from your storage provider.").textStyle(.body)
             VStack(spacing: 10) {
                 InputField(
@@ -311,11 +296,10 @@ struct LoginView: View {
                     Spinner().accessibilityLabel("Trying the login")
                 }
                 Button("Cancel", action: model.forgetLogin)
-                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                    .isCancelButton()
                 Button("Save") { Task { await model.saveLogin() } }
                     .isDefaultButton().disabled(!model.canSaveLogin)
             }
         }
-        .dialog(width: 540)
     }
 }

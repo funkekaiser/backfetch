@@ -111,6 +111,11 @@ extension View {
     func isDefaultButton() -> some View {
         buttonStyle(.primary).keyboardShortcut(.defaultAction)
     }
+
+    /// The button that the Escape key presses.
+    func isCancelButton() -> some View {
+        buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+    }
 }
 
 /// A button or `Link` that looks like a link on a page.

@@ -144,9 +144,4 @@ extension View {
             .tint(Palette.accent.color)
             .background(Palette.paper, ignoresSafeAreaEdges: .all)
     }
-
-    /// The content of a sheet, or of any window without a title bar.
-    func dialog(width: Double) -> some View {
-        padding(28).frame(width: width, alignment: .leading).onPaper()
-    }
 }

@@ -230,7 +230,7 @@ struct MenuView: View {
                 } label: {
                     Text("Cancel").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                .isCancelButton()
                 Group {
                     if app.ejectProblem == nil {
                         Button(action: quit) { Text("Quit").frame(maxWidth: .infinity) }

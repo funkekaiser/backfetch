@@ -54,8 +54,7 @@ struct TurnOffView: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Turn Backfetch off?").textStyle(.title).accessibilityAddTraits(.isHeader)
+        Dialog("Turn Backfetch off?") {
             Notes(
                 "No more backups are made until you turn it on again. If one is running, it is stopped.",
                 "Backfetch no longer opens at login, and no longer warns you.",
@@ -70,7 +69,7 @@ struct TurnOffView: View {
                 }
                 Spacer()
                 Button("Cancel", action: close)
-                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                    .isCancelButton()
                 Button("Turn Off") {
                     Task {
                         await app.turnOff()
@@ -81,6 +80,5 @@ struct TurnOffView: View {
             }
             .disabled(app.switching != nil)
         }
-        .dialog(width: 540)
     }
 }

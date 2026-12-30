@@ -64,7 +64,7 @@ struct BrowseWindow: View {
             Text("A sleeping disk or a slow server can take longer.").textStyle(.small)
                 .foregroundStyle(Palette.secondaryText)
             Button("Cancel") { app.hasSeveral ? model.close() : close() }
-                .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                .isCancelButton()
         }
     }
 

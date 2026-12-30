@@ -32,7 +32,7 @@ struct VersionsView: View {
                 Button(
                     isSearching ? "Cancel" : "Back to the Backups", action: restore.closeVersions
                 )
-                .buttonStyle(.secondary).fixedSize().keyboardShortcut(.cancelAction)
+                .isCancelButton().fixedSize()
                 Text("Versions from before the file was renamed or moved are not in this list.")
                     .textStyle(.small).foregroundStyle(Palette.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)

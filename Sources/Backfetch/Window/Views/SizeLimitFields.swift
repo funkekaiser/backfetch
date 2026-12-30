@@ -45,12 +45,7 @@ struct SizeLimitView: View {
     @Bindable var model: DestinationSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("How much space may the backups use?").textStyle(.title)
-                    .accessibilityAddTraits(.isHeader)
-                NameNote("For", model.destination.name)
-            }
+        Dialog("How much space may the backups use?", for: model.destination.name) {
             SizeLimitFields(
                 form: Binding(
                     get: { model.newSizeLimit ?? SizeLimitForm() },
@@ -65,11 +60,10 @@ struct SizeLimitView: View {
                     Spinner().accessibilityLabel("Please wait")
                 }
                 Button("Cancel", action: model.closeSizeLimit)
-                    .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                    .isCancelButton()
                 Button("Save") { Task { await model.saveSizeLimit() } }
                     .isDefaultButton().disabled(!model.canSaveSizeLimit)
             }
         }
-        .dialog(width: 540)
     }
 }

@@ -258,6 +258,31 @@ struct ProgressBar: View {
     }
 }
 
+/// A page over a window: a title, and below it whatever the page is about.
+struct Dialog<Content: View>: View {
+    var title: String
+    var destination: String?
+    @ViewBuilder var content: Content
+
+    /// - Parameter destination: the name of the backup destination that it is about, if there are several.
+    init(_ title: String, for destination: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.destination = destination
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).textStyle(.title).accessibilityAddTraits(.isHeader)
+                NameNote("For", destination)
+            }
+            content
+        }
+        .padding(28).frame(width: 540, alignment: .leading).onPaper()
+    }
+}
+
 /// Says which of several backup destinations something is about. Nothing without a name.
 struct NameNote: View {
     var word: String

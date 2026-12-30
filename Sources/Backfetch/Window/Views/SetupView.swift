@@ -121,7 +121,7 @@ struct SetupView: View {
         }
         if model.canStop {
             Button("Cancel", action: model.stop)
-                .buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+                .isCancelButton()
         }
         if model.step == .done {
             Button("Done", action: close).isDefaultButton()

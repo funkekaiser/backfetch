@@ -447,7 +447,7 @@ public struct BackupJob: Sendable {
             // Whoever has stopped it: it is told at once, and tried again with the next backup.
             status.planTidyUp(
                 now: now, problem: Explanation(RepositoryError.suspectedDamage(detail)),
-                inDays: 0)
+                kind: .suspectedDamage, inDays: 0)
         } catch RepositoryError.restic(.stopped, reason: Self.hotspot) {
             status.recordTidyUpCutOffByHotspot(now: now)
         } catch RepositoryError.restic(.stopped, _) {

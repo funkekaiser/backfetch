@@ -270,6 +270,35 @@ extension BackupJobTests {
         #expect(last.damage?.contains("does not exist") == true)
     }
 
+    /// A clean check settles the suspicion, also if the clean-up after it does not get to its end.
+    @Test(arguments: [true, false])
+    func aCleanCheckEndsTheSuspicionOfDamage(isHotspot: Bool) throws {
+        _ = try setUpServer()
+        #expect(try serverJob().run().damage == nil)
+        try changeStatus {
+            $0.planTidyUp(
+                now: .now,
+                problem: Explanation(RepositoryError.suspectedDamage("pack ab: does not exist")),
+                kind: .suspectedDamage, inDays: 0)
+        }
+        let marker = scratch.path(of: "pruning")
+        let status = try serverJob(
+            """
+            if [ $command = prune ]; then
+              trap 'exit 130' INT
+              touch '\(marker)'
+              while :; do sleep 0.1; done
+            fi
+            """
+        ).run(
+            shouldStop: { !isHotspot && isThere(marker) ? "You stopped it." : nil },
+            isOnHotspot: { isHotspot && isThere(marker) })
+        // Otherwise this would test nothing.
+        #expect(isThere(marker))
+        #expect(!status.isTidyUpFailing && !status.needsAttention(now: .now), "\(status)")
+        #expect(status.tidyUpProblem?.contains("damage") != true && status.details == nil)
+    }
+
     /// The user can stop it too, and that is something else.
     @Test func aStopByTheUserIsNotTheHotspot() throws {
         _ = try setUpServer()

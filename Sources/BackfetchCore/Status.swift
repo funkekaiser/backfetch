@@ -99,6 +99,8 @@ public struct Status: Codable, Equatable, Sendable {
         case stopped
         /// The same again and again.
         case stoppedAgain
+        /// The check was stopped, but had already missed a file. A clean check settles it.
+        case suspectedDamage
     }
 
     /// The size limit with which the last tidy-up had its problem, if a higher one could solve it.
@@ -225,6 +227,7 @@ extension Status {
     /// Takes note of a check that found no damage.
     public mutating func recordCleanCheck() {
         damage = nil
+        if tidyUpProblemKind == .suspectedDamage { forgetTidyUpProblem() }
     }
 
     /// Takes note of what came of a tidy-up and plans the next one.
@@ -254,7 +257,10 @@ extension Status {
     /// Takes note that there is enough space now. If the ``tidyUpProblem`` was another one, it stays, and so does the
     /// time of the next tidy-up.
     public mutating func recordEnoughSpace() {
-        guard isTidyUpShortOfSpace else { return }
+        if isTidyUpShortOfSpace { forgetTidyUpProblem() }
+    }
+
+    private mutating func forgetTidyUpProblem() {
         tidyUpProblem = nil
         tidyUpDetails = nil
         tidyUpProblemKind = nil

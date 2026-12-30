@@ -13,8 +13,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var dog: DogPlayer?
     private var windows: [AppWindow: NSWindow] = [:]
-    private var setup: SetupModel?
+    /// What the setup window shows, while it is open.
+    private(set) var setup: SetupModel?
     private lazy var finderService = FinderService { [weak self] in self?.showVersions(of: $0) }
+    /// Brings a window to the front. Only tests have their own.
+    var show: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
     /// What is chosen in the settings window, while it is open.
     private var choice: DestinationChoice?
 
@@ -161,7 +164,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Windows
 
-    private func open(_ kind: AppWindow) {
+    func open(_ kind: AppWindow) {
         popover.close()
         NSApp.activate()
         // One that is finished has nothing to go on with.
@@ -173,7 +176,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if app.browse.work == .done { return }
         }
         if let window = windows[kind] {
-            window.makeKeyAndOrderFront(nil)
+            show(window)
             return
         }
         let window = NSWindow(title: title(of: kind), content: view(for: kind))
@@ -185,7 +188,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         window.center()
         windows[kind] = window
-        window.makeKeyAndOrderFront(nil)
+        show(window)
     }
 
     /// Shows the only recovery sheet as the settings do, after Touch ID or the password.
@@ -193,6 +196,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         open(.settings)
         choice?.update(app)
         Task { await choice?.settings?.showSheet() }
+    }
+
+    /// Asks where other backups are than those of this Mac.
+    func openExistingBackups() {
+        // A setup that is already past its first page has no such choice.
+        windows[.setup]?.close()
+        open(.setup)
+        setup?.chooseExisting(true)
     }
 
     /// Shows existing backups that were opened in the setup. Setup can begin again from the menu.
@@ -255,10 +266,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     title: title(of: kind)))
         case .restore:
             return AnyView(
-                RestoreWindow(app: app) { [weak self] in
-                    self?.open(.setup)
-                    self?.setup?.chooseExisting(true)
-                })
+                RestoreWindow(app: app) { [weak self] in self?.openExistingBackups() })
         case .browse:
             return AnyView(
                 BrowseWindow(

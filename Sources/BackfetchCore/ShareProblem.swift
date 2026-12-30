@@ -119,7 +119,8 @@ public enum ShareProblem: DetailedError, Equatable {
         case .blockedByMacOS:
             "Allow it in System Settings > Privacy & Security > Files and Folders."
         case .noFirstAnswer:
-            "If macOS shows a question about Backfetch, click Allow and try again."
+            "If macOS shows a question, answer it, even if it is about another app. If it is about Backfetch, click "
+                + "Allow. Then try again."
         case .noPermission: "Allow writing on the server."
         case .full: "Make room there, but change nothing in the backup folder."
         case .folderMissing:

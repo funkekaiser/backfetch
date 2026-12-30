@@ -35,8 +35,9 @@ few causes that restic, ssh or a storage provider name without doubt.
 
 The first paragraph of the words, up to the first empty line, is the `brief`: about three sentences with all that is
 important. The menu and notifications say only that, and `Status.brief` puts it together with the state. If something is
-left out, the menu shows "Show Details…" for the window with the rest, or "Show Details" below the message. Other windows show the details after a click on "Show
-Details". "Copy Message", Terminal and "About this backup" always contain them. The status file keeps both.
+left out, the menu shows "Show Details…" for the window with the rest, or "Show Details" below the message. Other
+windows show all words, and the details after a click. "Copy Message", Terminal and "About this backup" always contain
+both, and so does the status file.
 
 ## One program
 

@@ -18,6 +18,8 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
+        // Only for scripts/try-share.sh, never part of the app.
+        .executableTarget(name: "TryShare", dependencies: ["BackfetchCore", "BackfetchEngine"]),
         .testTarget(
             name: "BackfetchCoreTests",
             dependencies: ["BackfetchCore"],
@@ -25,7 +27,7 @@ let package = Package(
         ),
         .testTarget(
             name: "BackfetchEngineTests",
-            dependencies: ["BackfetchCore", "BackfetchEngine"],
+            dependencies: ["BackfetchCore", "BackfetchEngine", "TryShare"],
             exclude: ["Fixtures"]
         ),
         .testTarget(name: "BackfetchTests", dependencies: ["Backfetch"]),

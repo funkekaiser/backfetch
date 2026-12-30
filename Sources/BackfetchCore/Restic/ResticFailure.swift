@@ -65,8 +65,18 @@ public enum ResticFailure: Equatable, Sendable {
     /// Whether a line is about the connection to the destination, and not about a file that is backed up:
     /// from `ssh`, such as the greeting of a server, or because restic tries something again.
     static func isAboutDestination(_ line: String) -> Bool {
-        line.hasPrefix("subprocess ssh: ")
-            || line.prefixMatch(of: #/(Save|Load|Stat|List|Remove)\(.* retrying after /#) != nil
+        line.hasPrefix("subprocess ssh: ") || isRetry(line)
+    }
+
+    /// Whether restic says in this line that something went wrong at the destination and that it tries again.
+    static func isRetry(_ line: String) -> Bool {
+        line.prefixMatch(of: #/(Save|Load|Stat|List|Remove)\(.* retrying after /#) != nil
+    }
+
+    /// Whether restic says in this line that something went wrong at the destination, whether it tries again or not.
+    public static func isTroubleAtDestination(_ line: String) -> Bool {
+        isRetry(line)
+            || line.prefixMatch(of: #/(Save|Load|Stat|List|Remove)\(.*\) failed: /#) != nil
     }
 
     private static func firstLine(of message: String) -> String {

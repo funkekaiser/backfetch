@@ -182,6 +182,48 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - **Disks:** a cloned disk has the same volume UUID. Free space "for important usage" is wrong for our
   purpose, and 0 on external disks.
 
+## Shared folders
+
+Tested 2026-12-29 with Samba 4.25.4 on the same Mac, from Terminal unless something else is said. Not tested yet: a real
+server.
+
+- **The share is disconnected during a backup, and its empty folder is removed:** restic makes the folder again, writes to this
+  Mac and ends with 0. The server has no snapshot. If the folder stays and nobody can write in it, restic ends with 1 and
+  nothing is written here. A test does both ends of this.
+- **The server loses a snapshot that it had confirmed:** over the same connection, `snapshots --no-cache` still shows it for
+  up to a minute. Over a new one, it is an error.
+- **The server crashes during a backup and loses data files that it had confirmed:** once it is back, restic goes on and ends
+  with 0, and the snapshot can be read over a new connection too. Only `check` finds it. restic had said "returned error,
+  retrying". Sometimes it does not try again, because the server no longer has a file that was being written: then it says
+  "Save(…) failed: … no such file or directory" and ends with 1.
+- **A silent server** holds up restic without a limit, and SIGKILL does not end it. `umount -f` does, after seconds or
+  minutes, and goes on if it is killed itself. Until it is through, even asking whether the folder exists hangs.
+- **Codes of NetFS:** 80 for a wrong login, 61 if nothing listens, 65 if there is no such server. 60 within a second for an
+  unknown share, but also after 60 to 87 seconds for a server that is silent. So only an early 60 is about the name.
+- **macOS can finish a connection that we have given up.** It happened when the server fell silent after the login, also
+  after `NetFSMountURLCancel` and after our program was killed. If the folder for it had been removed, `umount -f` found
+  nothing, and the share stayed connected until the server ended.
+- **While macOS disconnects by force, it no longer lists the share,** but `rmdir` on its folder hangs, for 47 seconds in one
+  try, and SIGKILL does not end that. So nothing is asked or removed there after an end by force.
+- **If the server refuses a login, macOS tries all others that it has stored,** also those of other users, and does not say so.
+  Its list of volumes shows the name that was typed. Logins are stored while a share is connected, and for some time longer if
+  the connection did not end normally. Their names can be read (`gss_iter_creds`). A login that the server has accepted is
+  there afterwards. If it was not there before, it was ours. That is how `isLoginConfirmed` knows. No way was found to forbid
+  the other tries. Each one with a wrong password counts at the server, which may lock the user out.
+- **User names with letters such as ü** are refused by macOS itself, also in Apple's own `mount_smbfs`, while Samba's client
+  can sign in. "jÜrgen" works. A password with an emoji fails in the same way, one with ü or € works.
+- **A server that crashes and is back within seconds** can lose data although restic ends with 0 and says nothing, because
+  macOS connects again by itself. Only `check` finds the loss. `smbutil statshares` counts these connections
+  (`SESSION_RECONNECT_COUNT`), so Backfetch looks at that before it disconnects. Not tried on macOS 15.
+- NetFS connects a shared folder of the same Mac also without `kNetFSAllowLoopbackKey`. So it does not keep anybody from
+  saving backups on the same disk.
+- NetFS does not keep the dispatch queue for its answer alive. If we do not either, the program crashes.
+- **The first use of a share was held up twice** although the server was fine: for 80 seconds in an app that was opened by
+  macOS, and for more than 3 minutes in a program started from Terminal. Both were ended by us. The cause is not known. It can
+  be a question of macOS, but nobody saw one. SIGKILL ends such a wait, unlike one for a silent server.
+- **`restic init` needs 5 to 25 seconds** over a share of the same Mac, because it makes 256 folders.
+- **On a full server,** restic tries again and again for more than 6 minutes.
+
 ## macOS permissions and Keychain
 
 Tested on macOS 27.3.1 with small apps signed with a self-signed certificate.

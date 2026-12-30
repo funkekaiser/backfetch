@@ -335,7 +335,7 @@ public struct Repository: Sendable {
     // MARK: - Running restic
 
     /// Whether the repository is in a folder of this Mac, and not on a server.
-    var isOnDisk: Bool { restic.repository.hasPrefix("local:") }
+    var isOnDisk: Bool { restic.share == nil && restic.repository.hasPrefix("local:") }
 
     /// Whether the repository is in a folder that we can read but not change. restic would not say
     /// so, but keep trying for 15 minutes to create a lock there.
@@ -344,6 +344,8 @@ public struct Repository: Sendable {
     /// Why nothing can be written if it ``isReadOnly``: `EROFS` for the whole disk, `EACCES` only for us.
     var writeRefusal: Int32? {
         let folder = restic.repository.trimmingPrefix("local:")
+        // Our own process never opens anything there.
+        if let share = restic.share { return share.isReadOnly(folder + "/locks") ? EACCES : nil }
         guard folder.hasPrefix("/"), access(folder + "/locks", W_OK) != 0 else { return nil }
         let code = errno
         return code == EROFS || code == EACCES ? code : nil

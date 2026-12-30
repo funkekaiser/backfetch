@@ -18,8 +18,9 @@ The main parts were tested with [made-up files](try-out.md), also with the real 
 in the real windows. Several destinations were only tested with stand-ins for these two. What nobody has tried by hand yet
 is in [to-test.md](to-test.md). What comes next, in this order:
 
-1. **Network shares (SMB) as a place for backups.** Before the beta. Setup refuses them until it is tested what happens
-   when a share disappears during a backup, and how the Mac connects to it again.
+1. **Network shares (SMB) as a place for backups.** Before the beta. The connection is built and tested with a server on
+   the same Mac, but nothing uses it yet, and setup refuses them. Next comes [a try with a real server](try-share.md),
+   because only that shows what macOS asks.
 2. **Originals of iCloud Photos,** also those that are not on this Mac. Before the beta.
 3. **Trying everything with real files, permissions and notifications,** next to an existing backup.
 4. **A first run of the release pipeline** with a developer account. Before the beta. The workflow exists, but

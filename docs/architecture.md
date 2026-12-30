@@ -20,6 +20,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 | `BackfetchCore` | config and status types, the `Backend` protocol, the `Situation` and its words, what is backed up, restic output parsing, backup result, "is a backup due", which disk is full and how much has to be freed, which iCloud-only files fit on this Mac, which files may have changed unnoticed or while they were read, labels and what is kept, choosing the parent snapshot, building repository URLs | start processes, read the disk or the clock |
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, setup, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
 | `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. | contain backup logic |
+| `TryShare` | a small program for [trying a real server](try-share.md) with shared folders. In no release | be used by the others |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -307,6 +308,31 @@ backups that way. The app's next start removes such a volume, with `Backend.remo
 
 `scripts/try-volume.sh` shows made-up backups in Finder.
 
+## Shared folders
+
+So far, only the connection is built, and nothing that a user can reach uses it. `ShareMount` is one connection to a shared
+folder (SMB), hidden from Finder. It never uses or ejects one of the user.
+
+- **Our own process never opens anything on the share,** because macOS can hold it up there without a limit. Only children do:
+  restic and small programs of macOS. `ShareMount` starts them all, so it knows who is still alive.
+- **The folder where it is mounted** is outside of the home folder, has a new name for each connection, and nobody can write
+  in it. It is removed only if every child has ended and macOS has said that there is no connection: it refused one, or a
+  normal disconnect worked. Otherwise it stays, empty, until the Mac is restarted. A restic that has lost its server would
+  make a missing folder again, write the backup to this Mac and end well. And macOS can finish a connection that we have
+  given up, which nothing could disconnect without its folder ([both tested](restic-findings.md#shared-folders)).
+- **What was written over one connection counts only when it is seen over a new one** (`renewed`), because macOS answers from
+  its memory.
+- `ShareWatch` asks the server for its space once a minute, with a child, while restic works. Without an answer for 5
+  minutes, restic is stopped. A slow answer, an error that restic had at the server, a connection that macOS had to make
+  again by itself, or a share that has to be disconnected by
+  force is an interruption (`wasInterrupted`). After one, only a check can tell whether the server has lost something. A new
+  connection takes this over from the old one.
+- **Whether the password is right** is only known if `isLoginConfirmed` says so, because macOS can use another login.
+- **Whoever hangs is killed,** and the share is disconnected by force. Nobody waits for that to finish: macOS goes on with it
+  even when we have ended. The next connection does the same for what a crash has left. A lock on the folder tells whether
+  somebody still uses it.
+- `ShareProblem` in Core turns the codes of macOS into words.
+
 ## Decisions
 
 | Decision | Reason |
@@ -351,6 +377,10 @@ backups that way. The app's next start removes such a volume, with `Backend.remo
 | The server listens until a connection has shown the secret that only macOS knows at that time. It serves this one, ends all others, and never accepts another | other programs can connect to a port. If the first one were taken, or the port were free earlier, another program could stand in between and get the secret |
 | At most 100 files of the volume are open or being fetched | a program may have 256. When they ran out, reads waited for ever, and the volume could not be ejected |
 | What is wrong with a backup is in a text file and not in the names of folders | names of backed-up files and folders are never changed, so that they can be compared, searched and copied back |
+| Shared folders are connected with NetFS, not with `mount_smbfs` | that needs the password as an argument, and prints it in an error |
+| Every use of a shared folder has a connection of its own | Finder's can be ejected at any time, and one that a server crash has broken stays broken |
+| The name of the folder for the connections contains the ID of the present start of the Mac | it shows what is from before a restart without a clock, and nothing from then can still be running |
+| `package` for what only `TryShare` needs from the engine | it is no part of what the app uses |
 
 Add a row for every library, and for a choice that affects several files and would otherwise puzzle the next reader. The
 reason for anything else belongs in a comment at the code.

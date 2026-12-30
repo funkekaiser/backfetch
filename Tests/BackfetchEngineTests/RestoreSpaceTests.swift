@@ -100,7 +100,8 @@ struct RestoreSpaceTests {
         // Of several parts, because restic can still read those that it has opened.
         let (disk, id) = try backUpToDisk(megabytes: 80)
         nonisolated(unsafe) let pulled = disk
-        let slow = try scratch.wrappedRestic(#"set -- --limit-download 5000 "$@""#)
+        // Half a minute, because a busy Mac needs a while to eject the disk.
+        let slow = try scratch.wrappedRestic(#"set -- --limit-download 2500 "$@""#)
         let result = try await destination(restic: slow).restore(
             [test.source], from: id, into: target
         ) { progress in

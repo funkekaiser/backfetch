@@ -49,6 +49,8 @@ extension BackupJobTests {
         // An error is an answer too.
         let locked = scratch.path(of: "locked")
         try #require(mkdir(locked, 0) == 0)
+        // Otherwise the scratch folder cannot be removed.
+        defer { chmod(locked, 0o700) }
         for path in [source, locked, scratch.path(of: "gone")] {
             try questions.check(path, shouldStop: { nil })
         }

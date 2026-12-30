@@ -10,7 +10,7 @@ struct StartTests {
     @Test(
         arguments: [
             ([], .window), (["-NSDocumentRevisionsDebugMode", "YES"], .window), (["Run"], .window),
-            // Never a window, whatever comes after it. Jobs of older versions still start the program like this.
+            // Never a window, whatever comes after it.
             (["run"], .job(nil)), (["run", "second"], .job(nil)),
             (["run", id.uuidString], .job(id)),
             (["cli"], .terminal([])),

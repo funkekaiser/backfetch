@@ -42,6 +42,18 @@ struct SetupModelTests {
         #expect(model.problem == nil && mac.isAskedToNotify)
     }
 
+    /// Only a disk is backed up on a hotspot too, unless the user asks for more.
+    @Test func setupSaysThatTheFirstBackupCanWaitForWiFi() {
+        let model = SetupModel(backend: backend, mac: mac)
+        for kind in SetupModel.Kind.allCases {
+            model.kind = kind
+            #expect(
+                model.firstBackupText.contains("only starts once you are on Wi-Fi")
+                    == (kind != .disk))
+            #expect(model.firstBackupText.contains("backup disk connected") == (kind == .disk))
+        }
+    }
+
     /// What all destinations share is only asked once.
     @Test func aFurtherDestinationBacksUpTheSameFiles() async throws {
         let settings = try BackupSettings.madeUp(DemoData.destinations(2))

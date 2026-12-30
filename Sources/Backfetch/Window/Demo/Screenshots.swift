@@ -377,6 +377,8 @@
             for number in setup.groups { setup.typed[number] = groups[number - 1] }
             await setup.next()
             try await save(setup, "4-done")
+            setup.kind = .s3
+            try await save(setup, "4-done-s3")
 
             for scene in [DemoScene.two, .fiveProblem] {
                 let app = await model(try DemoBackend(scene: scene, delay: .zero))

@@ -297,6 +297,20 @@ final class SetupModel {
         }
     }
 
+    /// What to know while the first backup runs. The page cannot know whether it waits.
+    var firstBackupText: String {
+        let isDisk = kind == .disk
+        let hotspot = """
+            If this Mac is on a phone’s hotspot, the backup only starts once you are on Wi-Fi, or with “Back Up Now” in \
+            the menu.\n\n
+            """
+        return """
+            \(isDisk ? "" : hotspot)It can take many hours, above all if many files are only in iCloud. You can go on \
+            using your Mac. Best leave it plugged in until the backup is done\
+            \(isDisk ? ", and your backup disk connected" : ""). If it is interrupted, Backfetch tries again by itself.
+            """
+    }
+
     // MARK: Destination
 
     /// Switches between opening backups that exist and beginning new ones.

@@ -103,7 +103,9 @@ struct SetupView: View {
         case .sheet: SheetStep(model: model)
         case .check: CheckStep(model: model)
         case .done:
-            if model.problem == nil { DoneStep(isFurther: model.isFurther) }
+            if model.problem == nil {
+                DoneStep(isFurther: model.isFurther, text: model.firstBackupText)
+            }
             if let reminder = model.reminder { ProblemText(reminder) }
         }
     }
@@ -688,12 +690,10 @@ private struct CheckStep: View {
 
 private struct DoneStep: View {
     var isFurther: Bool
+    var text: String
 
     var body: some View {
-        Text(
-            "It can take many hours, above all if many files are only in iCloud. You can go on using your Mac. Best leave it plugged in until the backup is done, and your backup disk connected, if you use one. If it is interrupted, Backfetch tries again by itself."
-        )
-        .textStyle(.body)
+        Text(text).textStyle(.body)
         Notes(
             isFurther
                 ? "Backfetch backs up to one location after the other. If another backup is running, this one waits for its turn."

@@ -119,12 +119,20 @@ public enum FullDisk: Equatable, Sendable {
     public static let makeSpace =
         "Move other files off this disk, or delete those you no longer need and empty the Trash."
 
+    /// The same for a disk with backups in it, in one sentence for the menu. Whoever deletes in a hurry must not begin there.
+    public static let moveOtherFiles =
+        "Move other files off this disk, but never delete anything in the backup folder yourself."
+
+    /// What comes after ``moveOtherFiles``.
+    public static let deleteOtherFiles =
+        "You can also delete other files that you no longer need, and empty the Trash."
+
     /// For the user, if a clean-up could not begin because of that. On the backup disk, Backfetch cannot help itself.
     public var cleanUpExplanation: String {
         switch self {
         case .backupDisk:
             "The backup disk is completely full, so Backfetch cannot make room. Your stored backups are still there. "
-                + "\(Self.makeSpace) Never delete anything in the backup folder yourself.\n\nThen back up again. If "
+                + "\(Self.moveOtherFiles)\n\n\(Self.deleteOtherFiles) Then back up again. If "
                 + "there is nothing else on the disk, add a larger one in Settings."
         case .mac: explanation
         }
@@ -136,7 +144,7 @@ public enum FullDisk: Equatable, Sendable {
         switch self {
         case .backupDisk:
             "The backup disk is so full that Backfetch could not finish making room. Your newest backups are still "
-                + "there. \(Self.makeSpace) Never delete anything in the backup folder yourself."
+                + "there. \(Self.moveOtherFiles)\n\n\(Self.deleteOtherFiles)"
         case .mac: explanation
         }
     }

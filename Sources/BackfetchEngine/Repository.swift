@@ -498,8 +498,8 @@ public enum RepositoryError: DetailedError, Equatable {
                 + "folders, or use a larger disk (on a server: a higher size limit).\n\nYou can also move other files "
                 + "off the disk, but change nothing in the backup folder."
         case .spaceDidNotAppear:
-            "Removing some did not free the expected space. \(FullDisk.makeSpace) Change nothing in the backup folder "
-                + "yourself.\n\nSomething else may hold on to the space, for example Time Machine if it uses the same disk."
+            "Removing some did not free the expected space. \(FullDisk.moveOtherFiles)\n\n"
+                + "\(FullDisk.deleteOtherFiles) Something else may hold on to the space, for example Time Machine if it uses the same disk."
         case .unexpectedOutput:
             "Backfetch got an unexpected answer from this backup location. \(Explanation.mayBeHarmed) "
                 + "Try again.\n\nIf that does not help, ask for help and include the details."

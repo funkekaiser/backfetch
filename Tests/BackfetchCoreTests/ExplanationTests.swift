@@ -84,8 +84,7 @@ struct ExplanationTests {
                 "Enter both keys again: if this location is set up already, click it in Settings."))
     }
 
-    /// The first paragraph is for the menu and has all that is important. The safety text for a full disk needs one more
-    /// sentence.
+    /// The first paragraph is for the menu and has all that is important.
     @Test func whatTheMenuSaysIsShort() {
         let full = [FullDisk.backupDisk, .mac]
         let texts =
@@ -95,10 +94,8 @@ struct ExplanationTests {
                 Status.waitingForWiFi, Status.noTidyUpForWeeks,
             ]
             + [true, false].map { DamagedSettings(isOld: $0).description }
+            + full.flatMap { [$0.cleanUpExplanation, $0.unfinishedCleanUpExplanation] }
         for text in texts { #expect(Explanation(text).sentencesInBrief <= 3, "\(text)") }
-        for text in full.flatMap({ [$0.cleanUpExplanation, $0.unfinishedCleanUpExplanation] }) {
-            #expect(Explanation(text).sentencesInBrief <= 4, "\(text)")
-        }
         for cause in KnownCause.allCases where cause != .damagedData {
             #expect(Explanation(cause.words).brief.contains(Explanation.noHarm))
         }
@@ -156,7 +153,11 @@ struct ExplanationTests {
         #expect(words.contains("still there") && words.contains("empty the Trash"))
         // They can be the only copy, so nobody should delete them in a hurry.
         #expect(words.contains("Move other files off this disk"))
-        #expect(words.contains("Never delete anything in the backup folder yourself"))
+        let ban = "never delete anything in the backup folder yourself"
+        #expect(words.contains(ban))
+        // Not only behind a button.
+        #expect(Explanation(words).brief.contains(ban))
+        #expect(Explanation(FullDisk.backupDisk.unfinishedCleanUpExplanation).brief.contains(ban))
     }
 
     // MARK: - Status
@@ -178,7 +179,7 @@ struct ExplanationTests {
             now: now, problem: Explanation(full.unfinishedCleanUpExplanation), inDays: 1)
         status.record(.init(start: now, end: now, outcome: .failed(reason: full.explanation)))
         let words = status.summary(now: now)
-        #expect(words.ranges(of: full.unfinishedCleanUpExplanation).count == 1)
+        #expect(words.ranges(of: Status.sentence(full.unfinishedCleanUpExplanation)).count == 1)
         #expect(!words.contains("makes room if it can") && !words.contains("The next try"))
 
         status.planTidyUp(now: now, problem: Explanation("It is full."), inDays: 0)

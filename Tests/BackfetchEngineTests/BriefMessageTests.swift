@@ -33,8 +33,15 @@ struct BriefMessageTests {
             ReadOnlyDestination(isForbidden: false).description,
             UnansweredFolder(path: "/a").description,
         ] { #expect(sentences(Explanation(text).brief) <= 3, "\(text)") }
-        // With the sentence that keeps people from deleting the wrong thing.
-        #expect(sentences(Explanation(RepositoryError.spaceDidNotAppear).brief) == 3)
+        // Around it, the menu says that old backups stay and that the last backup was complete.
+        let noSpace = Explanation(RepositoryError.spaceDidNotAppear)
+        #expect(sentences(noSpace.brief) == 2)
+        var status = Status()
+        status.record(.init(start: .now, end: .now, outcome: .complete(vanished: [])))
+        status.planTidyUp(now: .now, problem: noSpace, inDays: 7)
+        #expect(sentences(status.brief(now: .now)) == 3)
+        // Never without the sentence that keeps people from deleting the wrong thing.
+        #expect(noSpace.brief.contains("never delete anything in the backup folder yourself"))
     }
 
     private func sentences(_ text: String) -> Int {

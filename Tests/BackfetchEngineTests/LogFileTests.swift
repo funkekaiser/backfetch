@@ -106,4 +106,31 @@ struct LogFileTests {
             LogProblem(RepositoryError.unexpectedOutput(reason))
                 == LogProblem(RepositoryError.unexpectedOutput("")))
     }
+
+    /// They look alike to the user of the app: nothing is backed up.
+    @Test func problemsWithTheJobAndTheKeysAreToldApart() {
+        let secret = "/Users/somebody/x"
+        let errors: [(any Error, String)] = [
+            (
+                LaunchProblem.notTurnedOn(5),
+                "macOS did not turn on the hourly backups (launchctl code 5)."
+            ),
+            (LaunchProblem.notStarted(3), "launchctl ended with code 3."),
+            (LaunchProblem.notSaved(secret), "A file in LaunchAgents could not be changed."),
+            (LaunchProblem.noApp, "The program is not in Backfetch.app."),
+            (LaunchProblem.notMoved, "The app runs from a temporary place."),
+            (LaunchProblem.moved, "The app was moved while it was open."),
+            (KeychainFailure(status: -25308), "The keychain refused, with code -25308."),
+            (MissingSecret.recoveryKey, "The recovery key is not in the keychain."),
+            (MissingSecret.storageLogin, "The access keys are not in the keychain."),
+            (NotStarted(description: FullDisk.mac.explanation), "This Mac is full."),
+        ]
+        for (error, words) in errors {
+            let line = LogEvent.jobNotSetUp(LogProblem(error)).line(at: .now, in: .current)
+            #expect(line.hasSuffix(" could not be set up or started. \(words)\n"), "\(line)")
+        }
+        let unknown = LogEvent.jobFailed(
+            LogProblem(NotStarted(description: secret, details: secret)))
+        #expect(!unknown.line(at: .now, in: .current).contains(secret))
+    }
 }

@@ -114,7 +114,7 @@ public struct BackupJob: Sendable {
         do {
             try part()
         } catch {
-            note(end(LogProblem(error)), destination)
+            note(end(Self.problem(error, at: destination)), destination)
             throw error
         }
         note(end(nil), destination)
@@ -201,7 +201,10 @@ public struct BackupJob: Sendable {
             }
         }
         attempt.end = now()
-        note(.backupEnded(.init(attempt.outcome, problem: problem)), configuration.destination)
+        note(
+            .backupEnded(
+                .init(attempt.outcome, isDamaged: status.damage != nil, problem: problem)),
+            configuration.destination)
         // Now, because the tidy-up can take hours, and this run could be cut short in it. If that fails, the snapshot
         // still needs its label, and the last save reports the problem.
         _ = try? save(status, with: attempt)
@@ -232,6 +235,18 @@ public struct BackupJob: Sendable {
             case .notConnected? = try? Volumes.locate(folder)
         else { return reason }
         return Explanation(diskDisconnected, details: reason.full)
+    }
+
+    /// What the log says about a part of the clean-up. As for the user, a disk that was pulled out is the reason, unless
+    /// the error is a clear one.
+    private static func problem(_ error: any Error, at destination: Destination) -> LogProblem {
+        let problem = LogProblem(error)
+        switch problem {
+        case .restic(.stopped), .damaged, .suspectedDamage, .spaceDidNotAppear: return problem
+        default:
+            let why = explanation(Explanation(error), at: destination)
+            return why.words == diskDisconnected ? .diskDisconnected : problem
+        }
     }
 
     private static func failure(_ why: Explanation) -> Status.Outcome {

@@ -46,6 +46,8 @@ public enum LogEvent: Equatable, Sendable {
         case complete(vanished: Int)
         /// See ``Status/Outcome/incomplete(missed:)``.
         case incomplete(missed: Int)
+        /// Nothing is missing, but the backups are known to be damaged.
+        case mayNeedDamagedData
         /// See ``Status/Outcome/failed(reason:details:)``.
         case failed(LogProblem)
         /// See ``Status/Outcome/stopped``.
@@ -57,10 +59,15 @@ public enum LogEvent: Equatable, Sendable {
 
         /// Keeps only what may be in the log.
         ///
-        /// - Parameter problem: why it failed, if more is known than the words for the user say.
-        public init(_ outcome: Status.Outcome, problem: LogProblem? = nil) {
+        /// - Parameters:
+        ///   - isDamaged: whether the backups are known to be damaged.
+        ///   - problem: why it failed, if more is known than the words for the user say.
+        public init(
+            _ outcome: Status.Outcome, isDamaged: Bool = false, problem: LogProblem? = nil
+        ) {
             switch outcome {
             case .complete(let vanished): self = .complete(vanished: vanished.count)
+            case .incomplete(missed: []) where isDamaged: self = .mayNeedDamagedData
             case .incomplete(let missed): self = .incomplete(missed: missed.count)
             case .failed(let reason, let details):
                 self = .failed(problem ?? LogProblem(reason: reason, details: details))
@@ -78,6 +85,8 @@ public enum LogEvent: Equatable, Sendable {
             case .incomplete(0): "Backup ended: incomplete. It is not known what is missing."
             case .incomplete(let count):
                 "Backup ended: incomplete. Files or folders missed: \(count)."
+            case .mayNeedDamagedData:
+                "Backup ended: counts as incomplete, because it may need damaged data."
             case .failed(let problem): "Backup ended: failed. \(problem.words)"
             case .stopped: "Backup ended: stopped by the user or a shutdown."
             case .waitingForDisk: "No backup: the disk is not connected."
@@ -164,6 +173,24 @@ public enum LogProblem: Equatable, Sendable {
     case tooLittleSpace
     /// Removing backups has freed hardly any space.
     case spaceDidNotAppear
+    /// macOS did not turn on the background job, with the code of launchctl. Often it is not allowed in System Settings.
+    case jobNotTurnedOn(Int32)
+    /// Anything else that launchctl did not do, with its code.
+    case launchctl(Int32)
+    /// The file that tells macOS about the background job could not be changed.
+    case jobNotSaved
+    /// The program is not in an app.
+    case noApp
+    /// The app runs from a temporary place, because it was not moved after the download.
+    case temporaryPlace
+    /// The app is no longer where it was when it was opened.
+    case appMoved
+    /// The keychain refused, with its code.
+    case keychain(Int32)
+    /// It is not in the keychain.
+    case noRecoveryKey
+    /// The access keys of the storage provider are not in the keychain.
+    case noStorageLogin
     /// A failed call of macOS, with its number.
     case system(Int32)
     /// Any other error, with nothing but its kind.
@@ -238,6 +265,16 @@ public enum LogProblem: Equatable, Sendable {
         case .noCompleteBackup: "Space is short, but there is no complete backup yet."
         case .tooLittleSpace: "Even without old backups there is too little space."
         case .spaceDidNotAppear: "Removing old backups did not free the expected space."
+        case .jobNotTurnedOn(let code):
+            "macOS did not turn on the hourly backups (launchctl code \(code))."
+        case .launchctl(let code): "launchctl ended with code \(code)."
+        case .jobNotSaved: "A file in LaunchAgents could not be changed."
+        case .noApp: "The program is not in Backfetch.app."
+        case .temporaryPlace: "The app runs from a temporary place."
+        case .appMoved: "The app was moved while it was open."
+        case .keychain(let code): "The keychain refused, with code \(code)."
+        case .noRecoveryKey: "The recovery key is not in the keychain."
+        case .noStorageLogin: "The access keys are not in the keychain."
         case .system(let code): "macOS error \(code)."
         case .other(let kind): "\(kind.words)."
         case .unnamed: "The cause is only in the window of Backfetch, because it can contain names."

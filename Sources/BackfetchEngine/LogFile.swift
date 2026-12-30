@@ -9,7 +9,7 @@ public struct LogFile: Sendable {
     /// How many bytes it may have. If a new line does not fit, the older half goes.
     static let limit = 500_000
     static let header =
-        "What Backfetch did. This file stays on this Mac, and contains no names of files, folders or servers.\n"
+        "What Backfetch did. It never sends this file to anybody. There are no names of files, folders or servers in it.\n"
 
     /// Where it is. It may not be there yet.
     public let url: URL
@@ -90,8 +90,26 @@ extension LogProblem {
     public init(_ error: any Error) {
         switch error {
         case let error as RepositoryError: self.init(error)
+        case let error as LaunchProblem: self.init(error)
+        case let error as KeychainFailure: self = .keychain(error.status)
+        case MissingSecret.recoveryKey: self = .noRecoveryKey
+        case MissingSecret.storageLogin: self = .noStorageLogin
+        // It has nothing but words, and some of them are known.
+        case let error as NotStarted: self.init(reason: error.description, details: error.details)
         case let error as POSIXFailure: self = .system(error.code)
         default: self = .other(ErrorKind(error))
+        }
+    }
+
+    private init(_ error: LaunchProblem) {
+        switch error {
+        case .notTurnedOn(let code): self = .jobNotTurnedOn(code)
+        case .notTurnedOff(let code), .notStarted(let code), .notStopped(let code):
+            self = .launchctl(code)
+        case .notSaved: self = .jobNotSaved
+        case .noApp: self = .noApp
+        case .notMoved: self = .temporaryPlace
+        case .moved: self = .appMoved
         }
     }
 

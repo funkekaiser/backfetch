@@ -339,6 +339,8 @@ extension BackupJobTests {
         ).run()
         #expect(status.lastAttempt?.outcome == complete && status.damage == nil)
         #expect(status.tidyUpProblem?.contains("disk was disconnected") == true)
+        #expect(
+            try logged().last == "Check ended with a problem. The backup disk was disconnected.")
         withExtendedLifetime(disk) {}
     }
 

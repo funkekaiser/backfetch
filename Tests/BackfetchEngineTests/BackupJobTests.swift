@@ -552,6 +552,11 @@ struct BackupJobTests {
         #expect(damaged.lastComplete == status.lastComplete)
         // Also without a new check.
         #expect(try job.run().lastAttempt?.outcome == .incomplete(missed: []))
+        let lines = try logged()
+        #expect(lines.contains("Check ended with a problem. The backups are damaged."))
+        #expect(
+            lines.last
+                == "Backup ended: counts as incomplete, because it may need damaged data.")
     }
 
     /// Without its cache, restic can neither list the others nor choose a parent.

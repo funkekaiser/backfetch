@@ -355,7 +355,9 @@ struct DestinationListTests {
 
     // MARK: - Damaged settings
 
-    @Test(arguments: ["damaged", "{}", nil])
+    @Test(arguments: [
+        "damaged", "{}", #"{"destination":{},"host":"a","repositoryID":"abc","sources":[]}"#, nil,
+    ])
     func damagedSettingsAreNeverNotSetUp(content: String?) async throws {
         let ids = try await addThree()
         for id in ids { _ = try fixture.saved.createStore(of: id) }
@@ -390,35 +392,6 @@ struct DestinationListTests {
         let kept = try FileManager.default.contentsOfDirectory(atPath: fixture.store.folder.path)
             .filter { $0.contains("unreadable") }
         #expect(kept.count == (content == nil ? 0 : 1))
-    }
-
-    /// Of a version with fixed places. Its jobs would fail every hour, and nothing would remove them.
-    @Test func settingsOfAnOlderVersionAskForSetupAndItsJobsGo() async throws {
-        let old = ["app.backfetch.job", "app.backfetch.job.second"]
-        for label in old {
-            try scratch.write("x", to: "LaunchAgents/\(label).plist")
-            try launchd.load(label)
-        }
-        let file = #"{"destination":{},"host":"a","repositoryID":"abc","sources":[]}"#
-        try Data(file.utf8).write(to: fixture.store.folder.appending(path: FileName.config))
-        await #expect(throws: DamagedSettings(isOld: true)) { try await open().settings() }
-        #expect(DamagedSettings(isOld: true).description != DamagedSettings().description)
-        await #expect(throws: DamagedSettings(isOld: true)) {
-            try await open().repairSharedParts()
-        }
-        #expect(try launchd.loaded().isEmpty && files().isEmpty)
-        // Nothing else is touched.
-        #expect(
-            try String(
-                contentsOf: fixture.store.folder.appending(path: FileName.config), encoding: .utf8)
-                == file)
-
-        for label in old {
-            try scratch.write("x", to: "LaunchAgents/\(label).plist")
-            try launchd.load(label)
-        }
-        let new = try await add(0)
-        try expectJobs([new])
     }
 
     // MARK: - The key

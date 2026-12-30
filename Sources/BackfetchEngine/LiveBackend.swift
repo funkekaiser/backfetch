@@ -136,14 +136,8 @@ public struct LiveBackend: Backend {
     }
 
     private func repairSharedPartsNow() throws {
-        let settings: BackupSettings?
-        do {
-            settings = try saved.current()
-        } catch let damage as DamagedSettings {
-            // Those of older versions could only fail now. The others may be needed again.
-            try launchJobs.removeOthers(than: nil)
-            throw damage
-        }
+        // If they cannot be read, the jobs stay, because they may be needed again.
+        let settings = try saved.current()
         let listed = settings?.destinations.map(\.id) ?? []
         try Self.each([
             {

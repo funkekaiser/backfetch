@@ -92,8 +92,8 @@ struct ExplanationTests {
             + [
                 Explanation(restic: nil, exitCode: 1).words, Status.damageWarning,
                 Status.waitingForWiFi, Status.noTidyUpForWeeks,
+                DamagedSettings().description,
             ]
-            + [true, false].map { DamagedSettings(isOld: $0).description }
             + full.flatMap { [$0.cleanUpExplanation, $0.unfinishedCleanUpExplanation] }
         for text in texts { #expect(Explanation(text).sentencesInBrief <= 3, "\(text)") }
         for cause in KnownCause.allCases where cause != .damagedData {

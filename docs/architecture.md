@@ -90,8 +90,8 @@ and `restore` need `--from <name>` if there are several, and otherwise name them
   repair removes what is left.
 
 So a folder without settings means that the settings were lost (`DamagedSettings`). The repair removes jobs that belong to
-nothing in the list. If the list cannot be read, it only removes those of versions from before the list. It works for each
-destination separately, so that a problem with one does not keep the others from it.
+nothing in the list. If the list cannot be read, it removes none. It works for each destination separately, so that a
+problem with one does not keep the others from it.
 
 **Two locks,** both of the system, so a crash frees them. `backup.lock` in the folder of a destination says that its job is
 there. `turn.lock` in our folder lets one backup at a time work. The job takes the first, gives up at once if its disk is not

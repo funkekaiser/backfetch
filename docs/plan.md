@@ -289,8 +289,7 @@ hides an outdated one behind a complete one.
 - **Settings that cannot be read, or are gone while there is still a status,** are a problem that the app names. They never
   look like "not set up", and no job is removed for them. Setup again is the way out, or bringing the file back. The old
   backups can be opened with the recovery key. The message and the last page of the new setup say that all other
-  locations have to be added again. Settings of a version from before the list count as such, and its jobs
-  are removed.
+  locations have to be added again.
 - With one, the menu is about that one. With several, it has one summary and one "Back Up Now" for all. Below that is a
   short row for each, with its state, its problem and "Stop". It says "Backed up" only if that is true for all, and
   otherwise names the one that is meant. The dog shows the worst of them.

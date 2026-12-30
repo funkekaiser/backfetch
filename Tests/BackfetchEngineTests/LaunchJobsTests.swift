@@ -176,17 +176,15 @@ struct LaunchJobsTests {
         FileManager.default.fileExists(atPath: scratch.path(of: "loaded-\(label)"))
     }
 
-    /// Of a destination that was removed, and of the versions with fixed places.
     @Test func jobsThatBelongToNoDestinationAreRemoved() throws {
         // Nothing there yet.
         try jobs.removeOthers(than: [])
         let (listed, gone) = (UUID(), UUID())
         try jobs.install(listed)
         let foreign = ["app.backfetch.jobs", "app.backfetch.login", "com.example.job"]
-        let old = ["app.backfetch.job", "app.backfetch.job.second"]
         func bringBack() throws {
             try jobs.install(gone)
-            for label in old + foreign {
+            for label in foreign {
                 try scratch.write("x", to: "LaunchAgents/\(label).plist")
                 try launchd.load(label)
             }
@@ -197,21 +195,15 @@ struct LaunchJobsTests {
         _ = calls()
         try jobs.removeOthers(than: [listed])
         #expect(try labels() == Set(foreign + [label(listed)]))
-        #expect(old.allSatisfy { !isLoaded($0) } && !isLoaded(label(gone)))
+        #expect(!isLoaded(label(gone)))
         #expect(isLoaded(label(listed)) && foreign.allSatisfy(isLoaded))
         #expect(!calls().contains { $0.contains(listed.uuidString) })
-
-        // Without a list, nobody knows which of the new ones are still needed.
-        try bringBack()
-        try jobs.removeOthers(than: nil)
-        #expect(try labels() == Set(foreign + [label(listed), label(gone)]))
-        #expect(old.allSatisfy { !isLoaded($0) } && isLoaded(label(gone)))
 
         // If launchd refuses, the next try still finds it.
         try bringBack()
         try launchd.answer("bootout", 1)
         #expect(throws: LaunchProblem.notTurnedOff(1)) { try jobs.removeOthers(than: [listed]) }
-        #expect(try labels() == Set(foreign + old + [label(listed), label(gone)]))
+        #expect(try labels() == Set(foreign + [label(listed), label(gone)]))
         try FileManager.default.removeItem(atPath: scratch.path(of: "answer-bootout"))
         try jobs.removeOthers(than: [])
         #expect(try labels() == Set(foreign))

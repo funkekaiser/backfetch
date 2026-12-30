@@ -70,7 +70,7 @@ final class VolumeTree: @unchecked Sendable {
                 read: { [folderLimit] repository in
                     try entries.filter { try repository.has($0, timeLimit: folderLimit) }
                 },
-                show: { self.show($0, in: node) })
+                show: { self.showEntries($0, in: node) })
         case .inBackup:
             guard let source = node.source, let path = node.path else {
                 return .failed(.unreadable)
@@ -81,7 +81,10 @@ final class VolumeTree: @unchecked Sendable {
                 read: { [folderLimit] in
                     try $0.tree(in: id, folder: path, timeLimit: folderLimit)
                 },
-                show: { self.show($0, in: node, source: source, path: path == "/" ? "" : path) })
+                show: {
+                    self.showContents(
+                        $0, of: node, source: source, path: path == "/" ? "" : path)
+                })
         }
         return .notYet
     }
@@ -121,7 +124,7 @@ final class VolumeTree: @unchecked Sendable {
         return node
     }
 
-    private func show(_ entries: [VolumeLayout.Entry], in time: VolumeNode) {
+    private func showEntries(_ entries: [VolumeLayout.Entry], in time: VolumeNode) {
         showWithAbout(
             entries.map { entry in
                 let folder = add(
@@ -150,8 +153,8 @@ final class VolumeTree: @unchecked Sendable {
         time.setChildren(folders + [file])
     }
 
-    private func show(
-        _ entries: [TreeEntry], in folder: VolumeNode, source: VolumeNode.Source, path: String
+    private func showContents(
+        _ entries: [TreeEntry], of folder: VolumeNode, source: VolumeNode.Source, path: String
     ) {
         var names = Set(entries.map(\.name))
         folder.setChildren(
@@ -236,11 +239,8 @@ final class VolumeTree: @unchecked Sendable {
     }
 
     private func showBackups(_ lastAttempt: Status.Attempt?) {
-        show(
-            VolumeLayout.moments(for: snapshots, lastAttempt: lastAttempt, timeZone: .current))
-    }
-
-    private func show(_ moments: [VolumeLayout.Moment]) {
+        let moments = VolumeLayout.moments(
+            for: snapshots, lastAttempt: lastAttempt, timeZone: .current)
         let oldDays = Dictionary(root.children.map { ($0.name, $0) }) { first, _ in first }
         var days: [VolumeNode] = []
         for (day, moments) in Dictionary(grouping: moments, by: \.day).sorted(by: {
@@ -251,7 +251,7 @@ final class VolumeTree: @unchecked Sendable {
             let name = Data(day.utf8)
             let folder = oldDays[name] ?? add(name, to: root, .ours(.folder, modified: modified))
             folder.entry.modified = modified
-            show(moments, in: folder)
+            showTimes(of: moments, in: folder)
             days.append(folder)
         }
         if !days.elementsEqual(root.children, by: ===) || root.version == 0 {
@@ -259,14 +259,14 @@ final class VolumeTree: @unchecked Sendable {
         }
     }
 
-    private func show(_ moments: [VolumeLayout.Moment], in day: VolumeNode) {
+    private func showTimes(of moments: [VolumeLayout.Moment], in day: VolumeNode) {
         let old = Dictionary(
-            day.children.map { ($0.path ?? "", $0) }, uniquingKeysWith: { first, _ in first })
+            day.children.map { ($0.momentID, $0) }, uniquingKeysWith: { first, _ in first })
         let times = moments.map { moment in
-            // It has no path in a snapshot, so that is the place for the ID of the moment.
             let folder =
                 old[moment.id]
-                ?? add(Data(), to: day, .ours(.folder, modified: moment.date), path: moment.id)
+                ?? add(Data(), to: day, .ours(.folder, modified: moment.date))
+            folder.momentID = moment.id
             var hasNewAbout = false
             if case .entries(let old, let about) = folder.contents {
                 if old.map(\.name) != moment.entries.map(\.name) { folder.isLoaded = false }

@@ -251,7 +251,8 @@ package final class ShareMount: Sendable {
     }
 
     /// Whether this connection or one before it was interrupted at any time. The server may then have lost data that it had
-    /// already confirmed, and only a check finds that.
+    /// already confirmed, and only a check finds that. Not complete before the connection has ended, so ask the new one
+    /// from ``renewed(password:shouldStop:)``, or ask after ``disconnect(isStopping:)``.
     package var wasInterrupted: Bool { watch.wasInterrupted }
 
     func recordInterruption() { watch.recordInterruption() }
@@ -340,12 +341,30 @@ package final class ShareMount: Sendable {
 
     /// Whether macOS has said in time that the share is disconnected.
     private func unmountNormally(until end: SuspendingClock.Instant) -> Bool {
+        if hasReconnected(until: end) { recordInterruption() }
         guard let child = try? Self.unmount(mountPoint, byForce: false) else { return false }
         guard child.waitForExit(seconds: Self.seconds(until: end)) else {
             child.send(SIGKILL)
             return false
         }
         return child.exitCode == 0 && !isMounted
+    }
+
+    /// Whether macOS had to connect again, or does not say. It does that by itself if a server crashes and is back soon, and
+    /// restic then notices nothing.
+    private func hasReconnected(until end: SuspendingClock.Instant) -> Bool {
+        guard
+            let child = try? ChildProcess(
+                executable: "/usr/bin/smbutil", arguments: ["statshares", "-m", mountPoint.path],
+                environment: [:], workingDirectory: nil)
+        else { return true }
+        try? child.input.close()
+        let output = StreamReader(child.output)
+        guard child.waitForExit(seconds: Self.seconds(until: end)) else {
+            child.send(SIGKILL)
+            return true
+        }
+        return output.text().firstMatch(of: /SESSION_RECONNECT_COUNT +0\s/) == nil
     }
 
     private static func seconds(until end: SuspendingClock.Instant) -> TimeInterval {

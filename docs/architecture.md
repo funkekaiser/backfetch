@@ -316,7 +316,8 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 - **What was written over one connection counts only when it is seen over a new one** (`renewed`), because macOS answers from
   its memory.
 - `ShareWatch` asks the server for its space once a minute, with a child, while restic works. Without an answer for 5
-  minutes, restic is stopped. A slow answer, an error that restic had at the server or a share that has to be disconnected by
+  minutes, restic is stopped. A slow answer, an error that restic had at the server, a connection that macOS had to make
+  again by itself, or a share that has to be disconnected by
   force is an interruption (`wasInterrupted`). After one, only a check can tell whether the server has lost something. A new
   connection takes this over from the old one.
 - **Whether the password is right** is only known if `isLoginConfirmed` says so, because macOS can use another login.

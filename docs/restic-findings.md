@@ -212,8 +212,9 @@ server.
   the other tries. Each one with a wrong password counts at the server, which may lock the user out.
 - **User names with letters such as ü** are refused by macOS itself, also in Apple's own `mount_smbfs`, while Samba's client
   can sign in. "jÜrgen" works. A password with an emoji fails in the same way, one with ü or € works.
-- **A server that crashes and is back within a second** can lose data without any sign: in 1 of 16 tries, restic ended with 0,
-  nothing had noticed the interruption, and only `check` found the loss.
+- **A server that crashes and is back within seconds** can lose data although restic ends with 0 and says nothing, because
+  macOS connects again by itself. Only `check` finds the loss. `smbutil statshares` counts these connections
+  (`SESSION_RECONNECT_COUNT`), so Backfetch looks at that before it disconnects. Not tried on macOS 15.
 - NetFS connects a shared folder of the same Mac also without `kNetFSAllowLoopbackKey`. So it does not keep anybody from
   saving backups on the same disk.
 - NetFS does not keep the dispatch queue for its answer alive. If we do not either, the program crashes.

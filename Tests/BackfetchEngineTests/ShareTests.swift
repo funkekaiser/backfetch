@@ -435,11 +435,11 @@ struct ShareTests {
         sleep(5)
         try server.start()
         try wait(for: "restic did not end.") { !backup.isRunning }
+        mount = try mount.renewed(password: server.password)
         #expect(mount.wasInterrupted)
 
         // Then there is a backup that has lost data.
         guard try backup.exit().code == 0 else { return }
-        mount = try mount.renewed(password: server.password)
         let repository = Repository(restic: restic(on: mount))
         #expect(try repository.snapshots().count == 1)
         #expect {
@@ -447,6 +447,18 @@ struct ShareTests {
         } throws: { error in
             if case RepositoryError.damaged = error { true } else { false }
         }
+    }
+
+    /// If the server is back soon, macOS connects again by itself, and restic can notice nothing.
+    @Test func aCrashThatNobodyHasNoticedIsAnInterruptionToo() throws {
+        let server = try serve()
+        let mount = try connect(to: server)
+        try mount.makeFolder()
+        server.kill()
+        try server.start()
+        try mount.look()
+        #expect(mount.disconnect())
+        #expect(mount.wasInterrupted)
     }
 
     // MARK: - Never waiting for ever

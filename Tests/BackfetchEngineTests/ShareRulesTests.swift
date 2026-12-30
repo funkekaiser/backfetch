@@ -197,6 +197,37 @@ import Testing
         #expect(watch.wasInterrupted)
     }
 
+    /// Once macOS has noticed that a server hangs, it answers at once that there is no answer.
+    @Test func aServerWithoutAnswersForLongIsGivenUpAlsoIfThatIsSaidAtOnce() {
+        var limits = ShareLimits()
+        limits.betweenSigns = 0
+        limits.noSign = 1
+        let watch = ShareWatch(limits: limits)
+        let start = SuspendingClock.now
+        wait { watch.isSilent { false } }
+        #expect(start.duration(to: .now) >= .seconds(1))
+        #expect(watch.wasInterrupted)
+    }
+
+    @Test func onlyAnswersMissedInARowCount() {
+        var limits = ShareLimits()
+        limits.betweenSigns = 0
+        // Longer than even a busy Mac needs between two answers.
+        limits.noSign = 10
+        let watch = ShareWatch(limits: limits)
+        let asked = Mutex(0)
+        let start = SuspendingClock.now
+        wait {
+            let isSilent = watch.isSilent {
+                asked.withLock { $0 += 1 }
+                return asked.withLock { $0 % 2 == 0 }
+            }
+            #expect(!isSilent)
+            return start.duration(to: .now) >= .seconds(12)
+        }
+        #expect(watch.wasInterrupted)
+    }
+
     @Test func aSlowAnswerIsAnInterruptionButNoEnd() {
         var limits = ShareLimits()
         limits.slowSign = 0

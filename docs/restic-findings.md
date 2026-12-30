@@ -198,7 +198,9 @@ server.
   retrying". Sometimes it does not try again, because the server no longer has a file that was being written: then it says
   "Save(…) failed: … no such file or directory" and ends with 1.
 - **A silent server** holds up restic without a limit, and SIGKILL does not end it. `umount -f` does, after seconds or
-  minutes, and goes on if it is killed itself. Until it is through, even asking whether the folder exists hangs.
+  minutes, and goes on if it is killed itself. Until it is through, even asking whether the folder exists hangs. About 30
+  seconds after the server fell silent, macOS sometimes answers `df` from memory, as if all were well, and gives up only
+  after more than 2 minutes. A name that was never used gets "Operation timed out" then, so Backfetch asks for one.
 - **Codes of NetFS:** 80 for a wrong login, 61 if nothing listens, 65 if there is no such server. 60 within a second for an
   unknown share, but also after 60 to 87 seconds for a server that is silent. So only an early 60 is about the name.
 - **macOS can finish a connection that we have given up.** It happened when the server fell silent after the login, also

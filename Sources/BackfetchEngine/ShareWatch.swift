@@ -8,6 +8,8 @@ final class ShareWatch: Sendable {
     private struct State {
         var isAsking = false
         var lastAsked: SuspendingClock.Instant?
+        /// When the first of the questions was asked that have had no answer since.
+        var silentSince: SuspendingClock.Instant?
         var isSilent = false
         var wasInterrupted = false
     }
@@ -19,7 +21,8 @@ final class ShareWatch: Sendable {
     /// Whether the server did not answer for too long. Call it about once a second while restic works. From time to
     /// time it asks again, on a thread of its own, and never twice at the same time.
     ///
-    /// - Parameter ask: waits for the answer, but at most for ``ShareLimits/noSign``. False if there was none.
+    /// - Parameter ask: waits for the answer, but at most for ``ShareLimits/noSign``. False if there was none, which macOS
+    ///   can also say at once.
     func isSilent(asking ask: @escaping @Sendable () -> Bool) -> Bool {
         let now = SuspendingClock.now
         let (isSilent, isDue) = state.withLock { state in
@@ -35,11 +38,19 @@ final class ShareWatch: Sendable {
     }
 
     private func record(_ isThere: Bool, since start: SuspendingClock.Instant) {
-        let duration = start.duration(to: .now)
+        let now = SuspendingClock.now
         state.withLock { state in
             state.isAsking = false
-            if !isThere || duration >= .seconds(limits.slowSign) { state.wasInterrupted = true }
-            if !isThere, duration >= .seconds(limits.noSign) { state.isSilent = true }
+            if !isThere || start.duration(to: now) >= .seconds(limits.slowSign) {
+                state.wasInterrupted = true
+            }
+            guard !isThere else {
+                state.silentSince = nil
+                return
+            }
+            let since = state.silentSince ?? start
+            state.silentSince = since
+            if since.duration(to: now) >= .seconds(limits.noSign) { state.isSilent = true }
         }
     }
 

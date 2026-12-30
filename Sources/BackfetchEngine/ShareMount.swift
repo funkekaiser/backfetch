@@ -243,10 +243,21 @@ package final class ShareMount: Sendable {
         return FullDisk.Space(df: result.output, mountPoint: mountPoint.path)
     }
 
+    /// Whether the server itself answers. About a hanging server, macOS soon repeats what it remembers, such as the free
+    /// space. It cannot know a name that nobody has used yet.
+    private func isAnswering() -> Bool {
+        let name = path(of: UUID().uuidString)
+        guard let result = try? run("/bin/ls", ["-d", "--", name], limit: limits.noSign) else {
+            return false
+        }
+        // Without the share, the name would not be there either, but on this Mac.
+        return result.errors.contains("No such file or directory") && space() != nil
+    }
+
     /// Why restic has to be stopped, or nil. Ask it about once a second while restic works.
     func reasonToStop() -> String? {
         // Not held by this object, or a question without an answer would keep it.
-        watch.isSilent(asking: { [weak self] in self?.space() != nil })
+        watch.isSilent(asking: { [weak self] in self?.isAnswering() ?? false })
             ? ShareProblem.stoppedAnswering.description : nil
     }
 

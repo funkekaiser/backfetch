@@ -26,40 +26,66 @@ public enum ResticFailure: Equatable, Sendable {
     }
 
     /// The most useful explanation in restic's output, or nil if there is none.
+    public static func reason(in lines: [String]) -> String? {
+        var reason = Reason()
+        for line in lines { reason.record(BackupMessage(line: line)) }
+        return reason.text
+    }
+
+    /// Finds the most useful explanation while restic runs.
     ///
     /// If an SFTP connection fails, the final error is the same for every cause and only the output
     /// of `ssh` helps. Otherwise that output is often just a greeting from the server. If restic was
     /// stopped while it tried again and again, the last attempt says why.
-    public static func reason(in lines: [String]) -> String? {
-        var fromSSH: String?
-        var final: String?
-        var retry: String?
-        var other: String?
-        for line in lines {
+    struct Reason: Sendable {
+        private var fromSSH: String?
+        private var final: String?
+        private var retry: String?
+        private var other: String?
+
+        var text: String? {
+            if let final, !final.contains("unable to open repository"),
+                !final.contains("ssh command exited")
+            {
+                return final
+            }
+            return fromSSH ?? final ?? retry ?? other
+        }
+
+        mutating func record(_ message: BackupMessage) {
+            switch message {
+            case .exitError(let code, let message):
+                if code != 130 { final = mainLine(of: message) }
+            case .unrecognized(let line): record(line)
+            default: break
+            }
+        }
+
+        private mutating func record(_ line: String) {
             if let match = line.wholeMatch(of: /subprocess [^:]+: (.+)/) {
                 let text = String(match.1)
                 // ssh also prints advice that has nothing to do with the failure.
                 if !text.hasPrefix("**"), !text.hasPrefix("Warning:") { fromSSH = text }
             } else if let match = line.wholeMatch(of: /.* retrying after [^:]+: (.+)/) {
                 retry = String(match.1)
-            } else if case .exitError(let code, let message) = BackupMessage(line: line) {
-                if code != 130 { final = firstLine(of: message) }
             } else if !line.hasPrefix("{"), !line.hasPrefix("\rsignal interrupt received") {
                 let text = line.trimmingCharacters(in: .whitespaces)
                 if text.hasPrefix("Fatal: ") {
-                    final = firstLine(of: text)
+                    final = mainLine(of: text)
                 } else if !text.isEmpty, text.prefixMatch(of: /\[[0-9:]+\]\s/) == nil {
                     // Not one of the lines that show progress.
                     other = text
                 }
             }
         }
-        if let final, !final.contains("unable to open repository"),
-            !final.contains("ssh command exited")
-        {
-            return final
+
+        /// The first line, unless only a later one names a cause that we know, such as a full disk.
+        private func mainLine(of message: String) -> String {
+            let lines = message.split(separator: "\n", omittingEmptySubsequences: false)
+            var text = lines.first { KnownCause(in: String($0)) != nil } ?? lines[0]
+            while text.hasPrefix("Fatal: ") { text = text.dropFirst("Fatal: ".count) }
+            return String(text)
         }
-        return fromSSH ?? final ?? retry ?? other
     }
 
     /// Whether a line is about the connection to the destination, and not about a file that is backed up:
@@ -77,11 +103,5 @@ public enum ResticFailure: Equatable, Sendable {
     public static func isTroubleAtDestination(_ line: String) -> Bool {
         isRetry(line)
             || line.prefixMatch(of: #/(Save|Load|Stat|List|Remove)\(.*\) failed: /#) != nil
-    }
-
-    private static func firstLine(of message: String) -> String {
-        var text = message.prefix { $0 != "\n" }
-        while text.hasPrefix("Fatal: ") { text = text.dropFirst("Fatal: ".count) }
-        return String(text)
     }
 }

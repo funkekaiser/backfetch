@@ -240,10 +240,62 @@ struct BackupResultTests {
     @Test(arguments: [1, 10, 11, 12, 130, 137] as [Int32])
     func otherExitCodesFailEvenWithASnapshot(exitCode: Int32) {
         let exit = BackupMessage.exitError(code: exitCode, message: "why")
+        // After an interruption, restic only says that it was one.
+        let why = Explanation(restic: exitCode == 130 ? nil : "why", exitCode: exitCode)
         #expect(
             result([summary, exit], exitCode: exitCode)
-                == .failed(
-                    reason: Explanation(restic: "why", exitCode: exitCode).words, details: "why"))
+                == .failed(reason: why.words, details: why.details))
+    }
+
+    /// How a backup failed whose output had these lines.
+    private func failure(_ lines: [String]) -> BackupResult {
+        result(lines.map(BackupMessage.init), exitCode: 1)
+    }
+
+    private func exitError(_ message: String) -> String {
+        #"{"message_type":"exit_error","code":1,"message":"Fatal: \#(message)"}"#
+    }
+
+    /// restic's last words are the same whatever is wrong with the connection.
+    @Test(arguments: [
+        ("user@example.org: Permission denied (publickey).", KnownCause.sshKeyRefused),
+        ("Host key verification failed.", .otherServerKey),
+        ("ssh: connect to host example.org port 22: Connection refused", .noConnection),
+    ])
+    func theOutputOfSSHSaysWhyABackupFailed(output: String, cause: KnownCause) {
+        let last = "unable to save snapshot: ssh command exited: exit status 255"
+        #expect(
+            failure(
+                ["subprocess ssh: Authorized users only", "subprocess ssh: " + output]
+                    + [exitError(last)]) == .failed(reason: cause.words, details: output))
+        // If nobody knows the cause, it is what restic says.
+        #expect(
+            failure([exitError(last)])
+                == .failed(reason: Explanation(restic: last, exitCode: 1).words, details: last))
+    }
+
+    /// This decides whether room is made. Whatever else there is, it must be found.
+    @Test(arguments: [
+        "write /repo/data/a0/a01b: no space left on device",
+        "open /repo/data/a0/a01b-tmp-12: no such file or directory",
+    ])
+    func noSpaceIsFoundWhereverResticSaysIt(cause: String) {
+        let greeting = "subprocess ssh: Authorized users only"
+        let outputs = [
+            [exitError(cause)], [greeting, exitError("unable to save snapshot: " + cause)],
+            [greeting, exitError(#"unable to save snapshot\n"# + cause + #"\nmore"#)],
+            [greeting, exitError(#"ssh command exited\n"# + cause)],
+            [exitError(cause), greeting, "plain text"], ["Fatal: " + cause, "plain text"],
+        ]
+        for output in outputs {
+            guard case .failed(let reason, let details?) = failure(output) else {
+                Issue.record("expected a failure with details")
+                continue
+            }
+            #expect(details.hasSuffix(cause) && reason == KnownCause.noSpace.words)
+            let space = FullDisk.Space(free: 500, size: 1000)
+            #expect(FullDisk(reason: details, backupDisk: space, mac: nil) == .backupDisk)
+        }
     }
 
     /// Real output for a source that is not there at the start, for a server with a greeting, and for one

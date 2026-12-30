@@ -134,7 +134,10 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - `check` finds a missing file in `data`. It finds changed contents only with `--read-data`, which reads
   everything.
 - `check` does not notice that the file of a snapshot is gone.
-- A `check` that is stopped with SIGINT ends with 130, whatever it was doing.
+- A `check` that is stopped with SIGINT ends with 130, whatever it was doing. Before that, it can complain about parts
+  of an intact repository.
+- If the connection breaks while `check` lists the data files, it first names that error ("List(data) failed") and then
+  calls every file missing: "pack … does not exist". Tested with an SFTP connection that was cut there.
 - With its cache, restic lists a snapshot as fine although its file at the destination is damaged. With
   `--no-cache` it notices.
 - If one snapshot is damaged and not in the cache, `snapshots` lists none, and `backup` without

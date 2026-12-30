@@ -190,6 +190,86 @@ extension BackupJobTests {
         #expect(try job.run(isOnHotspot: { false }).tidyUpProblem == nil)
     }
 
+    /// What a check has found before it was stopped, and whether that is a sign of damage.
+    enum Finding: CaseIterable {
+        case missingFile, missingFileAfterAGreeting
+        /// restic then takes every file for missing.
+        case brokenConnection
+        /// What a stop makes of an intact repository.
+        case onlyAfterTheStop, nothing
+
+        var isDamage: Bool { self == .missingFile || self == .missingFileAfterAGreeting }
+    }
+
+    /// Otherwise the user could rely on the backups for weeks, although restic has already missed a file. Nobody knows for
+    /// sure without the rest of the check, so it is not called damage.
+    @Test(arguments: Finding.allCases, [true, false])
+    func aStoppedCheckDoesNotForgetWhatItHasFound(finding: Finding, isHotspot: Bool) throws {
+        let repository = try setUpServer()
+        try scratch.writeRandomFile("source/big", megabytes: 1)
+        #expect(try serverJob().run().damage == nil)
+        let removals = try scratch.calls(of: "prune")
+        try makeTidyUpDue()
+        // The one with the contents.
+        let name = try #require(try scratch.dataFiles().max { $0.value < $1.value }).key
+        let file = scratch.path(of: "repo/data/\(name)")
+        try FileManager.default.moveItem(atPath: file, toPath: scratch.path(of: "away"))
+        let marker = scratch.path(of: "checking")
+        // The real words about the file, but then the check takes longer.
+        let missing = """
+            '\(scratch.restic().executable.path)' "$@" 2>&1 | grep -m 1 'does not exist'
+            """
+        func error(_ message: String) -> String {
+            #"printf '%s\n' '{"message_type":"error","message":"\#(message)"}'"#
+        }
+        let greeting = error("subprocess ssh: Hello")
+        let broken = error("List(data) failed: ssh command exited: exit status 255")
+        let canceled = error("error for tree b76599a9:")
+        let (before, after): ([String], [String]) =
+            switch finding {
+            case .missingFile: ([missing], [])
+            case .missingFileAfterAGreeting: ([greeting, missing], [])
+            case .brokenConnection: ([broken, missing], [])
+            case .onlyAfterTheStop: ([], [missing, canceled])
+            case .nothing: ([], [])
+            }
+        let job = try serverJob(
+            """
+            if [ $command = check ]; then
+              after() {
+                \((after + ["exit 130"]).joined(separator: "\n"))
+              }
+              trap after INT
+              \(before.joined(separator: "\n"))
+              touch '\(marker)'
+              while :; do sleep 0.1; done
+            fi
+            """)
+        let status = try job.run(
+            shouldStop: { !isHotspot && isThere(marker) ? "You stopped it." : nil },
+            isOnHotspot: { isHotspot && isThere(marker) })
+        #expect(status.isTidyUpFailing == finding.isDamage, "\(status)")
+        #expect(status.needsAttention(now: .now) == finding.isDamage)
+        #expect(
+            status.tidyUpProblem?.contains("signs of damage")
+                == (finding.isDamage ? true : isHotspot ? nil : false))
+        #expect(status.details?.contains("does not exist") == (finding.isDamage ? true : nil))
+        // It is a good backup as far as anybody knows, and none was removed.
+        #expect(status.damage == nil && status.lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try scratch.calls(of: "prune") == removals && repository.snapshots().count == 2)
+        #expect(status.isTidyUpDue(now: .now) == (finding.isDamage || isHotspot))
+        guard finding == .missingFile else { return }
+
+        // The next stop does not hide it, and a whole check says how things are.
+        try? FileManager.default.removeItem(atPath: marker)
+        let next = try serverJob("[ $command = check ] && touch '\(marker)' && sleep 60").run(
+            shouldStop: { isThere(marker) ? "You stopped it." : nil })
+        #expect(next.isTidyUpFailing && next.tidyUpProblem == status.tidyUpProblem)
+        try makeTidyUpDue()
+        let last = try serverJob().run()
+        #expect(last.damage?.contains("does not exist") == true)
+    }
+
     /// The user can stop it too, and that is something else.
     @Test func aStopByTheUserIsNotTheHotspot() throws {
         _ = try setUpServer()

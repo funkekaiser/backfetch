@@ -403,8 +403,8 @@ public struct BackupJob: Sendable {
         } catch RepositoryError.damaged(let detail) {
             status.damage = detail
             status.planTidyUp(now: now, inDays: 1)
-        } catch RepositoryError.restic(.stopped, _) {
-            // Still due.
+        } catch RepositoryError.restic(.stopped, _), RepositoryError.suspectedDamage {
+            // Still due, and the failed backup says already that something is wrong.
         } catch {
             // The failed backup says already that something is wrong.
             status.postponeTidyUp(now: now)
@@ -443,6 +443,11 @@ public struct BackupJob: Sendable {
                     progress.enter(.makingRoom)
                 })
             status.planTidyUp(now: now, inDays: 7)
+        } catch RepositoryError.suspectedDamage(let detail) {
+            // Whoever has stopped it: it is told at once, and tried again with the next backup.
+            status.planTidyUp(
+                now: now, problem: Explanation(RepositoryError.suspectedDamage(detail)),
+                inDays: 0)
         } catch RepositoryError.restic(.stopped, reason: Self.hotspot) {
             status.recordTidyUpCutOffByHotspot(now: now)
         } catch RepositoryError.restic(.stopped, _) {

@@ -105,8 +105,8 @@ whole month. Disks go on as usual, a cable counts before the hotspot, and restor
   mentions it. Neither makes a known problem news again.
 - If the connection becomes a hotspot during a backup, that stops and has not failed. If it is noticed only by a broken
   connection, that is no failure either, unless the reason is certainly another one.
-- A clean-up that a hotspot cuts off stays due, and nobody has to know. If none could end for two weeks after its time, the
-  user is told, because damage would go unnoticed.
+- A clean-up that a hotspot cuts off stays due, and nobody has to know, unless its check had already missed a file. If none
+  could end for two weeks after its time, the user is told, because damage would go unnoticed.
 - "Back Up Now" does not care about it, and there is no setting. If macOS does not say what the connection is, the backup is
   made.
 - The job looks again every hour, and needs no turn for that. So a server that waits holds up nobody.
@@ -162,6 +162,7 @@ status names the problem and the time of the next try. Too little space is no lo
 backup fits again. If the user or a shutdown has stopped it once, nothing is
 wrong, so that is no notification. If it happens again, it is one, because otherwise nobody would hear of a
 check that never ends. After a sign of damage, a stopped check is tried again with the next backup.
+If a check had already missed a file when it was stopped, by whomever, that is said at once, but not yet called damage.
 
 **Meanwhile, what failed backups leave on a full disk is freed after each of them,** with `prune` alone and only if no
 damage is known. No backup is removed, and restic removes nothing if it misses anything that a backup needs.

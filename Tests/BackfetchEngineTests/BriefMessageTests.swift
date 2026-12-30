@@ -15,6 +15,7 @@ struct BriefMessageTests {
                 RepositoryError.restic(.stopped, reason: nil),
                 RepositoryError.restic(.other(1), reason: "x"),
                 RepositoryError.noAnswer(reason: nil), RepositoryError.damaged("x"),
+                RepositoryError.suspectedDamage("x"),
                 RepositoryError.laterBackup(.now), RepositoryError.noCompleteBackup,
                 RepositoryError.tooLittleSpace, RepositoryError.unexpectedOutput("x"),
             ]

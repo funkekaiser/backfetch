@@ -310,16 +310,34 @@ package struct Repository: Sendable {
     /// Checks that the repository is consistent and that no stored file is missing. Does not read the contents
     /// of files again, so it does not notice if they have changed.
     ///
-    /// Throws ``RepositoryError/damaged(_:)`` for damage, and another error if the check could not finish.
+    /// Throws ``RepositoryError/damaged(_:)`` for damage, ``RepositoryError/suspectedDamage(_:)`` if it was stopped after a
+    /// sign of that, and another error if the check could not finish.
     package func check() throws {
-        let (exit, output) = try output(
-            lockArguments + ["check", "--json"], timeLimit: longCommandLimit)
-        // Unlike other commands, this one also wraps the messages of ssh in JSON.
-        let problems = output.compactMap {
-            try? Self.decoder.decode(CheckProblem.self, from: Data($0.utf8))
+        let lines = Mutex<(all: [String], beforeStop: [String]?)>(([], nil))
+        var watched = self
+        watched.shouldStop = {
+            let reason = shouldStop()
+            if reason != nil { lines.withLock { $0.beforeStop = $0.beforeStop ?? $0.all } }
+            return reason
         }
-        .filter { $0.messageType == "error" }
-        .map { $0.message.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let exit: ResticRunner.Exit
+        do {
+            exit = try watched.exit(
+                of: lockArguments + ["check", "--json"], timeLimit: longCommandLimit,
+                onLine: { line in lines.withLock { $0.all.append(line) } })
+        } catch RepositoryError.restic(.stopped, let reason) {
+            // Only the first problem counts, and only from before the stop. After a stop or without a connection, restic
+            // finds fault with an intact repository too, and calls all its files missing.
+            let first = Self.problems(in: lines.withLock { $0.beforeStop } ?? []).first {
+                !$0.hasPrefix("subprocess ")
+            }
+            if let first, first.wholeMatch(of: /pack [0-9a-f]+: does not exist/) != nil {
+                throw RepositoryError.suspectedDamage(first)
+            }
+            throw RepositoryError.restic(.stopped, reason: reason)
+        }
+        let output = lines.withLock { $0.all }
+        let problems = Self.problems(in: output)
         // The error count is no help: a missing repository or a wrong password counts as well.
         if exit.code == 1, ResticFailure.reason(in: output) == "repository contains errors" {
             // Without a connection it can say the same. Then this throws why.
@@ -334,6 +352,13 @@ package struct Repository: Sendable {
             throw RepositoryError.damaged(reason)
         }
         try Self.throwIfFailed(exit, problems + output)
+    }
+
+    /// What `restic check` complains about. Unlike other commands, this one also wraps the messages of ssh in JSON.
+    private static func problems(in output: [String]) -> [String] {
+        output.compactMap { try? decoder.decode(CheckProblem.self, from: Data($0.utf8)) }
+            .filter { $0.messageType == "error" }
+            .map { $0.message.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     // MARK: - Running restic
@@ -461,6 +486,8 @@ public enum RepositoryError: DetailedError, Equatable {
     case alreadyExists
     /// The check found problems.
     case damaged(String)
+    /// The check was stopped, but had already missed a file.
+    case suspectedDamage(String)
     /// A backup has a later date than the one that has just run.
     case laterBackup(Date)
     /// Space is short, but nothing may be removed for it yet.
@@ -497,6 +524,10 @@ public enum RepositoryError: DetailedError, Equatable {
             "There is already a backup in this folder. It was not changed. Enter another folder for the new "
                 + "backups. To get files back from this one, click “Restore from an Existing Backup”."
         case .damaged: Status.damageWarning
+        case .suspectedDamage:
+            "The last check found signs of damage in your stored backups, but was stopped before it could finish. The files "
+                + "on this Mac are not affected. Leave this Mac on until a backup has ended, and on Wi-Fi unless you back "
+                + "up to a disk."
         case .laterBackup(let date):
             "One backup has the date \(Self.text(date)), which is later than the current one. The clock of "
                 + "this Mac is or was wrong: compare it in System Settings under General > Date & Time.\n\nIf it is right "
@@ -523,7 +554,8 @@ public enum RepositoryError: DetailedError, Equatable {
         case .restic(.other(let code), let reason):
             Explanation(restic: reason, exitCode: code).details
         case .noAnswer(let reason): reason
-        case .damaged(let detail), .unexpectedOutput(let detail): detail
+        case .damaged(let detail), .suspectedDamage(let detail), .unexpectedOutput(let detail):
+            detail
         case .restic, .alreadyExists, .laterBackup, .noCompleteBackup, .tooLittleSpace,
             .spaceDidNotAppear:
             nil

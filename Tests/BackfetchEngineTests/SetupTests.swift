@@ -726,7 +726,7 @@ struct SetupTests {
         defer { release.signal() }
         let questions = FolderQuestions(
             home: scratch.path(of: "home"), system: system, limit: 0.2)
-        await #expect(throws: UnansweredFolders(paths: [scratch.url.path])) {
+        await #expect(throws: UnansweredFolder(path: scratch.url.path)) {
             try await self.fixture.setup(questions: questions).prepare(.folder(self.fixture.disk))
         }
         #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)

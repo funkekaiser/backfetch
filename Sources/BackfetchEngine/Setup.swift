@@ -411,9 +411,7 @@ public final class Setup: Sendable {
         _ folder: URL, shouldStop: () -> String?
     ) throws -> Destination.Folder {
         // First, because opening it can make macOS ask, and a disk can hang.
-        try FolderCheck.run(
-            [folder.deletingLastPathComponent().path], system: questions.system,
-            limit: questions.limit, shouldStop: shouldStop)
+        try questions.check(folder.deletingLastPathComponent().path, shouldStop: shouldStop)
         let isNew = mkdir(folder.path, 0o700) == 0
         if !isNew, errno != EEXIST {
             let failure = POSIXFailure("mkdir")
@@ -432,8 +430,7 @@ public final class Setup: Sendable {
     private func checked(
         _ folder: URL, isForNewBackups: Bool, shouldStop: () -> String?
     ) throws -> Destination.Folder {
-        try FolderCheck.run(
-            [folder.path], system: questions.system, limit: questions.limit, shouldStop: shouldStop)
+        try questions.check(folder.path, shouldStop: shouldStop)
         do {
             guard try !Self.isLeftOverMountPoint(folder) else {
                 throw SetupProblem.diskIsGone

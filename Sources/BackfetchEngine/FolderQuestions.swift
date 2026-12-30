@@ -44,6 +44,16 @@ struct FolderQuestions {
         return result
     }
 
+    /// Throws ``UnansweredFolder`` if this folder does not answer in time, because then whoever opens it is held up. Also
+    /// a refusal is an answer. Before a backup, ``ICloudScan`` notices the same.
+    ///
+    /// - Parameter shouldStop: asked about once a second.
+    func check(_ path: String, shouldStop: () -> String?) throws {
+        if try open(path, isListed: false, shouldStop: shouldStop)?.answer == .unanswered {
+            throw UnansweredFolder(path: path)
+        }
+    }
+
     private typealias Opened = (answer: FolderAccess.Answer, folders: [String])
 
     /// Returns nil if the folder is gone.
@@ -104,5 +114,17 @@ struct FolderQuestions {
         case EDEADLK: .allowed
         default: .refused
         }
+    }
+}
+
+/// macOS neither opened nor refused this folder.
+struct UnansweredFolder: Error, Equatable, CustomStringConvertible {
+    var path: String
+
+    /// For the user.
+    var description: String {
+        "No answer when opening “\(path)”. macOS may be asking whether Backfetch may have access. "
+            + "Answer that question, or decide in System Settings under Privacy & Security. If the folder "
+            + "is on another disk or a server, check the connection."
     }
 }

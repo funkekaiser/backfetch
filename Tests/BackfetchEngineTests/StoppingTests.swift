@@ -10,10 +10,10 @@ private final class SilentFolder: Sendable {
     private let end = DispatchSemaphore(value: 0)
     let system: FileSystem
 
-    init(_ silent: String...) {
+    init(_ silent: String) {
         var system = FileSystem.standIn
         system.openFolder = { [end] path in
-            if silent.contains(String(cString: path)) {
+            if silent == String(cString: path) {
                 end.wait()
                 end.signal()
             }
@@ -37,14 +37,19 @@ extension BackupJobTests {
 
     // MARK: - Folders that do not answer
 
-    /// All of them are named, so that all questions can be answered at once.
-    @Test func theFolderCheckNamesAllThatDoNotAnswer() throws {
-        let silent = ["silent 1", "silent 2"].map(scratch.path(of:))
-        let folder = SilentFolder(silent[0], silent[1])
+    @Test func onlyAFolderThatDoesNotAnswerIsAProblem() throws {
+        let silent = scratch.path(of: "silent")
+        let folder = SilentFolder(silent)
         defer { folder.answer() }
-        #expect(throws: UnansweredFolders(paths: silent)) {
-            try FolderCheck.run(
-                [source] + silent, system: folder.system, limit: 1, shouldStop: { nil })
+        let questions = FolderQuestions(home: scratch.url.path, system: folder.system, limit: 1)
+        #expect(throws: UnansweredFolder(path: silent)) {
+            try questions.check(silent, shouldStop: { nil })
+        }
+        // An error is an answer too.
+        let locked = scratch.path(of: "locked")
+        try #require(mkdir(locked, 0) == 0)
+        for path in [source, locked, scratch.path(of: "gone")] {
+            try questions.check(path, shouldStop: { nil })
         }
     }
 
@@ -61,7 +66,7 @@ extension BackupJobTests {
         job.folderLimit = 1
         #expect(
             try job.run().lastAttempt?.outcome
-                == .failed(reason: UnansweredFolders(paths: [path]).description))
+                == .failed(reason: UnansweredFolder(path: path).description))
         #expect(try repository.snapshots().isEmpty)
     }
 

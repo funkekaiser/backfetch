@@ -38,7 +38,7 @@ public struct ICloudScan: Sendable {
 
     /// - Parameters:
     ///   - limit: how many seconds nothing may move, not counting sleep. Then this throws
-    ///     ``UnansweredFolders``.
+    ///     ``UnansweredFolder``.
     ///   - shouldStop: asked about once a second. With a reason, this throws ``ResticFailure/stopped``.
     init(
         sources: [String], exclusions: [Exclusion], change: UnnoticedChange? = nil,
@@ -142,7 +142,7 @@ private final class WalkWatch: Sendable {
             } else if since.duration(to: .now) >= .seconds(limit) {
                 abandoned.store(true, ordering: .relaxed)
                 let path = folder.withLock { String(decoding: $0, as: UTF8.self) }
-                throw UnansweredFolders(paths: [path])
+                throw UnansweredFolder(path: path)
             }
         }
         guard let result = result.withLock({ $0 }) else { throw CancellationError() }

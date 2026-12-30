@@ -13,7 +13,8 @@ enum Library {
     ) throws -> [String] {
         let library = "\(home)/Library"
         // First, because nothing can end the listing below if the folder does not answer.
-        try FolderCheck.run([library], system: system, limit: limit, shouldStop: shouldStop)
+        try FolderQuestions(home: home, system: system, limit: limit)
+            .check(library, shouldStop: shouldStop)
         do {
             return try DownloadPolicy.withoutDownloads {
                 try FileManager.default.contentsOfDirectory(atPath: library)

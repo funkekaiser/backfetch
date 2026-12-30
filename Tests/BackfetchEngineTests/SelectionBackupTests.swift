@@ -88,6 +88,6 @@ struct SelectionBackupTests {
         }
         #expect(
             try job.run().lastAttempt?.outcome
-                == .failed(reason: UnansweredFolders(paths: [library]).description))
+                == .failed(reason: UnansweredFolder(path: library).description))
     }
 }

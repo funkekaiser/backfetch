@@ -29,7 +29,8 @@ account. Such a program
 
 It cannot get the recovery key by putting another program in the place of restic in a copy of Backfetch. The Keychain would
 give the key to that copy, but Backfetch only lets a restic run that has the same certificate as itself. An app that you
-build without a certificate cannot check that.
+build without a certificate cannot check that. It also cannot get files with `backfetch restore`, unless you confirm it with
+Touch ID or the password of your Mac.
 
 Making the first two harder still is planned before the first release. What helps already:
 

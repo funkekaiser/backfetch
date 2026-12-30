@@ -78,7 +78,9 @@ no new backup starts, and the same hourly repair removes what is left.
 Each has an ID that is made up once. Named after it are its job (`app.backfetch.job.<ID>`), its login in the Keychain, and
 its folder `destinations/<ID>` with the status, the progress, a request, the lock and the host key of its server. The
 recovery key and the SSH key exist once. In Terminal, `status`, `backup` and `stop` are about all destinations. `snapshots`
-and `restore` need `--from <name>` if there are several, and otherwise name them and stop.
+and `restore` need `--from <name>` if there are several, and otherwise name them and stop. `restore` asks for Touch ID or
+the Mac's password once the backup is chosen and before it writes anything, because every program can start it. Over SSH,
+macOS probably cannot ask. The recovery sheet says how to restore with restic there.
 
 **Adding and removing** has one step that decides, which is saving the settings:
 

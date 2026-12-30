@@ -79,6 +79,23 @@ struct RealProgramTests {
         #expect(absent.code != 0 && absent.output.contains("Not in this backup"))
     }
 
+    /// Any program of the user can start the command.
+    @Test func withoutTheOwnerNothingIsRestored() async throws {
+        _ = try await program.backUp()
+        let before = try FileManager.default.contentsOfDirectory(atPath: program.folder.path)
+        let restore = try program.run(
+            "cli", "restore", program.source.path, "--into", "restored",
+            environment: ["BACKFETCH_TEST_OWNER_REFUSES": "1"])
+        #expect(restore.code != 0)
+        #expect(restore.output.contains("Restoring from this backup"))
+        #expect(restore.output.contains("Nothing was restored"))
+        #expect(restore.output.contains("recovery sheet"))
+        let after = try FileManager.default.contentsOfDirectory(atPath: program.folder.path)
+        // Only the file with what the command has written.
+        #expect(Set(after).subtracting(before).allSatisfy { $0.hasPrefix("output-") })
+        #expect(try program.run("cli", "restore", "--help").output.contains("Over SSH"))
+    }
+
     /// macOS takes "ü" stored as one letter and as two for the same name, restic does not.
     @Test func aNameTypedDifferentlyIsExplained() async throws {
         try program.write("text", to: "Other")

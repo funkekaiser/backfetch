@@ -41,7 +41,7 @@ Download it with a browser, because macOS checks only downloaded apps in full, a
 - [ ] **Setup from the start,** best in a new user account: a disk, then a server or S3 storage. Print the
       recovery sheet. Refuse one folder: the backup is incomplete and names it. Allow it again.
 - [ ] **Keychain:** showing the recovery sheet asks for Touch ID or the password. After a restart, the next hourly
-      backup runs without a question.
+      backup runs without a question. `backfetch restore` in Terminal asks too, and restores nothing after "Cancel".
 - [ ] **iCloud:** put files into `~/Documents/Backfetch Test/`, evict them, and back up. They are in the backup,
       and only in iCloud again afterwards.
 - [ ] **Three destinations:** back up to all, with new files that are only in iCloud, large ones too. One runs and the

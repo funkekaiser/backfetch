@@ -23,6 +23,8 @@ New features add their own lines here when they are built.
 - [ ] Hourly backups go on for some days, also after sleep and a restart, and without the app being open.
 - [ ] Notifications appear, for example when a folder is refused.
 - [ ] Showing the recovery key asks for Touch ID or the Mac password.
+- [ ] `backfetch restore` in Terminal asks for them too. After "Cancel" there is no new folder. Over SSH, it ends at once
+      with a message and does not hang.
 - [ ] The menu opens and closes quickly, also during a backup.
 - [ ] "Credits and Licences" at the end of the settings: every licence opens at once and scrolls smoothly, "Back" and
       "Done" work with the keyboard too, and the links open.

@@ -442,6 +442,7 @@ public final class Setup: Sendable {
             guard access(folder.path, W_OK) == 0 else { throw SetupProblem.notWritable }
             try refuseDiskInUse(folder)
             try Volumes.refuseFolder(inHome: URL(filePath: home), for: folder)
+            try Volumes.refuseFolder(inBackup: folder)
             // Now, because creating the repository could stop halfway, and nobody could use that folder again.
             if Volumes.space(at: folder.path)?.isBelowMargin == true {
                 throw SetupProblem.diskIsFull()

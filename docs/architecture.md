@@ -171,8 +171,8 @@ after 60 seconds.
 The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads through them:
 
 1. **Prepare the destination.** On a disk, the window suggests a new folder named `Backfetch`, which is created
-   here. Refuse one that no backup should use: any folder on the disk of the home folder or inside it, a read-only disk, the
-   empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
+   here. Refuse one that no backup should use: any folder on the disk of the home folder or inside it, a folder inside another
+   backup, a read-only disk, the empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
    take the one that is there, then create the repository.
 2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
    again. The settings do the same after a change between "My files" and "Everything".

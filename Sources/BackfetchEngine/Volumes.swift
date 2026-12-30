@@ -94,6 +94,28 @@ public enum Volumes {
         }
     }
 
+    /// Refuses a backup folder inside another backup, for setup: whoever deletes one of the two later can lose both. The
+    /// top folder of a backup is not inside it, and creating the repository refuses that one.
+    static func refuseFolder(inBackup folder: URL) throws {
+        func isThere(_ path: String, _ kind: mode_t) -> Bool {
+            var info = stat()
+            return stat(path, &info) == 0 && info.st_mode & S_IFMT == kind
+        }
+        var path = try realPath(of: folder) as NSString
+        while path != "/" {
+            path = path.deletingLastPathComponent as NSString
+            // What every restic repository has.
+            if isThere("\(path)/config", S_IFREG),
+                ["data", "keys", "snapshots"].allSatisfy({ isThere("\(path)/\($0)", S_IFDIR) })
+            {
+                let name = onOneLine(path.lastPathComponent)
+                throw VolumeProblem(
+                    "This folder is inside “\(name)”, which already contains backups. They were not changed. Choose a "
+                        + "folder outside “\(name)”.")
+            }
+        }
+    }
+
     /// The device that holds this folder in the end, such as "disk0". For a network drive, its address.
     private static func disk(of path: String) throws -> String {
         try disk(ofDevice: fileSystem(at: path).device)

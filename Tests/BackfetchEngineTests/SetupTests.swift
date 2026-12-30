@@ -675,6 +675,31 @@ struct SetupTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.disk.path).count == 1)
     }
 
+    /// Whoever tidies up or deletes one of the two could harm the other.
+    @Test func refusesAFolderInsideAnotherBackup() async throws {
+        try scratch.createQuickRepository()
+        let repository = scratch.url.appending(path: "repo")
+        let files = {
+            try FileManager.default.subpathsOfDirectory(atPath: repository.path).sorted()
+        }
+        let before = try files()
+        for path in ["Backfetch", "data", "data/Backfetch"] {
+            await #expect {
+                try await self.fixture.setup().prepare(.folder(repository.appending(path: path)))
+            } throws: {
+                "\($0)".contains("inside “repo”, which already contains backups")
+            }
+        }
+        #expect(try files() == before)
+        #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
+
+        // These two alone do not make a backup.
+        try FileManager.default.createDirectory(
+            at: fixture.disk.appending(path: "data"), withIntermediateDirectories: false)
+        try Data().write(to: fixture.disk.appending(path: "config"))
+        try await fixture.setup().prepare(.folder(fixture.disk.appending(path: "Backfetch")))
+    }
+
     @Test func noticesAMountPointWithoutItsDisk() throws {
         let mounts = scratch.url.path
         let disk = try TestDisk(in: scratch.url)

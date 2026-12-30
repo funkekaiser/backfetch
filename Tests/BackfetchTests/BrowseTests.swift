@@ -1,5 +1,6 @@
 import AppKit
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import SwiftUI
 import Testing
@@ -20,18 +21,9 @@ struct BrowseTests {
         return (app, backend)
     }
 
-    /// Lets the other tasks go on until this is true.
-    private func wait(until isTrue: () async -> Bool) async throws {
-        let limit = ContinuousClock.now + .seconds(120)
-        while !(await isTrue()) {
-            try #require(ContinuousClock.now < limit, "it did not happen in time")
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     private func browse(_ app: AppModel) async throws {
         app.browse.open(app.destinations)
-        try await wait { app.browse.work != .connecting }
+        try await waitUntil { app.browse.work != .connecting }
     }
 
     // MARK: Opening
@@ -43,7 +35,7 @@ struct BrowseTests {
         app.browse.open(app.destinations)
         // So that the window says that something happens.
         #expect(app.browse.work == .connecting)
-        try await wait { app.browse.work == .done }
+        try await waitUntil { app.browse.work == .done }
         #expect(mac.openedInFinder == [volume.folder])
 
         // It is there already: only its window comes to the front.
@@ -62,14 +54,14 @@ struct BrowseTests {
         let (first, second) = (TestVolume(), TestVolume())
         await backend.set(.success(first))
         app.browse.choose(app.destinations[1])
-        try await wait { app.browse.work == .done }
+        try await waitUntil { app.browse.work == .done }
         #expect(await backend.calls(for: app.destinations[1].id) == [.mountBackups])
 
         await backend.set(.success(second))
         try await browse(app)
         #expect(app.browse.work == .choosing && app.browse.destination == nil)
         app.browse.choose(app.destinations[2])
-        try await wait { app.browse.work == .done }
+        try await waitUntil { app.browse.work == .done }
         app.browse.close()
         app.browse.choose(app.destinations[1])
         #expect(mac.openedInFinder == [first.folder, second.folder, first.folder])
@@ -96,11 +88,11 @@ struct BrowseTests {
         await backend.set(.success(volume))
         await backend.set(isMountingForEver: true)
         app.browse.choose(app.destinations[0])
-        try await wait { await backend.calls == [.mountBackups] }
+        try await waitUntil { await backend.calls == [.mountBackups] }
         app.browse.close()
         #expect(app.browse.work == .choosing)
         await backend.set(isMountingForEver: false)
-        try await wait { volume.isForced }
+        try await waitUntil { volume.isForced }
         #expect(app.browse.work == .choosing && mac.openedInFinder.isEmpty)
         #expect(!app.browse.hasVolumes)
     }
@@ -116,7 +108,7 @@ struct BrowseTests {
         #expect(app.browse.work == .failed(problem) && mac.openedInFinder.isEmpty)
         await backend.set(.success(TestVolume()))
         app.browse.choose(app.destinations[0])
-        try await wait { app.browse.work == .done }
+        try await waitUntil { app.browse.work == .done }
     }
 
     /// Nothing is wrong then.
@@ -150,13 +142,13 @@ struct BrowseTests {
             host.layoutSubtreeIfNeeded()
             #expect(!isClosed)
             await backend.set(isMountingForEver: false)
-            try await wait { app.browse.work != .connecting }
+            try await waitUntil { app.browse.work != .connecting }
             for _ in 0..<20 {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(10))
             }
             if closes {
-                try await wait {
+                try await waitUntil {
                     host.layoutSubtreeIfNeeded()
                     return isClosed
                 }
@@ -173,7 +165,7 @@ struct BrowseTests {
         await backend.set(.success(volume))
         let destination = app.destinations[0]
         app.browse.choose(destination)
-        try await wait { app.browse.work == .done }
+        try await waitUntil { app.browse.work == .done }
 
         // Nothing is changed while a program uses it, and it is said which one.
         volume.set(isInUse: true)
@@ -193,7 +185,7 @@ struct BrowseTests {
         await backend.set(isRemovingForever: true)
         let destination = app.destinations[0]
         let removal = Task { await app.remove(destination) }
-        try await wait { await backend.calls == [.remove(destination.id)] }
+        try await waitUntil { await backend.calls == [.remove(destination.id)] }
         app.browse.choose(destination)
         #expect(app.browse.work == .choosing)
         await backend.set(isRemovingForever: false)
@@ -220,7 +212,7 @@ struct BrowseTests {
             await backend.set(.success(volume))
             app.browse.close()
             app.browse.choose(destination)
-            try await wait { app.browse.work == .done }
+            try await waitUntil { app.browse.work == .done }
         }
         volumes[1].set(isInUse: true)
         app.isAskingToQuit = true
@@ -247,7 +239,7 @@ struct BrowseTests {
             volume.set(isInUse: isInUse)
             app.isAskingToQuit = true
             let quitting = Task { await app.prepareToQuit() }
-            try await wait { app.isEjecting }
+            try await waitUntil { app.isEjecting }
             app.cancelQuitting()
             #expect(!app.isAskingToQuit)
             volume.set(isBusy: false)
@@ -276,7 +268,7 @@ struct BrowseTests {
         let app = AppModel(backend: backend, mac: mac)
         await app.refresh()
         app.browse.choose(try #require(app.destinations.last))
-        try await wait { app.browse.work != .connecting }
+        try await waitUntil { app.browse.work != .connecting }
         #expect(app.browse.work == .done)
         let volume = try #require(mac.openedInFinder.first)
         #expect(volume.lastPathComponent == "Backups on Second")
@@ -293,7 +285,7 @@ struct BrowseTests {
         // The first one has no backup yet.
         try await browse(app)
         app.browse.choose(try #require(app.destinations.first))
-        try await wait { app.browse.work != .connecting }
+        try await waitUntil { app.browse.work != .connecting }
         #expect(app.browse.work == .noBackups)
     }
 }

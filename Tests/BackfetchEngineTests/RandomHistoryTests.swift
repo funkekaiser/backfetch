@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -860,7 +861,7 @@ private final class RandomHistory {
         let (code, lines) = try run([
             "restore", id, "--no-lock", "--target", scratch.path(of: target),
         ])
-        try runForDestinationTest(
+        try runProgram(
             "/bin/chmod", ["-R", "u+rwX", scratch.path(of: target)], in: scratch.url)
         try require(code == 0, "\(id) cannot be restored: \(lines.suffix(10))")
         let root = scratch.path(of: target) + scratch.url.path

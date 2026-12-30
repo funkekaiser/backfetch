@@ -1,3 +1,4 @@
+import BackfetchTestSupport
 import Darwin
 import Foundation
 import Testing

@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Security
 import Synchronization
@@ -195,9 +196,7 @@ struct SetupTests {
         let late = Task {
             try await setup.finishSetup(keyGroups: groups, selection: Selection(), sizeLimit: nil)
         }
-        while !FileManager.default.fileExists(atPath: began) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await waitUntil { FileManager.default.fileExists(atPath: began) }
         // As if a wrong one had been there until now, and was typed in again.
         try fixture.secrets.remove(SecretName.recoveryKey)
         try fixture.secrets.add(RecoveryKey.random().text, for: SecretName.recoveryKey)
@@ -875,7 +874,7 @@ struct ServerSetupTests {
     @Test func setsUpAServer() async throws {
         let ours = try SSHSetup(folder: fixture.store.folder).publicKey()
         try scratch.write(ours, to: "authorized")
-        let made = try runForDestinationTest(
+        let made = try runProgram(
             "/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", "host-key"],
             in: scratch.url)
         try #require(made.code == 0, "\(made.output)")
@@ -886,7 +885,7 @@ struct ServerSetupTests {
         let setup = fixture.setup()
         let keys = try await setup.sshKeys(host: "127.0.0.1", port: port)
         #expect(keys.ours == ours)
-        let shown = try runForDestinationTest(
+        let shown = try runProgram(
             "/usr/bin/ssh-keygen", ["-l", "-f", "host-key.pub"], in: scratch.url)
         #expect(shown.output.contains(keys.server.fingerprint))
 

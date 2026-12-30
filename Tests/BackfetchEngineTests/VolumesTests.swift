@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -13,7 +14,7 @@ struct VolumesTests {
 
     private func path(of location: Volumes.Location) throws -> String {
         guard case .here(let path) = location else {
-            throw DestinationTestFailure("the disk was not found")
+            throw ProgramFailure("the disk was not found")
         }
         return path
     }
@@ -136,34 +137,27 @@ struct VolumesTests {
 
     /// With a disk in memory, which is another one for macOS.
     @Test func refusesAnotherPartitionOfTheDiskButNoOtherDisk() throws {
-        func run(_ program: String, _ arguments: String...) throws -> String {
-            let result = try runForDestinationTest(program, arguments, in: scratch.url)
-            guard result.code == 0 else { throw DestinationTestFailure(result.output) }
-            return result.output
-        }
-        let output = try patiently {
-            try run("/usr/bin/hdiutil", "attach", "-nomount", "ram://131072")
-        }
-        let disk = String(try #require(output.firstMatch(of: /\/dev\/disk\d+/)).output)
-        defer {
-            #expect(throws: Never.self) {
-                try patiently { try run("/usr/bin/hdiutil", "detach", "-force", disk) }
-            }
-        }
-        _ = try run(
-            "/usr/sbin/diskutil", "partitionDisk", disk, "GPT", "%noformat%", "%noformat%", "30M",
-            "%noformat%", "%noformat%", "R")
+        let disk = try MemoryDisk.attach(megabytes: 66)
+        defer { #expect(throws: Never.self) { try MemoryDisk.detach(disk) } }
+        try output(
+            of: "/usr/sbin/diskutil",
+            [
+                "partitionDisk", disk, "GPT", "%noformat%", "%noformat%", "30M", "%noformat%",
+                "%noformat%", "R",
+            ])
         let partitions = try (1...2).map { number in
             let folder = scratch.url.appending(path: "partition \(number)")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             // Each partition has an APFS container of its own, which looks like a disk.
-            let created = try run(
-                "/usr/sbin/diskutil", "apfs", "createContainer", "\(disk)s\(number)")
+            let created = try output(
+                of: "/usr/sbin/diskutil", ["apfs", "createContainer", "\(disk)s\(number)"])
             let container = String(try #require(created.firstMatch(of: /operation: (disk\d+)/)).1)
-            _ = try run(
-                "/usr/sbin/diskutil", "apfs", "addVolume", container, "APFS", "Test", "-nomount")
-            _ = try run(
-                "/sbin/mount", "-t", "apfs", "-o", "nobrowse", "/dev/\(container)s1", folder.path)
+            _ = try output(
+                of: "/usr/sbin/diskutil",
+                ["apfs", "addVolume", container, "APFS", "Test", "-nomount"])
+            _ = try output(
+                of: "/sbin/mount",
+                ["-t", "apfs", "-o", "nobrowse", "/dev/\(container)s1", folder.path])
             return folder
         }
         #expect(throws: VolumeProblem.self) {

@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -165,44 +166,37 @@ import Testing
         }
     }
 
-    /// Waits as long as it takes, up to a limit that only a broken program reaches.
-    private func wait(until isTrue: () -> Bool) {
-        let limit = ContinuousClock.now + .seconds(120)
-        while !isTrue(), ContinuousClock.now < limit { usleep(20_000) }
-        #expect(isTrue())
-    }
-
-    @Test func aServerThatAnswersIsAskedFromTimeToTime() {
+    @Test func aServerThatAnswersIsAskedFromTimeToTime() throws {
         var limits = ShareLimits()
         limits.betweenSigns = 0.2
         limits.slowSign = 600
         let watch = ShareWatch(limits: limits)
         let server = Server()
-        wait {
+        try blockUntil {
             #expect(!watch.isSilent { server.ask(limit: 0) })
             return server.asked >= 3
         }
         #expect(!watch.wasInterrupted)
     }
 
-    @Test func aSilentServerIsAskedOnlyOnceAndThenGivenUp() {
+    @Test func aSilentServerIsAskedOnlyOnceAndThenGivenUp() throws {
         var limits = ShareLimits()
         limits.betweenSigns = 0
         limits.noSign = 1
         let watch = ShareWatch(limits: limits)
         let server = Server()
         server.beSilent()
-        wait { watch.isSilent { server.ask(limit: 1) } }
+        try blockUntil { watch.isSilent { server.ask(limit: 1) } }
         #expect(server.asked == 1)
         #expect(watch.wasInterrupted)
     }
 
-    @Test func aSlowAnswerIsAnInterruptionButNoEnd() {
+    @Test func aSlowAnswerIsAnInterruptionButNoEnd() throws {
         var limits = ShareLimits()
         limits.slowSign = 0
         let watch = ShareWatch(limits: limits)
         #expect(!watch.isSilent { true })
-        wait { watch.wasInterrupted }
+        try blockUntil { watch.wasInterrupted }
         #expect(!watch.isSilent { false })
     }
 

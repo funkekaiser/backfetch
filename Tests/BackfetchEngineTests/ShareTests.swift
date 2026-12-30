@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -43,8 +44,7 @@ struct ShareTests {
             for server in servers { server.thaw() }
             let mounted = (try? ShareMount.connected(in: parent)) ?? []
             for folder in mounted {
-                _ = try? runForDestinationTest(
-                    "/sbin/umount", ["-f", folder], in: FileManager.default.temporaryDirectory)
+                _ = try? output(of: "/sbin/umount", ["-f", folder])
             }
             for server in servers { server.kill() }
         }
@@ -88,18 +88,6 @@ struct ShareTests {
     }
 
     private func mounted() throws -> [String] { try ShareMount.connected(in: parent) }
-
-    /// Waits as long as it takes, up to a limit that only a broken program reaches.
-    private func wait(
-        for what: Comment, sourceLocation: SourceLocation = #_sourceLocation,
-        until isTrue: () throws -> Bool
-    ) throws {
-        let limit = ContinuousClock.now + .seconds(240)
-        while try !isTrue() {
-            try #require(ContinuousClock.now < limit, what, sourceLocation: sourceLocation)
-            usleep(50_000)
-        }
-    }
 
     /// The finished files with the contents of the backups, the newest first.
     private func dataFiles() throws -> [URL] {
@@ -159,7 +147,7 @@ struct ShareTests {
             try scratch.writeRandomFile("source/\(number)", megabytes: 8)
         }
         let backup = SlowBackup(restic(on: mount), of: scratch.path(of: "source"))
-        try wait(for: "The backup did not begin.") {
+        try blockUntil("The backup did not begin.") {
             try #require(backup.isRunning, "\(backup.lines.all)")
             return try !dataFiles().isEmpty
         }
@@ -170,16 +158,14 @@ struct ShareTests {
     @discardableResult
     private func signal(_ signal: Int32, toResticOn mount: ShareMount) throws -> Bool {
         // Its arguments contain the place.
-        try runForDestinationTest(
+        try runProgram(
             "/usr/bin/pkill", ["-\(signal)", "-f", "restic.*\(mount.mountPoint.path)"],
             in: scratch.url
         ).code == 0
     }
 
     private func unmountByForce(_ mount: ShareMount) throws {
-        let result = try runForDestinationTest(
-            "/sbin/umount", ["-f", mount.mountPoint.path], in: scratch.url)
-        try #require(result.code == 0, "\(result.output)")
+        try output(of: "/sbin/umount", ["-f", mount.mountPoint.path])
     }
 
     // MARK: - Everything works
@@ -339,11 +325,11 @@ struct ShareTests {
             try FileManager.default.subpathsOfDirectory(atPath: parent.path)
                 .first { $0.hasSuffix("/mount") }, "The folder is gone.")
         try server.setSlowAfterLogin(false)
-        try wait(for: "macOS did not go on, so nothing was tested.") { try !mounted().isEmpty }
+        try blockUntil("macOS did not go on, so nothing was tested.") { try !mounted().isEmpty }
         #expect(try mounted().first?.hasSuffix(folder) == true)
 
         try connect(to: server).disconnect()
-        try wait(for: "The late connection stayed.") { try mounted().isEmpty }
+        try blockUntil("The late connection stayed.") { try mounted().isEmpty }
     }
 
     // MARK: - Never a backup on this Mac
@@ -362,7 +348,7 @@ struct ShareTests {
         #expect(!mount.disconnect())
         try signal(SIGCONT, toResticOn: mount)
 
-        try wait(for: "restic did not end.") { !backup.isRunning }
+        try blockUntil("restic did not end.") { !backup.isRunning }
         #expect(try backup.exit().code != 0)
         #expect(try snapshotFiles().isEmpty)
         #expect(
@@ -386,14 +372,14 @@ struct ShareTests {
             ], environment: ["RESTIC_PASSWORD": restic.password, "HOME": scratch.url.path],
             workingDirectory: nil)
         defer { child.send(SIGKILL) }
-        try wait(for: "The backup did not begin.") { try !dataFiles().isEmpty }
+        try blockUntil("The backup did not begin.") { try !dataFiles().isEmpty }
         // Its lock goes and the share stays, as when a program ends without a word.
         crashed = nil
 
         let next = try connect(to: share, on: server)
         try next.look()
         #expect(try mounted() == [next.mountPoint.path])
-        try wait(for: "restic did not end.") { child.waitForExit(seconds: 0.1) }
+        try blockUntil("restic did not end.") { child.waitForExit(seconds: 0.1) }
         #expect(child.exitCode != 0)
         #expect(try snapshotFiles().isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: mountPoint.path).isEmpty)
@@ -434,7 +420,7 @@ struct ShareTests {
         try FileManager.default.removeItem(at: lost)
         sleep(5)
         try server.start()
-        try wait(for: "restic did not end.") { !backup.isRunning }
+        try blockUntil("restic did not end.") { !backup.isRunning }
         mount = try mount.renewed(password: server.password)
         #expect(mount.wasInterrupted)
 
@@ -477,7 +463,7 @@ struct ShareTests {
         server.freeze()
         defer { server.thaw() }
         // Without a limit, it would only end when the server answers again.
-        try wait(for: "The backup did not end.") { !backup.isRunning }
+        try blockUntil("The backup did not end.") { !backup.isRunning }
         let exit = try backup.exit()
         #expect(exit.stopReason == ShareProblem.stoppedAnswering.description)
         #expect(mount.wasInterrupted)
@@ -490,7 +476,7 @@ struct ShareTests {
             #expect(FileManager.default.fileExists(atPath: mount.mountPoint.path))
         }
         server.thaw()
-        try wait(for: "The share stayed connected.") { try mounted().isEmpty }
+        try blockUntil("The share stayed connected.") { try mounted().isEmpty }
         #expect(try snapshotFiles().isEmpty)
         let folder = mount.mountPoint.path
         let left = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
@@ -513,7 +499,7 @@ struct ShareTests {
         #expect(start.duration(to: .now) < .seconds(20))
         #expect(mount.wasInterrupted)
         server.thaw()
-        try wait(for: "The share stayed connected.") { try mounted().isEmpty }
+        try blockUntil("The share stayed connected.") { try mounted().isEmpty }
         #expect(FileManager.default.fileExists(atPath: mount.mountPoint.path))
     }
 

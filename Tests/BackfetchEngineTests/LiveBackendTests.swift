@@ -547,7 +547,7 @@ struct LiveBackendTests {
             fi
             """)
         let call = Task { [backend] in try await backend.live(test.id).snapshots() }
-        while !FileManager.default.fileExists(atPath: marker) { usleep(20_000) }
+        try await waitUntil { FileManager.default.fileExists(atPath: marker) }
         let start = ContinuousClock.now
         call.cancel()
         await #expect(throws: CancellationError.self) { try await call.value }

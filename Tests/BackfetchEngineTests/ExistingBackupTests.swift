@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Testing
 
@@ -310,7 +311,7 @@ struct ExistingBackupTests {
         let ours = fixture.store.folder.appending(path: Destination.SFTP.knownHostsFile)
         try Data("ours".utf8).write(to: ours)
 
-        try runForDestinationTest(
+        try runProgram(
             "/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", "host-key"],
             in: scratch.url)
         try scratch.write(

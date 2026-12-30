@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import CoreGraphics
 import Foundation
 import ImageIO

@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Darwin
 import Foundation
 
@@ -32,8 +33,6 @@ extension Scratch {
             throw POSIXFailure("chflags")
         }
     }
-
-    func path(of path: String) -> String { url.path + "/" + path }
 
     /// Scans this folder, or the given ones in it.
     func scan(

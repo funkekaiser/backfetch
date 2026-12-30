@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -256,9 +257,7 @@ struct SeveralDestinationsTests {
         async let first = onOwnThread { [hanging] _ in
             try hanging.run(shouldStop: { stop.withLock { $0 } ? "You stopped it." : nil })
         }
-        while !FileManager.default.fileExists(atPath: marker) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await waitUntil { FileManager.default.fileExists(atPath: marker) }
         let phases = Mutex<[BackupProgress.Phase]>([])
         async let second = onOwnThread { [job = job(1)] _ in
             try job.run(onProgress: { progress in phases.withLock { $0.append(progress.phase) } })
@@ -348,16 +347,8 @@ struct SeveralDestinationsTests {
 
     /// Another process that has the lock of a destination and does nothing any more, not even end.
     private func suspendedJob(_ index: Int) throws -> Process {
-        let ready = scratch.path(of: "ready")
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/perl")
-        process.arguments = [
-            "-e",
-            "use Fcntl ':flock'; open(F, '>>', $ARGV[0]); flock(F, LOCK_EX); open(R, '>', $ARGV[1]); close(R); sleep",
-            try store(index).folder.appending(path: BackupLock.lockFile).path, ready,
-        ]
-        try process.run()
-        while !FileManager.default.fileExists(atPath: ready) { usleep(20_000) }
+        let process = try startProcess(
+            thatLocks: store(index).folder.appending(path: BackupLock.lockFile))
         kill(process.processIdentifier, SIGSTOP)
         return process
     }

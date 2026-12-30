@@ -109,11 +109,7 @@ struct UserPathTests {
 
     /// The disk has 40 MB.
     private func writeFilm() throws {
-        let random = try #require(FileHandle(forReadingAtPath: "/dev/urandom"))
-        let folder = home.appending(path: "Movies")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(try random.read(upToCount: 60_000_000))
-            .write(to: folder.appending(path: "Film.mov"))
+        try program.writeRandomFile("home/Movies/Film.mov", megabytes: 60)
     }
 
     @Test func theDiskIsTooSmallAndAFolderIsLeftOut() async throws {
@@ -354,17 +350,6 @@ struct UserPathTests {
         #expect(app.title == "Backed up" && app.one.name == "Test")
     }
 
-    /// Takes no space on the disk but minutes to read.
-    private func createSlowFile() throws {
-        let slow = home.appending(path: "slow").path
-        try #require(FileManager.default.createFile(atPath: slow, contents: nil))
-        try #require(truncate(slow, 400_000_000_000) == 0)
-    }
-
-    private func removeSlowFile() throws {
-        try FileManager.default.removeItem(at: home.appending(path: "slow"))
-    }
-
     private func waitUntilFilesAreRead(_ index: Int) async throws {
         try await program.wait {
             try program.isBackupRunning(index)
@@ -402,7 +387,7 @@ struct UserPathTests {
         }.value
 
         // The first backups to the two others wait while the first disk has its turn.
-        try createSlowFile()
+        try program.createSlowFile(in: "home")
         await app.backUpNow()
         try await waitUntilFilesAreRead(0)
         for number in 2...3 { _ = try await add(program.disk(number), folderName: "B", key: key) }
@@ -425,7 +410,7 @@ struct UserPathTests {
         #expect(try program.status(2) == nil && mac.notices.isEmpty)
 
         // The one that still waits goes on by itself.
-        try removeSlowFile()
+        try program.removeSlowFile(in: "home")
         await app.destinations[0].stop()
         try await program.waitForJob(0)
         try await program.waitForJob(1)
@@ -433,7 +418,7 @@ struct UserPathTests {
         #expect(app.destinations[1].isBackedUp && mac.notices.isEmpty)
 
         // Its disk is pulled out in the middle of the next one. Only that one fails.
-        try createSlowFile()
+        try program.createSlowFile(in: "home")
         await app.destinations[1].backUpNow()
         try await waitUntilFilesAreRead(1)
         try program.detachDisk(2)
@@ -444,7 +429,7 @@ struct UserPathTests {
         #expect(app.destinations.map(\.needsAttention) == [false, true, false])
         #expect(app.destinations[1].text.contains("disconnected before Backfetch was finished"))
         #expect(mac.notices.map(\.destination) == [app.destinations[1].id])
-        try removeSlowFile()
+        try program.removeSlowFile(in: "home")
         try FileManager.default.removeItem(at: home.appending(path: "Documents/Notes/7.txt"))
         try program.attachDisk(2)
 

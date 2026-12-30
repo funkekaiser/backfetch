@@ -170,7 +170,10 @@ final class BackupVolume: MountedBackups {
         try await onOwnThread { _ in
             guard let server = self.current.withLock({ $0.server }) else { return }
             server.stop()
-            if case .mounted(let mountPoint, _) = self.state { try? NFSMount.unmount(mountPoint) }
+            if case .mounted(let mountPoint, _) = self.state {
+                // On a thread of its own, because nothing limits how long macOS takes.
+                Thread.detachNewThread { try? NFSMount.unmount(mountPoint) }
+            }
             let limit = ContinuousClock.now + .seconds(20)
             while self.state != .stopped {
                 // By now, macOS should have ended the connection itself.

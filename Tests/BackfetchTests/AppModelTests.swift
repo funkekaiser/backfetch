@@ -84,6 +84,8 @@ struct AppModelTests {
         await model.repairJobs()
         #expect(model.needsSetup && model.needsAttention && !model.canBackUp)
         #expect(model.text == Explanation(DamagedSettings()).brief)
+        // The only way to these sentences.
+        #expect(model.moreAboutSharedProblem?.contains("recovery sheet") == true)
         #expect(mac.notices.count == 1)
         #expect(!model.quitText.contains("go on"))
     }

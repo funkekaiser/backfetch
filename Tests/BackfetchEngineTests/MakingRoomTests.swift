@@ -292,7 +292,7 @@ extension BackupJobTests {
         #expect(clonefile(scratch.path(of: "repo/data"), clone, 0) == 0)
         // Less to fill, slowly, for the first backup.
         let free = try #require(Volumes.space(at: scratch.path(of: "repo"))).free
-        try scratch.writeRandomFile("repo/other files", megabytes: Int(free / 1_000_000) - 30)
+        try scratch.writeRandomFile("repo/other files", megabytes: Int(free / 1_000_000) - 60)
         try scratch.writeRandomFile("source/new", megabytes: 100)
         // Slowly, as above: the disk must not be full to the last byte before the backup is stopped, because the
         // clean-up then cannot even begin.
@@ -534,6 +534,8 @@ extension BackupJobTests {
         }
         #expect(status.lastAttempt?.outcome.withoutDetails == full)
         #expect(status.tidyUpProblem == RepositoryError.noCompleteBackup.description)
+        // Or the warning would stay after there is enough.
+        #expect(status.isTidyUpShortOfSpace)
         #expect(try times() == before)
     }
 

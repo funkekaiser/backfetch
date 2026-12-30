@@ -217,11 +217,13 @@ struct DestinationsTests {
 
     @Test func theJobsOfAllAreRepaired() async throws {
         try await show(complete, complete, complete)
-        await backend.set(sharedProblem: TestBackend.Failure())
+        await backend.set(
+            sharedProblem: TestBackend.Failure(description: "It did not work.\n\nOr so."))
         await backend.set(jobProblem: TestBackend.Failure(description: "Refused."), for: id(0))
         await app.repairJobs()
         for index in 0..<3 { #expect(await backend.calls(for: id(index)) == [.repair]) }
         #expect(app.text == "It did not work." && app.destinations[2].jobProblem == nil)
+        #expect(app.moreAboutSharedProblem == "Or so.")
         #expect(
             app.destinations[0].needsAttention && app.destinations[0].text.hasPrefix("Refused."))
         await backend.set(sharedProblem: nil)

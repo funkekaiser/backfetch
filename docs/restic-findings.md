@@ -227,6 +227,9 @@ server.
 - **The first use of a share was held up twice** although the server was fine: for 80 seconds in an app that was opened by
   macOS, and for more than 3 minutes in a program started from Terminal. Both were ended by us. The cause is not known. It can
   be a question of macOS, but nobody saw one. SIGKILL ends such a wait, unlike one for a silent server.
+  Later both `ls` on a new share and opening a folder of our own NFS volume hung in one test run, the second for more than
+  15 minutes, while other programs could use the same folder. In the log of the system, the last two requests of `sandboxd`
+  to the permission service (`tccd`) before that have no end. So the check for permissions may be what hangs. Not proven.
 - **`restic init` needs 5 to 25 seconds** over a share of the same Mac, because it makes 256 folders.
 - **On a full server,** restic tries again and again for more than 6 minutes.
 

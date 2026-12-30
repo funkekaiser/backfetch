@@ -52,7 +52,7 @@ public struct BackupWatch: Sendable {
             + ", so Backfetch ended it. \(Explanation.noHarm) "
             + (files.isEmpty
                 ? "Check that this Mac is online and that the backup location is connected."
-                : "Check that this Mac is online and that you can open this in Finder. If it always stops there, leave "
+                : "Check that this Mac is online and that you can open this in Finder.\n\nIf it always stops there, leave "
                     + "it out in Settings.")
     }
 }

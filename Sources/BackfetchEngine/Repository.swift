@@ -481,29 +481,28 @@ public enum RepositoryError: DetailedError, Equatable {
             // It can also be a check that took hours.
             knownCause?.words
                 ?? "This took too long, so Backfetch ended it. \(Explanation.mayBeHarmed) Check that the "
-                + "backup location is switched on and connected, and that this Mac is online. Then try again."
+                + "backup location is switched on and connected and that this Mac is online, then try again."
         case .alreadyExists:
             "There is already a backup in this folder. It was not changed. Enter another folder for the new "
                 + "backups. To get files back from this one, click “Restore from an Existing Backup”."
         case .damaged: Status.damageWarning
         case .laterBackup(let date):
             "One backup has the date \(Self.text(date)), which is later than the current one. The clock of "
-                + "this Mac is or was wrong: compare it in System Settings under General > Date & Time. If it is right "
+                + "this Mac is or was wrong: compare it in System Settings under General > Date & Time.\n\nIf it is right "
                 + "now, old backups will be removed again after that date."
         case .noCompleteBackup:
             "None is removed for space before there is a complete one. Make some space (on a server: raise the "
                 + "size limit), then fix or leave out the files that the next backup names."
         case .tooLittleSpace:
             "Even without all that may be removed, there would be too little space for new ones. Leave out large "
-                + "folders, or use a larger disk (on a server: a higher size limit). You can also move other files "
+                + "folders, or use a larger disk (on a server: a higher size limit).\n\nYou can also move other files "
                 + "off the disk, but change nothing in the backup folder."
         case .spaceDidNotAppear:
-            "Removing some did not free the expected space. Something else may hold on to it, for "
-                + "example Time Machine if it uses the same disk. Change nothing in the backup folder yourself. "
-                + FullDisk.makeSpace
+            "Removing some did not free the expected space. \(FullDisk.makeSpace) Change nothing in the backup folder "
+                + "yourself.\n\nSomething else may hold on to the space, for example Time Machine if it uses the same disk."
         case .unexpectedOutput:
             "Backfetch got an unexpected answer from this backup location. \(Explanation.mayBeHarmed) "
-                + "Try again. If that does not help, ask for help and include the details."
+                + "Try again.\n\nIf that does not help, ask for help and include the details."
         }
     }
 

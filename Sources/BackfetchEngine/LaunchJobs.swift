@@ -257,11 +257,11 @@ public enum LaunchProblem: DetailedError, Equatable {
         case .notTurnedOff:
             "macOS did not turn off the hourly backups. Restart the Mac and try again."
         case .notStarted:
-            "macOS did not start the backup. \(Explanation.noHarm) Open Backfetch and try again. If "
-                + "that does not help, restart the Mac."
+            "macOS did not start the backup. \(Explanation.noHarm) Open Backfetch and try again, "
+                + "and if that does not help, restart the Mac."
         case .notStopped:
-            "macOS did not stop the backup, so it goes on. Try again. If that does not help, restart the Mac. This does "
-                + "not harm the backups you have."
+            "macOS did not stop the backup, so it goes on. \(Explanation.noHarm) Try again, and if that does not help, "
+                + "restart the Mac."
         case .notSaved:
             "Backfetch could not change the folder LaunchAgents in your Library folder, which macOS needs to "
                 + "start the backups and to open Backfetch at login. Check that this Mac has free space, and try again."

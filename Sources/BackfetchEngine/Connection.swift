@@ -126,6 +126,6 @@ public struct WrongRepository: Error, CustomStringConvertible {
     /// For the user.
     public var description: String {
         "This location has other backups than the ones that were set up on this Mac. Backfetch changed nothing there. "
-            + "If the disk is a copy, connect the original. Otherwise add a new backup location in Settings."
+            + "If the disk is a copy, connect the original, or else add a new backup location in Settings."
     }
 }

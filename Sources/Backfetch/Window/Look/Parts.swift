@@ -179,44 +179,60 @@ struct WarningSign: View {
 /// Says that something went wrong. With a symbol, so that it does not depend on the colour.
 struct ProblemText: View {
     var problem: Explanation
+    /// Whether everything after the first paragraph is only shown after a click, for the menu.
+    var isBrief = false
+
+    init(_ problem: Explanation, isBrief: Bool = false) {
+        self.problem = problem
+        self.isBrief = isBrief
+    }
+
+    init(_ text: String) { problem = Explanation(text) }
+
+    var body: some View {
+        let words = isBrief ? problem.brief : problem.words
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                WarningSign().frame(width: 17, height: 21)
+                Text(words).textStyle(.body).textSelection(.enabled)
+            }
+            .foregroundStyle(Palette.warning)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Problem: \(words)")
+            if let details = isBrief ? problem.more : problem.details {
+                HiddenDetails(details).padding(.leading, 27)
+            }
+        }
+    }
+}
+
+/// Details that are shown after a click.
+struct HiddenDetails: View {
+    var details: String
     /// Nil until the user clicks.
     @State private var showsDetails: Bool?
     @Environment(\.showsProblemDetails) private var showsAtOnce
 
-    init(_ problem: Explanation) { self.problem = problem }
-
-    init(_ text: String) { problem = Explanation(text) }
+    init(_ details: String) { self.details = details }
 
     private var isOpen: Bool { showsDetails ?? showsAtOnce }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                WarningSign().frame(width: 17, height: 21)
-                Text(problem.words).textStyle(.body).textSelection(.enabled)
-            }
-            .foregroundStyle(Palette.warning)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Problem: \(problem.words)")
-            if let details = problem.details {
-                VStack(alignment: .leading, spacing: 6) {
-                    Button(isOpen ? "Hide Details" : "Show Details") { showsDetails = !isOpen }
-                        .buttonStyle(.textLink)
-                    if isOpen {
-                        Text(details).textStyle(.small).textSelection(.enabled)
-                            .foregroundStyle(Palette.secondaryText)
-                    }
-                }
-                .padding(.leading, 27)
+        VStack(alignment: .leading, spacing: 6) {
+            Button(isOpen ? "Hide Details" : "Show Details") { showsDetails = !isOpen }
+                .buttonStyle(.textLink)
+            if isOpen {
+                Text(details).textStyle(.small).textSelection(.enabled)
+                    .foregroundStyle(Palette.secondaryText)
             }
         }
         // Another problem in the same place begins closed.
-        .onChange(of: problem) { showsDetails = nil }
+        .onChange(of: details) { showsDetails = nil }
     }
 }
 
 extension EnvironmentValues {
-    /// Whether a ``ProblemText`` begins with its details. Only for pictures.
+    /// Whether ``HiddenDetails`` are shown at once. Only for pictures.
     @Entry var showsProblemDetails = false
 }
 

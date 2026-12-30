@@ -187,10 +187,10 @@ final class AppModel {
     private var subjects: [NoticeSchedule.Subject] {
         var subjects: [NoticeSchedule.Subject] = []
         switch state {
-        case .damaged(let damage): subjects = [.init(.damagedSettings, damage.description)]
-        case .unreadable: subjects = [.init(.unreadable, sharedProblem?.words ?? "")]
+        case .damaged(let damage): subjects = [.init(.damagedSettings, Explanation(damage).brief)]
+        case .unreadable: subjects = [.init(.unreadable, sharedProblem?.brief ?? "")]
         case .loading, .notSetUp, .known:
-            if let sharedProblem { subjects = [.init(.jobProblem, sharedProblem.words)] }
+            if let sharedProblem { subjects = [.init(.jobProblem, sharedProblem.brief)] }
         }
         return subjects
             + destinations.map { destination in
@@ -491,22 +491,22 @@ final class AppModel {
         switch state {
         case .loading: return "Looking at your backups."
         case .notSetUp:
-            return [sharedProblem?.words, Situation.notSetUp.words(now: now)].compactMap { $0 }
+            return [sharedProblem?.brief, Situation.notSetUp.words(now: now)].compactMap { $0 }
                 .joined(separator: " ")
-        case .unreadable, .damaged: return sharedProblem?.words ?? ""
+        case .unreadable, .damaged: return sharedProblem?.brief ?? ""
         case .known: break
         }
         if let only {
             // It can be the same problem.
             let shared = only.jobProblem == sharedProblem ? nil : sharedProblem
-            return [shared?.words, only.text].compactMap { $0 }.joined(separator: " ")
+            return [shared?.brief, only.text].compactMap { $0 }.joined(separator: " ")
         }
         if destinations.isEmpty {
             let empty =
                 "Nothing is being backed up, because there is no backup location. The backups that you have stay where they are."
-            return [sharedProblem?.words, empty].compactMap { $0 }.joined(separator: " ")
+            return [sharedProblem?.brief, empty].compactMap { $0 }.joined(separator: " ")
         }
-        if let sharedProblem { return sharedProblem.words }
+        if let sharedProblem { return sharedProblem.brief }
         if isTurnedOff {
             return
                 "No backups are being made, because you turned Backfetch off. Your stored backups stay where they are."
@@ -527,6 +527,13 @@ final class AppModel {
         if count == 0 { return "See below how each location is." }
         return
             "\(count) of your \(destinations.count) locations \(count == 1 ? "is" : "are") backed up."
+    }
+
+    /// What the ``text`` leaves out about Backfetch as a whole. There is no window for it. Nil if a destination has the
+    /// same problem, because its window says all.
+    var moreAboutSharedProblem: String? {
+        guard only?.jobProblem != sharedProblem else { return nil }
+        return sharedProblem?.more.map(mac.short)
     }
 
     /// How much of the running backup is done, from 0 to 1, or nil if that is not known.

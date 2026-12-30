@@ -219,7 +219,7 @@ public struct BackupJob: Sendable {
         else { return reason }
         return Explanation(
             "The backup disk was disconnected before Backfetch was finished. The backups made before are still there. "
-                + "Connect it again, and the next backup starts by itself. If you did not disconnect it, check the "
+                + "Connect it again, and the next backup starts by itself.\n\nIf you did not disconnect it, check the "
                 + "cable.", details: reason.full)
     }
 
@@ -607,7 +607,7 @@ public struct ReadOnlyDestination: Error, CustomStringConvertible {
                 + "there. Click the folder in Finder, choose Get Info, and allow “Read & Write” under Sharing & "
                 + "Permissions."
             : "macOS can only read the backup disk and not write to it, so no new backup was made. The stored ones are "
-                + "still there. If the disk has a switch against writing, turn that off. Otherwise check the disk with "
+                + "still there. If the disk has a switch against writing, turn that off, or else check the disk with "
                 + "First Aid in Disk Utility."
     }
 }

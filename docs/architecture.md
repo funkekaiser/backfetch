@@ -31,7 +31,11 @@ space, restic's output) is passed in as a value.
 
 A message is an `Explanation`: words for the user, and details with what restic or macOS said. Errors of our own have
 both as a `DetailedError`, and everything else gets words that say that the cause is unknown. `KnownCause` holds the
-few causes that restic, ssh or a storage provider name without doubt. Windows show the details after a click on "Show
+few causes that restic, ssh or a storage provider name without doubt.
+
+The first paragraph of the words, up to the first empty line, is the `brief`: about three sentences with all that is
+important. The menu and notifications say only that, and `Status.brief` puts it together with the state. If something is
+left out, the menu shows "Show Details…" for the window with the rest, or "Show Details" below the message. Other windows show the details after a click on "Show
 Details". "Copy Message", Terminal and "About this backup" always contain them. The status file keeps both.
 
 ## One program

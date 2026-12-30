@@ -83,7 +83,7 @@ struct AppModelTests {
         let model = AppModel(backend: backend, mac: mac)
         await model.repairJobs()
         #expect(model.needsSetup && model.needsAttention && !model.canBackUp)
-        #expect(model.text == DamagedSettings().description)
+        #expect(model.text == Explanation(DamagedSettings()).brief)
         #expect(mac.notices.count == 1)
         #expect(!model.quitText.contains("go on"))
     }
@@ -391,6 +391,50 @@ struct AppModelTests {
         #expect(mac.notices.count == 1)
         await model.refresh()
         #expect(mac.notices.count == 1)
+    }
+
+    /// Nothing may be missing without a hint, and "Copy Message" always has all of it.
+    @Test func whatTheMenuLeavesOutIsBehindShowDetails() async {
+        let complete = Status.Outcome.complete(vanished: [])
+        let short = Status.Outcome.failed(reason: "It broke. Fix it.")
+        let long = Status.Outcome.failed(reason: "It broke. Fix it.\n\nOr do that.")
+        for (outcome, hasButton) in [
+            (complete, false), (short, false), (long, true),
+            (.failed(reason: "It broke. Fix it.", details: "exit 1"), true),
+        ] as [(Status.Outcome, Bool)] {
+            let model = await model(.idle(.after((now, outcome))))
+            #expect((model.one.detailsTitle == "Show Details…") == hasButton, "\(outcome)")
+            #expect(!model.text.contains("Or do that."))
+            #expect(mac.notices.allSatisfy { !$0.text.contains("Or do that.") })
+            guard case .failed(let reason, let details) = outcome else { continue }
+            model.copyMessage()
+            let copied = mac.copied.last ?? ""
+            #expect(copied.contains("Or do that.") == reason.contains("Or do that."))
+            #expect(copied.contains("exit 1") == (details != nil))
+            #expect(model.one.technicalDetails == details)
+        }
+        let gap = Status.Outcome.incomplete(missed: [.init(path: "/a", reason: "b")])
+        let missing = await model(.idle(.after((now - 60, complete), (now, gap))))
+        #expect(missing.one.detailsTitle == "Show Missed Files…")
+        #expect(missing.one.missedFilesText.contains("Last complete backup: "))
+    }
+
+    /// The window for missed files also has to say what else is wrong.
+    @Test func missedFilesDoNotHideThatOldBackupsStay() async {
+        var status = Status.after(
+            (now, .incomplete(missed: [.init(path: "/a", reason: "b")])))
+        status.planTidyUp(now: now, problem: "It is full.\n\nMake room.", inDays: 1)
+        let model = await model(.idle(status))
+        #expect(model.text.contains("Old backups are also not being removed."))
+        #expect(model.one.missedFilesText.contains("Make room."))
+    }
+
+    @Test func aProblemOfBackfetchItselfKeepsItsRest() async {
+        await backend.failToRead(TestBackend.Failure(description: "No.\n\nOr so."))
+        let model = AppModel(backend: backend, mac: mac)
+        await model.refresh()
+        #expect(!model.text.contains("Or so."))
+        #expect(model.one.detailsTitle == "Show Details…" && model.one.details.contains("Or so."))
     }
 
     @Test func withDamageNothingCountsAsBackedUp() async {

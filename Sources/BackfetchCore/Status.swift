@@ -284,14 +284,80 @@ extension Status {
         return age < 0 || age > limit
     }
 
-    /// The state in a few sentences, the same for all places that show it: the most important problem first, and
+    /// Only what is important now, in about three sentences, for the menu and for notifications: what happened, whether
+    /// the backups are safe, and what to do. Whatever it leaves out is in the ``summary(now:isRunning:)``.
+    public func brief(now: Date, isRunning: Bool = false) -> String {
+        if damage != nil {
+            switch lastAttempt?.outcome {
+            case .failed: return "\(Self.damageWarning) New backups are failing too."
+            case .waitingForDisk where !isRunning:
+                return "\(Self.damageWarning) Connect the backup disk to go on."
+            case .complete, .incomplete, .stopped, .waitingForDisk, .waitingForWiFi, nil:
+                return Self.damageWarning
+            }
+        }
+        guard let attempt = explainedAttempt else { return summary(now: now, isRunning: isRunning) }
+        // Nothing went wrong with it.
+        let isFine = attempt.outcome.isWaiting || lastComplete == attempt.start
+        // Then the whole summary is short.
+        if isFine, lastFailure == nil, !isTidyUpFailing {
+            return summary(now: now, isRunning: isRunning)
+        }
+        var sentences: [String] = []
+        if isFine, isTidyUpFailing, let tidyUpProblem {
+            let why = Self.sentence(Explanation.brief(tidyUpProblem))
+            sentences.append("Old backups are not being removed: \(why)")
+        }
+        if !isRunning || !attempt.outcome.isWaiting {
+            sentences.append(Self.text(for: attempt, now: now, isBrief: true))
+        }
+        if attempt.outcome.isWaiting, let problem = earlierProblem(now: now) {
+            sentences.append(problem)
+        }
+        sentences += ageOfLastComplete(now: now, isBrief: !isFine)
+        if !isFine, isTidyUpFailing, !isTidyUpProblemSaid {
+            sentences.append("Old backups are also not being removed.")
+        }
+        return sentences.joined(separator: " ")
+    }
+
+    /// What went wrong before the backup had to wait, without the reason.
+    private func earlierProblem(now: Date) -> String? {
+        if let lastFailure {
+            return lastFailure.outcome == .stopped
+                ? "The last backup was stopped before it was finished."
+                : "The last backup failed (\(Self.age(of: lastFailure.start, now: now)))."
+        }
+        return lastSnapshot == lastComplete ? nil : "The last backup was incomplete."
+    }
+
+    /// - Parameter isBrief: says nothing about a complete backup of the last day.
+    private func ageOfLastComplete(now: Date, isBrief: Bool = false) -> [String] {
+        guard let lastComplete else {
+            if lastAttempt == nil { return [] }
+            return ["There is no complete backup yet."]
+                + (isFirstBackupOverdue == true ? ["The first one is overdue."] : [])
+        }
+        let age = now.timeIntervalSince(lastComplete)
+        if isBrief, age >= 0, age <= Self.day { return [] }
+        var sentences: [String] = []
+        if lastComplete != lastAttempt?.start {
+            sentences.append("Last complete backup: \(Self.age(of: lastComplete, now: now)).")
+        }
+        if !isBrief, isCompleteBackupTooOld(now: now) { sentences.append("A new one is overdue.") }
+        return sentences
+    }
+
+    /// The state with all that is known, the same for all places that show it: the most important problem first, and
     /// none left out. What exactly the check has found means nothing to the user, and is only in ``damage``.
     ///
     /// - Parameter isRunning: whether the next backup is running or waiting for its turn. It no longer waits for its disk or for
     ///   Wi-Fi then.
     public func summary(now: Date, isRunning: Bool = false) -> String {
         var sentences: [String] = []
-        if damage != nil { sentences.append(Self.damageWarning) }
+        if damage != nil {
+            sentences += [Self.damageWarning, "Old backups are being kept."]
+        }
         if let lastAttempt = explainedAttempt {
             if !isRunning || !lastAttempt.outcome.isWaiting {
                 sentences.append(Self.text(for: lastAttempt, now: now, isDamaged: damage != nil))
@@ -310,22 +376,15 @@ extension Status {
                 sentences.append("The last backup was incomplete.")
             }
         }
-        if let lastComplete {
-            if lastComplete != lastAttempt?.start {
-                sentences.append("Last complete backup: \(Self.age(of: lastComplete, now: now)).")
-            }
-            if isCompleteBackupTooOld(now: now) { sentences.append("A new one is overdue.") }
-        } else if lastAttempt != nil {
-            sentences.append("There is no complete backup yet.")
-            if isFirstBackupOverdue == true { sentences.append("The first one is overdue.") }
-        }
-        // Saying the same reason twice helps nobody.
-        var isSaid = false
-        if case .failed(let reason, _) = explainedAttempt?.outcome {
-            isSaid = reason == tidyUpProblem
-        }
-        if !isSaid, let tidyUp = tidyUpSummary(now: now) { sentences.append(tidyUp) }
+        sentences += ageOfLastComplete(now: now)
+        if !isTidyUpProblemSaid, let tidyUp = tidyUpSummary(now: now) { sentences.append(tidyUp) }
         return sentences.joined(separator: " ")
+    }
+
+    /// Whether the last backup failed for the same reason as the clean-up. Saying it twice helps nobody.
+    private var isTidyUpProblemSaid: Bool {
+        guard case .failed(let reason, _) = explainedAttempt?.outcome else { return false }
+        return reason == tidyUpProblem
     }
 
     /// The last attempt for the user. If a full backup disk has stopped both the backup and the clean-up, the reason is
@@ -367,7 +426,7 @@ extension Status {
         return "Last complete backup: \(Self.age(of: lastComplete, now: now))"
     }
 
-    /// The part of the ``summary(now:)`` about the ``tidyUpProblem``, if there is one.
+    /// The part of the ``summary(now:isRunning:)`` about the ``tidyUpProblem``, if there is one.
     func tidyUpSummary(now: Date) -> String? {
         guard let tidyUpProblem else { return nil }
         let wait = nextTidyUp?.timeIntervalSince(now) ?? 0
@@ -383,10 +442,12 @@ extension Status {
     }
 
     /// What matters while Backfetch is turned off. The status is nil if it cannot be read.
-    static func summary(turnedOff status: Status?, now: Date) -> String {
-        var sentences = [
-            "No backups are being made, because you turned Backfetch off. Your stored backups stay where they are."
-        ]
+    ///
+    /// - Parameter isBrief: with damage, nothing else is said.
+    static func summary(turnedOff status: Status?, now: Date, isBrief: Bool) -> String {
+        var sentences = ["No backups are being made, because you turned Backfetch off."]
+        if isBrief, status?.damage != nil { return "\(sentences[0]) \(damageWarning)" }
+        sentences.append("Your stored backups stay where they are.")
         guard let status else {
             sentences.append("Backfetch cannot read how the last backup went.")
             return sentences.joined(separator: " ")
@@ -406,8 +467,7 @@ extension Status {
     /// What matters most while there is ``damage``.
     public static let damageWarning =
         "The last check found damage in your stored backups, so some files may not be restorable from them. The files "
-        + "on this Mac are not affected. To be safe, add another backup location in Settings. Old backups are being "
-        + "kept."
+        + "on this Mac are not affected. To be safe, add another backup location in Settings."
 
     /// Why a server or cloud storage waits. Said in the past, because nobody looks at the connection in between.
     public static let waitingForWiFi =
@@ -415,7 +475,7 @@ extension Status {
         + "with “Back Up Now”."
 
     private static func text(
-        for attempt: Attempt, now: Date, isDamaged: Bool = false
+        for attempt: Attempt, now: Date, isDamaged: Bool = false, isBrief: Bool = false
     ) -> String {
         let age = age(of: attempt.start, now: now)
         switch attempt.outcome {
@@ -439,7 +499,10 @@ extension Status {
                 "The last backup was stopped before it was finished (\(age)). This happens, for example, when the Mac "
                 + "is switched off. The backups made before are still there, and Backfetch starts the next one by itself."
         case .failed(let reason, _):
-            let why = isDamaged ? reasonNextToDamage(reason) : sentence(reason)
+            let why =
+                isDamaged
+                ? reasonNextToDamage(reason)
+                : sentence(isBrief ? Explanation.brief(reason) : reason)
             return "The last backup failed (\(age)): \(why)"
         case .waitingForDisk:
             return

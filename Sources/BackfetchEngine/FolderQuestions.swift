@@ -125,7 +125,7 @@ struct UnansweredFolder: Error, Equatable, CustomStringConvertible {
     /// For the user.
     var description: String {
         "No answer when opening “\(path)”. macOS may be asking whether Backfetch may have access. "
-            + "Answer that question, or decide in System Settings under Privacy & Security. If the folder "
+            + "Answer that question, or decide in System Settings under Privacy & Security.\n\nIf the folder "
             + "is on another disk or a server, check the connection."
     }
 }

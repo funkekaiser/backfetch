@@ -542,7 +542,7 @@ struct BackupJobTests {
         // And not what restic says about one of its files.
         let reason =
             "The backup disk was disconnected before Backfetch was finished. The backups made before are still there. "
-            + "Connect it again, and the next backup starts by itself. If you did not disconnect it, check the cable."
+            + "Connect it again, and the next backup starts by itself.\n\nIf you did not disconnect it, check the cable."
         #expect(status.lastAttempt?.outcome.withoutDetails == .failed(reason: reason))
         #expect(try job.run().lastAttempt?.outcome == .waitingForDisk)
     }

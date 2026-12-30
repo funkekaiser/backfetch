@@ -253,8 +253,10 @@ final class DestinationModel: Identifiable {
             } else if now.timeIntervalSince(date) > 90 {
                 request = nil
                 problem = """
-                    The backup has not stopped yet. It may be waiting for the disk or for the network. Try again in a \
-                    minute. If that does not help, restart the Mac. \(Explanation.noHarm)
+                    The backup has not stopped yet. \(Explanation.noHarm) Try again in a minute, and if that does not \
+                    help, restart the Mac.
+
+                    It may be waiting for the disk or for the network.
                     """
             }
         case nil: break
@@ -322,17 +324,30 @@ final class DestinationModel: Identifiable {
         }
     }
 
-    /// The state in a few sentences.
-    var text: String { withJobProblem(shown.words(now: now)) }
+    /// The state in about three sentences. If it leaves something out, ``detailsTitle`` leads to that.
+    var text: String { mac.short(shown.words(now: now, after: jobProblem)) }
 
-    /// Everything that is known. More than ``text`` only if the backups are damaged.
+    /// Everything that is known, except for the technical reasons.
     var details: String {
-        guard case .known(let situation) = shown else { return text }
-        return withJobProblem(situation.details(now: now))
+        let words =
+            switch shown {
+            case .known(let situation): situation.details(now: now)
+            case .unreadable(let why): why.words
+            case .unknown(let why): DestinationModel.State.unknown(why.words)
+            case .loading: text
+            }
+        return mac.short([jobProblem?.words, words].compactMap { $0 }.joined(separator: " "))
     }
 
-    private func withJobProblem(_ words: String) -> String {
-        mac.short([jobProblem?.words, words].compactMap { $0 }.joined(separator: " "))
+    /// The words of restic and macOS about what is wrong now, for whoever wants to see them.
+    var technicalDetails: String? {
+        let reason =
+            switch state {
+            case .unreadable(let why), .unknown(let why): why.details
+            case .loading, .known: state.status?.details
+            }
+        let all = [jobProblem?.details, reason].compactMap { $0 }
+        return all.isEmpty ? nil : mac.short(all.joined(separator: "\n"))
     }
 
     /// The most important problem in a line of a list, or nil if there is none.
@@ -357,14 +372,9 @@ final class DestinationModel: Identifiable {
         }
     }
 
-    /// The whole message, for a question to somebody else. Only here are the technical reasons.
+    /// The whole message, for a question to somebody else.
     var message: String {
-        let reason =
-            switch state {
-            case .unreadable(let why), .unknown(let why): why.details
-            case .loading, .known: state.status?.details
-            }
-        let technical = [jobProblem?.details, problem?.details, reason].compactMap { $0 }
+        let technical = [technicalDetails, problem?.details].compactMap { $0 }
         return Explanation(
             [details, problem?.words].compactMap { $0 }.joined(separator: " "),
             details: technical.isEmpty ? nil : technical.joined(separator: "\n")
@@ -389,9 +399,18 @@ final class DestinationModel: Identifiable {
         return true
     }
 
-    /// The button for the window with the details. Nil if there is nothing in it.
+    /// The button for the window with the details. Nil if there is nothing in it that the menu does not say.
     var detailsTitle: String? {
-        isDamaged ? "Show Details…" : hasMissedFiles ? "Show Missed Files…" : nil
+        if hasMissedFiles && !isDamaged { return "Show Missed Files…" }
+        return isDamaged || hasMore ? "Show Details…" : nil
+    }
+
+    /// Whether the ``text`` leaves something out.
+    var hasMore: Bool { details != text || (needsAttention && technicalDetails != nil) }
+
+    /// Whether something else is wrong than what the last backup missed.
+    private var hasOtherProblem: Bool {
+        isDamaged || jobProblem != nil || state.status?.isTidyUpFailing == true
     }
 
     /// What stands above the list of missed files.
@@ -400,12 +419,13 @@ final class DestinationModel: Identifiable {
         // The number, because nobody can tell from a long list.
         let number = missed.count.inEnglish
         let files = missed.count == 1 ? "file or folder was" : "files or folders were"
+        let last = state.status.map { "\n\n\($0.lastCompleteText(now: now))." } ?? ""
         // With damage, no backup can be relied on.
         // It says nothing about all other files: restic does not name everything that goes wrong.
-        let others = isDamaged ? "\(details)\n\n" : ""
+        let others = hasOtherProblem ? "\(details)\n\n" : ""
         return """
             \(others)\(number) \(files) not backed up properly. Backfetch tries again with the next backup. If one can never be backed up, you can \
-            leave it out, and Backfetch no longer warns you about it.
+            leave it out, and Backfetch no longer warns you about it.\(hasOtherProblem ? "" : last)
             """
     }
 
@@ -458,12 +478,25 @@ extension DestinationModel.State {
         }
     }
 
-    func words(now: Date) -> String {
-        switch self {
-        case .loading: "Looking at your backups."
-        case .unreadable(let why): why.words
-        case .unknown(let why): "Backfetch cannot read how your last backups went. \(why.words)"
-        case .known(let situation): situation.words(now: now)
+    /// About three sentences.
+    ///
+    /// - Parameter problem: something else that is wrong, which comes first. Then this is even shorter.
+    func words(now: Date, after problem: Explanation? = nil) -> String {
+        let words =
+            switch self {
+            case .loading: "Looking at your backups."
+            case .unreadable(let why): why.brief
+            case .unknown(let why): Self.unknown(why.brief)
+            case .known(let situation): situation.words(now: now)
+            }
+        guard let problem else { return words }
+        if case .known(.idle(let status)) = self, let title = status.problemTitle(now: now) {
+            return "\(problem.brief) \(title)."
         }
+        return "\(problem.brief) \(words)"
+    }
+
+    fileprivate static func unknown(_ why: String) -> String {
+        "Backfetch cannot read how your last backups went. \(why)"
     }
 }

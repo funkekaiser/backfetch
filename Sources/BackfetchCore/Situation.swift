@@ -109,29 +109,20 @@ public enum Situation: Equatable, Sendable {
         }
     }
 
-    /// The situation in a few sentences. With damage, only the most important ones: see ``details(now:)``.
+    /// The situation in about three sentences. If it leaves something out, that is in the ``details(now:)``.
     public func words(now: Date) -> String {
-        words(now: now) { status, isRunning in
-            if status.damage == nil { return status.summary(now: now, isRunning: isRunning) }
-            switch status.lastAttempt?.outcome {
-            case .failed(let reason, _):
-                return
-                    "\(Status.damageWarning) New backups are failing too: \(Status.reasonNextToDamage(reason))"
-            case .waitingForDisk where !isRunning:
-                return "\(Status.damageWarning) Connect the backup disk to go on."
-            case .complete, .incomplete, .stopped, .waitingForDisk, .waitingForWiFi, nil:
-                return Status.damageWarning
-            }
-        }
+        words(now: now, isBrief: true) { $0.brief(now: now, isRunning: $1) }
     }
 
-    /// Everything that is known about the backups. The same as ``words(now:)`` if there is no damage.
+    /// Everything that is known about the backups.
     public func details(now: Date) -> String {
-        words(now: now) { $0.summary(now: now, isRunning: $1) }
+        words(now: now, isBrief: false) { $0.summary(now: now, isRunning: $1) }
     }
 
     /// - Parameter status: also gets whether a backup is running or waiting.
-    private func words(now: Date, for status: (Status, Bool) -> String) -> String {
+    private func words(
+        now: Date, isBrief: Bool, for status: (Status, Bool) -> String
+    ) -> String {
         switch self {
         case .notSetUp:
             "Choose where your backups go, and Backfetch does the rest."
@@ -143,7 +134,8 @@ public enum Situation: Equatable, Sendable {
             "You stopped the last backup. Backfetch starts the next one by itself."
                 + (status.lastComplete == nil ? " There is no complete backup yet." : "")
                 + (status.tidyUpSummary(now: now).map { " " + $0 } ?? "")
-        case .turnedOff(let status): Status.summary(turnedOff: status, now: now)
+        case .turnedOff(let status):
+            Status.summary(turnedOff: status, now: now, isBrief: isBrief)
         }
     }
 

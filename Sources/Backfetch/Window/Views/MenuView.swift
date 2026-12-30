@@ -52,8 +52,9 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             VStack(alignment: .leading, spacing: 12) {
-                if let problem = app.problem { ProblemText(problem) }
-                if let problem = app.only?.problem { ProblemText(problem) }
+                if let more = app.moreAboutSharedProblem { HiddenDetails(more) }
+                if let problem = app.problem { ProblemText(problem, isBrief: true) }
+                if let problem = app.only?.problem { ProblemText(problem, isBrief: true) }
                 mainButton
             }
             .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
@@ -317,7 +318,7 @@ private struct DestinationRow: View {
                 }
             }
             if destination.needsAttention { ProblemText(destination.text) }
-            if let problem = destination.problem { ProblemText(problem) }
+            if let problem = destination.problem { ProblemText(problem, isBrief: true) }
             if let title = destination.detailsTitle {
                 Button(title) { open(.details(destination.id)) }.buttonStyle(.small)
                     .accessibilityLabel("\(title) \(destination.name)")

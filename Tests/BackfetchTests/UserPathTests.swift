@@ -476,7 +476,7 @@ struct UserPathTests {
             to: program.root.folder.appending(path: FileName.config))
         await app.repairJobs()
         #expect(app.needsSetup && app.needsAttention)
-        #expect(app.text == DamagedSettings().description && mac.notices.count == 1)
+        #expect(app.text == Explanation(DamagedSettings()).brief && mac.notices.count == 1)
 
         let old = program.disk.appending(path: "Backfetch", directoryHint: .isDirectory)
         let setup = SetupModel(backend: backend, mac: mac, onOpen: { app.restore.open($0) })

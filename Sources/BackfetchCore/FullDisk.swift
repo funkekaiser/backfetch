@@ -105,8 +105,8 @@ public enum FullDisk: Equatable, Sendable {
     public var explanation: String {
         switch self {
         case .backupDisk:
-            "The backup disk is full: 2% of it, but no more than 20 GB, have to stay free. Your stored backups are "
-                + "still there. Backfetch makes room if it can, and the next backup tries again. If this message "
+            "The backup disk is full. Your stored backups are still there. Backfetch makes room if it can, and the next "
+                + "backup tries again.\n\n2% of the disk, but no more than 20 GB, have to stay free. If this message "
                 + "stays, move other files off this disk or use a larger one, but change nothing in the "
                 + "backup folder."
         case .mac:
@@ -124,8 +124,8 @@ public enum FullDisk: Equatable, Sendable {
         switch self {
         case .backupDisk:
             "The backup disk is completely full, so Backfetch cannot make room. Your stored backups are still there. "
-                + "Never delete anything in the backup folder yourself. \(Self.makeSpace) Then back up again. If there "
-                + "is nothing else on the disk, add a larger one in Settings."
+                + "\(Self.makeSpace) Never delete anything in the backup folder yourself.\n\nThen back up again. If "
+                + "there is nothing else on the disk, add a larger one in Settings."
         case .mac: explanation
         }
     }
@@ -136,7 +136,7 @@ public enum FullDisk: Equatable, Sendable {
         switch self {
         case .backupDisk:
             "The backup disk is so full that Backfetch could not finish making room. Your newest backups are still "
-                + "there. Never delete anything in the backup folder yourself. \(Self.makeSpace)"
+                + "there. \(Self.makeSpace) Never delete anything in the backup folder yourself."
         case .mac: explanation
         }
     }

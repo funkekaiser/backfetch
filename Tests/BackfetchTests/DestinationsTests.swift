@@ -176,7 +176,7 @@ struct DestinationsTests {
         await app.refresh()
         await app.repairJobs()
         #expect(app.destinations.isEmpty && app.needsSetup && app.needsAttention)
-        #expect(mac.notices.map(\.text) == [DamagedSettings().description])
+        #expect(mac.notices.map(\.text) == [Explanation(DamagedSettings()).brief])
         #expect(!app.canOpenRestore)
     }
 

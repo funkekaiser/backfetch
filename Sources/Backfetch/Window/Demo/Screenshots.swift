@@ -101,14 +101,14 @@
                 try await save(app, "quit-restored-\(name)")
             }
 
-            for scene in [DemoScene.incomplete, .damaged] {
+            for scene in [DemoScene.incomplete, .damaged, .failed, .fullDisk, .unreadable] {
                 let app = try await model(scene)
                 guard let destination = app.only else { throw CannotDraw(name: scene.rawValue) }
                 let view = DetailsView(
                     model: destination,
                     settings: SettingsModel(app))
                 try await window(
-                    view, .details(destination.id), "missed-files-\(scene.rawValue)", into: folder)
+                    view, .details(destination.id), "details-\(scene.rawValue)", into: folder)
             }
         }
 

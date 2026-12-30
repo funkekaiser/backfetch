@@ -75,6 +75,33 @@ struct ExplanationTests {
         }
     }
 
+    /// The first paragraph is for the menu and has all that is important. The safety text for a full disk needs one more
+    /// sentence.
+    @Test func whatTheMenuSaysIsShort() {
+        let full = [FullDisk.backupDisk, .mac]
+        let texts =
+            KnownCause.allCases.map(\.words) + full.map(\.explanation)
+            + [
+                Explanation(restic: nil, exitCode: 1).words, Status.damageWarning,
+                Status.waitingForWiFi,
+            ]
+            + [true, false].map { DamagedSettings(isOld: $0).description }
+        for text in texts { #expect(Explanation(text).sentencesInBrief <= 3, "\(text)") }
+        for text in full.flatMap({ [$0.cleanUpExplanation, $0.unfinishedCleanUpExplanation] }) {
+            #expect(Explanation(text).sentencesInBrief <= 4, "\(text)")
+        }
+        for cause in KnownCause.allCases where cause != .damagedData {
+            #expect(Explanation(cause.words).brief.contains(Explanation.noHarm))
+        }
+    }
+
+    @Test func theRestIsNotLost() {
+        let why = Explanation("A. B.\n\nC.\n\nD.", details: "e")
+        #expect(why.brief == "A. B." && why.more == "C.\n\nD.\n\ne")
+        #expect(Explanation("A.").brief == "A." && Explanation("A.").more == nil)
+        #expect(Explanation("A.", details: "b").more == "b")
+    }
+
     @Test func theDetailsStandApart() {
         #expect(Explanation("A.", details: "b").full == "A.\nDetails: b")
         #expect(Explanation("A.").full == "A.")
@@ -254,4 +281,8 @@ struct ExplanationTests {
         }
         #expect(missing.restoreExplanation == missing.reason)
     }
+}
+
+extension Explanation {
+    fileprivate var sentencesInBrief: Int { brief.matches(of: /[.!?](?=\s|$)/).count }
 }

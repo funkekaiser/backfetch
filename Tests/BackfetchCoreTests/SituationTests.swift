@@ -113,7 +113,8 @@ struct SituationTests {
         #expect(waiting(Status()).dog(now: now) == .asleep)
         for before in [status((200, complete)), status((5, complete), (1, .failed(reason: "no")))] {
             #expect(waiting(before).dog(now: now) == .needsAttention)
-            #expect(waiting(before).words(now: now).hasSuffix(before.summary(now: now)))
+            #expect(waiting(before).words(now: now).hasSuffix(before.brief(now: now)))
+            #expect(waiting(before).details(now: now).hasSuffix(before.summary(now: now)))
         }
         #expect(waiting(status((200, complete))).words(now: now).contains("overdue"))
         #expect(!Situation.running(nil, Status()).isWaiting && !Situation.idle(Status()).isWaiting)
@@ -178,6 +179,9 @@ struct SituationTests {
         let failed = status((5, .complete(vanished: [])), (1, .failed(reason: "no")))
         #expect(
             Situation.running(.init(phase: .preparing), failed).words(now: now)
+                == "Getting ready to back up. The last backup failed (1 hour ago): no.")
+        #expect(
+            Situation.running(.init(phase: .preparing), failed).details(now: now)
                 == "Getting ready to back up. " + failed.summary(now: now))
         #expect(
             Situation.running(.init(phase: .preparing), Status()).words(now: now)
@@ -188,7 +192,7 @@ struct SituationTests {
     @Test func withoutDamageItIsTheSummary() {
         for status in [
             Status(), status((1, .incomplete(missed: [missed]))), status((1, .waitingForDisk)),
-            status((5, .complete(vanished: [])), (1, .incomplete(missed: [missed]))),
+            status((50, .complete(vanished: [])), (1, .incomplete(missed: [missed]))),
         ] {
             #expect(Situation.idle(status).words(now: now) == status.summary(now: now))
             #expect(Situation.idle(status).details(now: now) == status.summary(now: now))
@@ -213,9 +217,61 @@ struct SituationTests {
     private static let damage =
         """
         The last check found damage in your stored backups, so some files may not be restorable from them. The files \
-        on this Mac are not affected. To be safe, add another backup location in Settings. Old backups are being kept.
+        on this Mac are not affected. To be safe, add another backup location in Settings.
         """
-    private static let damageDetails = damage + " "
+    private static let damageDetails = damage + " Old backups are being kept. "
+
+    /// What happened, whether the backups are safe, and what to do now. The rest is one click away.
+    @Test func theMenuSaysOnlyWhatIsImportant() {
+        let complete = Status.Outcome.complete(vanished: [])
+        let failed = Status.Outcome.failed(reason: "It broke. Fix it.\n\nOr do that.")
+        let gap = Status.Outcome.incomplete(missed: [missed])
+        for (status, words) in [
+            (
+                status((5, complete), (1, failed)),
+                "The last backup failed (1 hour ago): It broke. Fix it."
+            ),
+            // An old backup is important, and that a new one is overdue says the same again.
+            (
+                status((240, complete), (1, failed)),
+                "The last backup failed (1 hour ago): It broke. Fix it. Last complete backup: 10 days ago."
+            ),
+            (
+                status((1, failed)),
+                "The last backup failed (1 hour ago): It broke. Fix it. There is no complete backup yet."
+            ),
+            // Why it failed no longer matters before the disk is back.
+            (
+                status((50, complete), (5, failed), (1, .waitingForDisk)),
+                "Connect the backup disk to go on. The next backup then starts by itself. The last backup failed "
+                    + "(5 hours ago). Last complete backup: 2 days ago."
+            ),
+        ] as [(Status, String)] {
+            #expect(status.brief(now: now) == words)
+            #expect(status.summary(now: now).contains("Or do that."))
+        }
+        for (outcome, words) in [
+            (
+                complete,
+                "Old backups are not being removed: It is full. Make room. The last backup was complete (1 hour ago)."
+            ),
+            (
+                failed,
+                "The last backup failed (1 hour ago): It broke. Fix it. Old backups are also not being removed."
+            ),
+        ] {
+            var status = status((5, complete), (1, outcome))
+            status.planTidyUp(now: now, problem: "It is full. Make room.\n\nOr wait.", inDays: 1)
+            #expect(status.brief(now: now) == words)
+            #expect(status.summary(now: now).contains("Or wait."))
+        }
+        // The same reason is enough once.
+        var full = status((5, complete), (1, failed))
+        full.planTidyUp(now: now, problem: "It broke. Fix it.\n\nOr do that.", inDays: 0)
+        #expect(full.brief(now: now) == "The last backup failed (1 hour ago): It broke. Fix it.")
+        #expect(!status((5, complete), (1, gap)).brief(now: now).contains("Last complete backup"))
+        #expect(status((50, complete), (1, gap)).brief(now: now).hasSuffix("backup: 2 days ago."))
+    }
 
     /// Damage alone would sound as if new backups were still being made.
     @Test func damageDoesNotHideThatThereAreNoNewBackups() {
@@ -242,7 +298,15 @@ struct SituationTests {
         ] as [(Status.Outcome, String)] {
             var status = status((5, .complete(vanished: [])), (1, outcome))
             status.damage = "pack x"
-            #expect(Situation.idle(status).words(now: now) == Self.damage + words)
+            let full = words.replacing(
+                "New backups are failing too:", with: "The last backup failed (1 hour ago):")
+            #expect(
+                Situation.idle(status).details(now: now).hasPrefix(
+                    Self.damage + " Old backups are being kept." + full))
+            // The reason is only in the details.
+            var short = words
+            if case .failed = outcome { short = " New backups are failing too." }
+            #expect(Situation.idle(status).words(now: now) == Self.damage + short)
         }
         for cause in KnownCause.allCases {
             for outcomes in [

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// It says what happened, whether the backups are safe, and what to do now. A cause is only named if it is certain.
 public struct Explanation: Hashable, Sendable, ExpressibleByStringInterpolation {
-    /// For the user.
+    /// For the user. The first paragraph has all that is important, in about three sentences.
     public var words: String
     /// The words of restic or macOS, only for whoever wants to see them.
     public var details: String?
@@ -35,6 +35,21 @@ public struct Explanation: Hashable, Sendable, ExpressibleByStringInterpolation 
     /// Everything in one text, for Terminal and for a question to somebody else.
     public var full: String { [words, detailsLine].compactMap { $0 }.joined(separator: "\n") }
 
+    /// The first paragraph, for the menu and for notifications.
+    public var brief: String { Self.brief(words) }
+
+    /// What the ``brief`` leaves out, for whoever wants to see it. Nil if there is nothing.
+    public var more: String? {
+        let rest = words.dropFirst(brief.count).trimmingCharacters(in: .newlines)
+        let all = [rest.isEmpty ? nil : rest, details].compactMap { $0 }
+        return all.isEmpty ? nil : all.joined(separator: "\n\n")
+    }
+
+    /// The same for words that were saved without their details.
+    static func brief(_ words: String) -> String {
+        words.firstRange(of: "\n\n").map { String(words[..<$0.lowerBound]) } ?? words
+    }
+
     /// The ``details`` with a word in front, or nil if there are none.
     public var detailsLine: String? { details.map { "Details: \($0)" } }
 
@@ -47,7 +62,7 @@ public struct Explanation: Hashable, Sendable, ExpressibleByStringInterpolation 
 
     /// If something on this Mac did not work, and nobody knows why.
     public static let unknownOnThisMac =
-        "Something did not work on this Mac, and Backfetch does not know why. \(noHarm) Try again. If that does not help, restart the Mac."
+        "Something did not work on this Mac, and Backfetch does not know why. \(noHarm) Try again, and if that does not help, restart the Mac."
 
     /// If a small file on this Mac could not be written.
     public static let fullMac =

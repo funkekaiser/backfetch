@@ -1,7 +1,7 @@
 import BackfetchCore
 import SwiftUI
 
-/// What the last backup missed, with the reason for each, and all that is known about damage.
+/// What the last backup missed, with the reason for each, and all else that the menu has no room for.
 struct DetailsView: View {
     var model: DestinationModel
     var settings: SettingsModel
@@ -11,10 +11,7 @@ struct DetailsView: View {
         WindowFrame(title: title) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(
-                        model.isDamaged ? "Your backups are damaged" : "What the last backup missed"
-                    )
-                    .textStyle(.title).accessibilityAddTraits(.isHeader)
+                    Text(heading).textStyle(.title).accessibilityAddTraits(.isHeader)
                     // Above a list that can be long.
                     if let problem = settings.problem { ProblemText(problem) }
                     content
@@ -30,6 +27,12 @@ struct DetailsView: View {
         )
     }
 
+    private var heading: String {
+        if model.isDamaged { return "Your backups are damaged" }
+        if model.hasMissedFiles || !model.hasMore { return "What the last backup missed" }
+        return model.problemTitle ?? "How your backups are"
+    }
+
     @ViewBuilder private var content: some View {
         switch model.state.status?.lastAttempt?.outcome {
         case .incomplete(let missed) where missed.isEmpty:
@@ -40,6 +43,7 @@ struct DetailsView: View {
         case .incomplete(let missed):
             Text(model.missedFilesText).textStyle(.body).textSelection(.enabled)
             guide
+            technicalDetails
             let leftOut = Set(settings.leftOut)
             // Only makes the rows that are visible, because thousands of files can be missing. That needs exactly
             // one view for each file. With a second one for some, SwiftUI makes all rows to count them.
@@ -51,7 +55,7 @@ struct DetailsView: View {
                 }
             }
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        case .complete where !model.isDamaged:
+        case .complete where !model.isDamaged && !model.hasMore:
             Text("Nothing. The last backup was complete.").textStyle(.body)
         case .complete, .failed, .stopped, .waitingForDisk, .waitingForWiFi, nil:
             details
@@ -61,6 +65,14 @@ struct DetailsView: View {
     @ViewBuilder private var details: some View {
         Text(model.details).textStyle(.body).textSelection(.enabled)
         guide
+        technicalDetails
+    }
+
+    @ViewBuilder private var technicalDetails: some View {
+        if let details = model.technicalDetails {
+            Text("Details: \(details)").textStyle(.small).textSelection(.enabled)
+                .foregroundStyle(Palette.secondaryText)
+        }
     }
 
     @ViewBuilder private var guide: some View {

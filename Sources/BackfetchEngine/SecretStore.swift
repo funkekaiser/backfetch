@@ -152,11 +152,11 @@ public struct KeychainFailure: DetailedError, Equatable {
         switch attempt {
         case .readRecoveryKey:
             "macOS does not let Backfetch read the recovery key at the moment. Your backups are still there. Take your "
-                + "recovery sheet and enter the key again in Settings. If that does not help, restart the Mac and "
+                + "recovery sheet and enter the key again in Settings.\n\nIf that does not help, restart the Mac and "
                 + "try again."
         case .readLogin:
             "macOS does not let Backfetch read the access keys of this location at the moment. Your backups are still "
-                + "there. Click the location in Settings and enter the keys again. If that does not help, restart the "
+                + "there. Click the location in Settings and enter the keys again.\n\nIf that does not help, restart the "
                 + "Mac and try again."
         case .change:
             "macOS did not let Backfetch save or remove a key in the keychain. Your backups are still there. Restart "

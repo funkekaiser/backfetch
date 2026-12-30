@@ -1,5 +1,6 @@
 #if DEBUG
     import BackfetchCore
+    import BackfetchEngine
     import Foundation
 
     /// The situations that demo mode can show: `--demo incomplete`.
@@ -11,6 +12,8 @@
         case checking
         case incomplete
         case failed
+        /// Backups go on, but old ones cannot be removed.
+        case fullDisk = "full-disk"
         case diskMissing = "disk-missing"
         case hotspot
         case damaged
@@ -43,6 +46,7 @@
             case .checking: [.checking]
             case .incomplete: [.incomplete]
             case .failed: [.failed]
+            case .fullDisk: [.fullDisk]
             case .diskMissing: [.diskMissing]
             case .hotspot: [.waitingForWiFi]
             case .damaged: [.damaged]
@@ -66,7 +70,7 @@
     /// What one destination can show.
     enum DemoPart {
         case firstBackup, complete, running, waiting, checking, incomplete, failed, diskMissing
-        case waitingForWiFi
+        case fullDisk, waitingForWiFi
         case damaged, unreadable, firstWaiting, firstOverdue, noBackup
     }
 
@@ -213,7 +217,8 @@
             case .waiting, .firstWaiting, .firstOverdue:
                 .running(.init(phase: .waiting), before(part, now: now))
             case .checking: .running(.init(phase: .checking), before(part, now: now))
-            case .complete, .incomplete, .failed, .diskMissing, .waitingForWiFi, .damaged,
+            case .complete, .incomplete, .failed, .fullDisk, .diskMissing, .waitingForWiFi,
+                .damaged,
                 .noBackup:
                 .idle(before(part, now: now))
             }
@@ -242,6 +247,9 @@
                         + "57e3-tmp-1374: no space left on device")
                 status.planTidyUp(now: now, problem: why, inDays: 0)
                 record(0.4, .failed(reason: why.words, details: why.details))
+            case .fullDisk:
+                status.planTidyUp(
+                    now: now, problem: Explanation(RepositoryError.spaceDidNotAppear), inDays: 1)
             case .diskMissing: record(0.4, .waitingForDisk)
             case .waitingForWiFi: record(0.4, .waitingForWiFi)
             case .damaged:

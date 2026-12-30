@@ -391,12 +391,11 @@ public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
         (isOld
             ? "The settings are from an older version of Backfetch, and this one cannot read them, "
             : "Backfetch cannot read its settings, ")
-            + "so nothing is being backed up. "
+            + "so nothing is being backed up. The backups you have are not changed. "
             // Nobody knows whether they are damaged or macOS just does not open them at the moment.
-            + (isOld ? "Set" : "Restart the Mac. If that does not help, set")
-            + " up Backfetch again and choose a new folder for the backups. Those "
-            + "you have already are not changed, and your recovery sheet still opens them. If you had several backup "
-            + "locations, add each of them again."
+            + (isOld ? "Set" : "Restart the Mac, and if that does not help, set")
+            + " up Backfetch again and choose a new folder for the backups.\n\nYour recovery sheet still opens the old "
+            + "ones. If you had several backup locations, add each of them again."
     }
 }
 

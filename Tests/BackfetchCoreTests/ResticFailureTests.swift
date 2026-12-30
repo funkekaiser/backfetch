@@ -49,7 +49,7 @@ struct ResticFailureTests {
         let lines = [
             "Stat(<config/>) returned error, retrying after 1.0014s: first: problem",
             "Stat(<config/>) returned error, retrying after 1.4809s: dial tcp: no such host",
-            "signal interrupt received, cleaning up ", interrupted,
+            "\rsignal interrupt received, cleaning up ", interrupted,
         ]
         #expect(ResticFailure.reason(in: lines) == "dial tcp: no such host")
     }
@@ -69,6 +69,7 @@ struct ResticFailureTests {
         #expect(ResticFailure.reason(in: ["  first", plain, " "]) == plain)
         #expect(ResticFailure.reason(in: ["Fatal: no: disk", plain]) == "no: disk")
         #expect(ResticFailure.reason(in: [plain, interrupted]) == plain)
+        #expect(ResticFailure.reason(in: ["\rsignal interrupt received, cleaning up "]) == nil)
     }
 
     @Test func otherwiseItIsTheFirstLineOfTheFinalError() {

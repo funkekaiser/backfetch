@@ -45,13 +45,15 @@ struct RestoreCommand: AsyncParsableCommand {
                 print(
                     "But this backup may have gaps. If something is missing, look in another one.")
             }
-        case .incomplete(let missed, let reason):
-            print("Not everything could be restored. What there is: \(folder)")
+        case .incomplete(let missed, _):
+            print("What there is: \(folder)")
             for item in missed {
                 print(
-                    shown("Missing or damaged: \(item.path) (\(item.reason))", home: Live.home))
+                    shown(
+                        "Missing or damaged: \(item.path). \(item.restoreExplanation)",
+                        home: Live.home))
             }
-            if let reason { print(shown(reason, home: Live.home)) }
+            if let why = result.explanation { print(shown(why.full, home: Live.home)) }
             throw ExitCode.failure
         }
     }

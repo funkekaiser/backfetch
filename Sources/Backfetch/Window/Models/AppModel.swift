@@ -14,7 +14,7 @@ final class AppModel {
         /// The list of destinations is known. It can be empty.
         case known
         /// They cannot be read, and why. The list stays as it was.
-        case unreadable(String)
+        case unreadable(Explanation)
         /// The way out is to set up Backfetch again.
         case damaged(DamagedSettings)
     }
@@ -27,9 +27,9 @@ final class AppModel {
     /// When the state was read.
     private(set) var now: Date
     /// Why the last thing that the user asked for did not work, if it was about all destinations.
-    private(set) var problem: String?
+    private(set) var problem: Explanation?
     /// Why macOS may not do what concerns all destinations. Stays until it is solved.
-    private var repairProblem: String?
+    private var repairProblem: Explanation?
     private var isRepairing = false
     /// Whether Backfetch is just being turned on or off.
     private(set) var switching: DestinationModel.Switch?
@@ -143,7 +143,7 @@ final class AppModel {
         } catch let error as DamagedSettings {
             new = .damaged(error)
         } catch {
-            new = .unreadable(mac.words(for: error))
+            new = .unreadable(mac.explain(error))
         }
         var backends: [any DestinationBackend] = []
         for saved in settings?.destinations ?? [] {
@@ -182,9 +182,9 @@ final class AppModel {
         var subjects: [NoticeSchedule.Subject] = []
         switch state {
         case .damaged(let damage): subjects = [.init(.damagedSettings, damage.description)]
-        case .unreadable: subjects = [.init(.unreadable, sharedProblem ?? "")]
+        case .unreadable: subjects = [.init(.unreadable, sharedProblem?.words ?? "")]
         case .loading, .notSetUp, .known:
-            if let sharedProblem { subjects = [.init(.jobProblem, sharedProblem)] }
+            if let sharedProblem { subjects = [.init(.jobProblem, sharedProblem.words)] }
         }
         return subjects
             + destinations.map { destination in
@@ -211,7 +211,7 @@ final class AppModel {
             // The state says so already.
             repairProblem = nil
         } catch {
-            repairProblem = mac.words(for: error)
+            repairProblem = mac.explain(error)
         }
         for destination in destinations { await destination.repairJob() }
         await refresh()
@@ -247,7 +247,7 @@ final class AppModel {
     /// - Parameters:
     ///   - id: nil if it is not in the list.
     ///   - jobProblem: why macOS may not start it.
-    func added(_ id: UUID?, jobProblem: String?) async {
+    func added(_ id: UUID?, jobProblem: Explanation?) async {
         await readSettings()
         destinations.first { $0.id == id }?.setupFinished(jobProblem: jobProblem)
         await refresh()
@@ -273,13 +273,13 @@ final class AppModel {
     func remove(_ destination: DestinationModel) async {
         guard canRemove(destination) else { return }
         let before = destination.begin(.removal)
-        var problem: String?
+        var problem: Explanation?
         do {
             // First, so that nothing has changed yet if a program still uses them.
             try await browse.eject(destination.id)
             try await backend.remove(destination.id)
         } catch {
-            problem = mac.words(for: error)
+            problem = mac.explain(error)
         }
         await refresh()
         await destination.end(.removal, after: before, worked: problem == nil)
@@ -313,12 +313,12 @@ final class AppModel {
         problem = nil
         switching = new
         let changed = destinations.map { (model: $0, before: $0.begin(new)) }
-        var failure: String?
+        var failure: Explanation?
         do {
             try await action()
             repairProblem = nil
         } catch {
-            failure = mac.words(for: error)
+            failure = mac.explain(error)
         }
         await readSettings()
         if let failure {
@@ -365,7 +365,7 @@ final class AppModel {
 
     /// The user still has them.
     func confirmSheet() async {
-        do { try await sheetQuestion.confirm() } catch { problem = mac.words(for: error) }
+        do { try await sheetQuestion.confirm() } catch { problem = mac.explain(error) }
     }
 
     // MARK: Restoring
@@ -388,10 +388,11 @@ final class AppModel {
     // MARK: Words
 
     /// What is wrong with Backfetch as a whole.
-    private var sharedProblem: String? {
+    private var sharedProblem: Explanation? {
         switch state {
-        case .damaged(let damage): damage.description
-        case .unreadable(let reason): "Backfetch cannot read its settings. \(reason)"
+        case .damaged(let damage): Explanation(damage)
+        case .unreadable(let why):
+            Explanation("Backfetch cannot read its settings. \(why.words)", details: why.details)
         case .loading, .notSetUp, .known: repairProblem
         }
     }
@@ -473,22 +474,22 @@ final class AppModel {
         switch state {
         case .loading: return "Looking at your backups."
         case .notSetUp:
-            return [sharedProblem, Situation.notSetUp.words(now: now)].compactMap { $0 }
+            return [sharedProblem?.words, Situation.notSetUp.words(now: now)].compactMap { $0 }
                 .joined(separator: " ")
-        case .unreadable, .damaged: return sharedProblem ?? ""
+        case .unreadable, .damaged: return sharedProblem?.words ?? ""
         case .known: break
         }
         if let only {
             // It can be the same problem.
             let shared = only.jobProblem == sharedProblem ? nil : sharedProblem
-            return [shared, only.text].compactMap { $0 }.joined(separator: " ")
+            return [shared?.words, only.text].compactMap { $0 }.joined(separator: " ")
         }
         if destinations.isEmpty {
             let empty =
                 "Nothing is being backed up, because there is no backup location. The backups that you have stay where they are."
-            return [sharedProblem, empty].compactMap { $0 }.joined(separator: " ")
+            return [sharedProblem?.words, empty].compactMap { $0 }.joined(separator: " ")
         }
-        if let sharedProblem { return sharedProblem }
+        if let sharedProblem { return sharedProblem.words }
         if isTurnedOff {
             return
                 "No backups are being made, because you turned Backfetch off. Your stored backups stay where they are."
@@ -521,7 +522,7 @@ final class AppModel {
 
     /// Copies everything that is wrong, for example for a question to somebody else.
     func copyMessage() {
-        var parts = [sharedProblem].compactMap { $0 }
+        var parts = [sharedProblem?.full].compactMap { $0 }
         if let only {
             if only.jobProblem == sharedProblem { parts = [] }
             parts.append(only.message)
@@ -531,7 +532,7 @@ final class AppModel {
                 parts.append("\(destination.name): \(destination.message)")
             }
         }
-        if let problem { parts.append(problem) }
+        if let problem { parts.append(problem.full) }
         mac.copy(mac.short(parts.joined(separator: hasSeveral ? "\n" : " ")), isSecret: false)
         hasCopied = true
     }
@@ -556,7 +557,7 @@ final class AppModel {
             if hasCancelledQuitting { return false }
             // The menu can have been closed meanwhile.
             isAskingToQuit = true
-            ejectProblem = (error as? BackupsInUse)?.event ?? mac.words(for: error)
+            ejectProblem = (error as? BackupsInUse)?.event ?? mac.explain(error).words
             return false
         }
     }

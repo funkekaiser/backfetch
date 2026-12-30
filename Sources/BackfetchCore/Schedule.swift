@@ -30,7 +30,7 @@ public enum Schedule {
         let last: Date?
         switch status.lastAttempt?.outcome {
         case .waitingForDisk: return true
-        case .failed(Status.stoppedBackup), nil: last = status.lastSnapshot
+        case .failed(Status.stoppedBackup, _), nil: last = status.lastSnapshot
         case .complete, .incomplete, .failed:
             last = status.lastAttempt.map { attempt in
                 let asked = attempt.asked ?? attempt.start

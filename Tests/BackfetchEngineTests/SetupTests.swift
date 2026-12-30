@@ -602,6 +602,28 @@ struct SetupTests {
         withExtendedLifetime(disk) {}
     }
 
+    /// The new repository would stop halfway, and then nobody could use the folder again.
+    @Test func refusesAFullDiskAndLeavesNothingBehind() async throws {
+        let disk = try TestDisk(in: scratch.url)
+        let mountPoint = scratch.url.appending(path: "mounted")
+        try disk.attach(at: mountPoint)
+        try fillDisk(with: mountPoint.appending(path: "other files").path)
+        for folder in [mountPoint, mountPoint.appending(path: "Backups")] {
+            await #expect {
+                try await self.fixture.setup().prepare(.folder(folder))
+            } throws: {
+                "\($0)" == SetupProblem.diskIsFull().description
+            }
+        }
+        let left = try FileManager.default.contentsOfDirectory(atPath: mountPoint.path)
+        #expect(left.filter { !$0.hasPrefix(".") } == ["other files"])
+
+        // As the message says.
+        try FileManager.default.removeItem(at: mountPoint.appending(path: "other files"))
+        try await fixture.setup().prepare(.folder(mountPoint.appending(path: "Backups")))
+        withExtendedLifetime(disk) {}
+    }
+
     @Test func refusesAFolderThatCannotBeChanged() async throws {
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o500], ofItemAtPath: fixture.disk.path)

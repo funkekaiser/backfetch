@@ -362,7 +362,7 @@ extension AppModel {
     var one: DestinationModel { destinations[0] }
 
     /// Ends the setup of the only destination.
-    func setupFinished(jobProblem: String?) async {
+    func setupFinished(jobProblem: Explanation?) async {
         await refresh()
         await added(one.id, jobProblem: jobProblem)
         stopWatching()

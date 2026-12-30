@@ -180,7 +180,7 @@ struct BrowseTests {
         await app.remove(destination)
         #expect(await backend.calls == [.mountBackups])
         #expect(app.destinations.count == 2 && volume.folder != nil)
-        #expect(destination.problem?.hasPrefix("“Preview” still has something from") == true)
+        #expect(destination.problem?.words.hasPrefix("“Preview” still has something from") == true)
 
         volume.set(isInUse: false)
         await app.remove(destination)

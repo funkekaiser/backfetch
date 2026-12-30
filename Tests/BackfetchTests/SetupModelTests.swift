@@ -97,7 +97,7 @@ struct SetupModelTests {
         model.typed[model.groups[1]] = "0000"
         await model.next()
         #expect(model.step == .check)
-        #expect(model.problem?.contains("Group \(model.groups[1])") == true)
+        #expect(model.problem?.words.contains("Group \(model.groups[1])") == true)
         #expect(!mac.isAskedToNotify)
 
         typeKey(into: model)
@@ -270,7 +270,7 @@ struct SetupModelTests {
         // Closing the window does not lose the message.
         model.cancel()
         while model.step != .done || finished.isEmpty { await Task.yield() }
-        #expect(model.problem?.contains("nothing is being backed up there yet") == true)
+        #expect(model.problem?.words.contains("nothing is being backed up there yet") == true)
         #expect(finished.map(\.jobProblem) == [model.problem])
     }
 
@@ -335,7 +335,7 @@ struct SetupModelTests {
         #expect(model.selection.leftOut == [path("Movies"), path("Downloads")])
         // All or nothing, and with the reason.
         await model.leaveOut(paths: [path("Pictures"), "/Applications"])
-        #expect(model.problem?.contains("not in your home folder") == true)
+        #expect(model.problem?.words.contains("not in your home folder") == true)
         #expect(model.selection.leftOut == [path("Movies"), path("Downloads")])
 
         let chosen = model.selection

@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable
 final class SettingsModel {
     private(set) var settings: BackupSettings?
-    private(set) var problem: String?
+    private(set) var problem: Explanation?
     private(set) var isBusy = false
     /// Whether macOS is asking about folders. That ends with ``stopAsking()``.
     private(set) var isAskingForFolders = false
@@ -39,7 +39,7 @@ final class SettingsModel {
         do {
             try await action()
         } catch {
-            if !Task.isCancelled { problem = mac.words(for: error) }
+            if !Task.isCancelled { problem = mac.explain(error) }
         }
     }
 
@@ -206,5 +206,8 @@ extension Mac {
     func short(_ text: String) -> String { shown(text, home: home) }
 
     /// Turns an error into words for the user, with the paths as people know them.
-    func words(for error: any Error) -> String { short(Backfetch.words(for: error)) }
+    func explain(_ error: any Error) -> Explanation {
+        let why = Explanation(error)
+        return Explanation(short(why.words), details: why.details.map(short))
+    }
 }

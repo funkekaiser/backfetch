@@ -464,6 +464,25 @@ struct DestinationListTests {
 
     // MARK: - The key
 
+    /// The way in docs/removing.md if somebody else may have the recovery sheet.
+    @Test func withoutDestinationsAndKeyTheNextSetupMakesANewKey() async throws {
+        for id in [try await add(0), try await add(1)] { try await open().remove(id) }
+        let old = try fixture.savedKey
+        // As in Keychain Access.
+        try fixture.secrets.remove(SecretName.recoveryKey)
+        // The old folder is refused, so nobody goes on with the old key by mistake.
+        await #expect(throws: RepositoryError.alreadyExists) { try await add(0) }
+        try await add(2)
+        let new = try fixture.savedKey
+        #expect(new != old)
+        await #expect(throws: (any Error).self) {
+            try await open().openExisting(.folder(disk(2)), key: old)
+        }
+        for number in 0..<2 {
+            _ = try await open().openExisting(.folder(disk(number)), key: old).snapshots()
+        }
+    }
+
     /// Two keys would mean that one of the sheets is wrong, and nobody would notice before a restore.
     @Test func whileAnyDestinationIsListedNoNewKeyIsMade() async throws {
         let ids = [try await add(0), try await add(1)]

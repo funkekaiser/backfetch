@@ -28,6 +28,13 @@ To evict a file means to remove its local copy. The file itself stays in iCloud.
 milliseconds without a disk, network or iCloud. Anything Core needs from outside (time, free
 space, restic's output) is passed in as a value.
 
+## Messages
+
+A message is an `Explanation`: words for the user, and details with what restic or macOS said. Errors of our own have
+both as a `DetailedError`, and everything else gets words that say that the cause is unknown. `KnownCause` holds the
+few causes that restic, ssh or a storage provider name without doubt. Windows show the details after a click on "Show
+Details". "Copy Message", Terminal and "About this backup" always contain them. The status file keeps both.
+
 ## One program
 
 `Backfetch.app` is one program that starts in three ways: normally as the menu bar app, with `run` and the ID
@@ -122,8 +129,6 @@ window frames of `Look/`, which has each of them once. `make screenshots` draws 
 window with made-up data, light and dark, without opening one.
 
 ## One backup
-
-This is built.
 
 1. Take the lock, so that a destination has one job at a time. Refuse settings from another Mac or
    account. A status that cannot be read is renamed and kept, and the backup goes on with an empty one,
@@ -268,8 +273,11 @@ from an NFS server without an extension or an administrator, so a small one runs
 - `VolumeFolder` is where it is mounted, in the temporary folder of the user and so in no backup. A lock on it tells the
   next start whether a crash has left it.
 
+The secret in the handle of the top folder only protects the moment until macOS is connected. After that, other programs
+can find it out. So the server must never accept a second connection.
+
 Known limit: if the app crashes, the port is free, and macOS tries to reach the server for some seconds more. Another
-program of the same user could answer instead and keep the volume, with contents of its own. It learns nothing from the
+program, also of another user, could answer instead and keep the volume, with contents of its own. It learns nothing from the
 backups that way. The app's next start removes such a volume, with `Backend.removeOldVolumes()`.
 
 `scripts/try-volume.sh` shows made-up backups in Finder.
@@ -299,20 +307,12 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 
 | Decision | Reason |
 |---|---|
-| While there is unknown restic output, no missing file is excused | it could be about another file |
 | Backups are removed in one function only, `Repository.tidyUp`, directly after a clean check. A test fails if the sources contain a second way | with a removal after every backup, each mistake in judging that backup could cost older ones |
-| Whether the backup disk is full is measured. Above the margin, restic's text counts too | restic removes its unfinished files before we can look. It can also call one of them "no such file or directory". Any other reason must not be hidden |
 | What a stopped backup has written is counted from the dates of the files | other programs change the free space too, and a target that is too high would remove too many backups |
 | The status keeps the size limit with which a clean-up failed | the next backup sees by itself that the limit is higher now. The app must not write the status, because the job does |
-| For the suggested size limit, a file on this Mac counts with the space it takes up | the disk of a virtual machine can be called much larger than what is in it |
-| The largest folders in setup are those directly in the home folder, in `Library`, in `Mobile Documents` and in iCloud Drive | `Library` cannot be left out as a whole, and iCloud Drive is too much at once. A folder deeper inside can be chosen with + |
-| If the disk is gone when a backup or the clean-up has failed, that is the reason that is shown | restic only says that it cannot open some file |
-| Changes of the settings wait for each other | setup, the settings window and the list of missed files each change a part of the same file |
+| The tag `backfetch` means the home folder for ever. Every other source gets snapshots and a tag of its own | with the same tag, thinning out would remove backups of the home folder for a newer one of the other source, and the command on printed recovery sheets would restore the wrong one |
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
-| If a label cannot be set, that is not reported | the snapshot is only kept for longer |
-| After a check that found damage, the repository is opened once more | without a connection, restic can report the same |
 | One program for app, job and Terminal | macOS ties Keychain items and folder permissions to a program |
-| `main` is not `async` | the window app would run inside a task of the main actor and hold up everything else there |
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
 | "My files" excludes the other folders in `~/Library` one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
 | The home folder is the source, not each folder in it | restic reports a source that disappears as missing, and files directly in the home folder come and go |
@@ -321,17 +321,10 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | One file with the settings and the list | what counts for all is there once, and one step decides whether a destination exists |
 | `restore` never chooses a destination by itself | the user would not know from which backup the files are |
 | State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
-| Readers ask for the lock with `F_GETLK` | trying to take it, even for a moment, could make a backup that starts just then give up |
-| The job starts by the calendar, not every 3600 seconds | launchd catches up on a time of day after sleep, but not on an interval |
 | At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |
-| `open` gets the ID of the app and not its path | if the app was moved, it still opens at login, and then repairs the job |
 | A backup that the user has stopped is no alarm in the app, also the very first one, but any other failure is. Only the app remembers that, so after a restart it counts as failed | the job cannot tell "Stop" from a logout |
-| A restore goes into a folder with "(not finished)" in its name, which is removed from the name at the end | after a stop, a crash or a power cut, the last files are cut off, and nobody could tell |
-| The job waits for SIGTERM on a thread of its own | a dispatch queue starts nothing while its shared threads are all blocked |
 | `launchctl` and the SSH tools are not started with `Foundation.Process` | its `waitUntilExit` sometimes misses the end and then waits for ever |
 | Whether the app opens at login is in the settings, not only in the file for launchd | a repair could not tell a file that was lost from one that is not wanted |
-| Only exit codes of `launchctl` count | Apple does not promise that its text stays the same |
-| The job is not installed while macOS runs the app from a temporary place | launchd would keep a path that is soon gone, and backups would end without a word |
 | The menu is an AppKit status item with a small window | an ordinary menu cannot show a progress bar and longer sentences, and SwiftUI's `MenuBarExtra` does not say when it is open |
 | The dog is drawn from paths in the code | sharp in every size, in the colour of the menu bar, and no image files to keep in sync |
 | The fonts in `packaging/fonts` are read from their files and not installed | they need no entry in `Info.plist`, work in tests and development builds, and if one is missing, the font of macOS is used |
@@ -341,53 +334,23 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | When the last notification came is not saved | after a restart of the app, a problem that is still there is worth another one |
 | `sheet-reminder.json` has only the date when the user last had the recovery sheet, and none between the notification and the answer | one notification is enough, also after a restart. A date in the future is left as it is: to correct it while the clock is wrong would bring the question back again and again |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
-| Snapshots are read without a lock | a lock that a killed restic has left would make a good backup look failed |
-| An unreadable status does not stop backups | it would stop all later ones too. Without a status, the tidy-up is due, so the repository is checked at once |
-| Folders are scanned on a thread of its own | while macOS waits for an answer from the user, the thread that opened the folder is held up and cannot be ended |
-| The scan counts every entry as movement, and only a standstill has a limit | a very large folder can take longer than 60 seconds |
-| `progress.json` is not flushed to the disk, and problems with it are ignored | it is written about once a second and worth nothing after the run |
-| Backups of another Mac are read and restored without a lock, and `restic unlock` never runs there | restic takes a lock for abandoned if it has the name of this Mac and names a process that does not run here. Two Macs can have the same name, and a running backup that loses its lock can lose data |
-| A restore of our own backups first removes stale locks | a check locks the repository for all others, and after a power cut its lock would stop the restore |
 | Finder gets a Services item, not an extension | an extension is a second, sandboxed program, and Apple means Finder extensions for folders that are synced |
-| Setup saves the recovery key before it creates the repository | broken off in between, it would leave a repository that nobody can open |
 | A setup that was broken off leaves no file with its state | the Keychain and the repository itself say enough, and a file could contradict them |
-| A recovery key that cannot be read is not replaced, not even in setup | a backup may need it, so the user has to delete it |
 | Half a repository without its `config` file is refused | it can be left over from setup, or be a damaged backup |
-| Setup opens all folders at the top of the home folder, and one level more in `Library`, `Mobile Documents`, `Movies`, `Music` and `Pictures` | which folders macOS protects is not documented completely |
-| Time limits do not count sleep | a check that takes hours would never end in time on a laptop |
 | Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
-| In the list of files to be read in full, a folder stands for its files if all of them are meant | `rewrite` compares every file with every entry, so a long list is slow |
-| Versions with the same size and date are not simply taken for the same | an encrypted container can set its date back after a change, and that version would be hidden |
-| In an incomplete backup, every disk image or similar file is named as possibly unusable | which one was in use is only in the status, not in the backup, and a new Mac does not have it |
-| Files are looked up in a list of the whole snapshot | `restic ls` compares every file with every path, so asking for many is slower than reading the whole list. We read the times only of the files that we look for |
-| restic's output is read with `read` | `FileHandle.read(upToCount:)` waits for 64 KB, so files were evicted seconds too late |
 | `--force` if there is no parent | otherwise restic chooses one itself, maybe one that is not ours |
-| `--time` with the start of the scan, and `TZ=UTC` | a change between the scan and the start of restic would be lost; local time has one hour twice in autumn |
-| For files in use, any change since the backup began counts | one look at the date right after the reading is enough. If the change came before the reading, the copy is good, and the next backup only reads the file once more |
-| Files that are too large are looked up in the parent by size, exact time and inode | that is what restic compares with `--ignore-ctime`; with any other rule it would download a file that we expect it to skip |
-| Downloads may use 85 % of the space above the floor, and the three largest files must fit in it together | restic reads two files at a time and a third may still be waiting for its eviction; the rest is for small files and for restic's temporary files |
-| Files are evicted on threads of their own, not on a dispatch queue | a queue starts nothing while its shared threads are all blocked, and the files would stay on a nearly full disk |
-| restic is started with `posix_spawn` | `Foundation.Process` changes the Unicode form of names such as "ü" in arguments, so exclusions would not match |
-| restic gets a fixed `PATH` with only the folders of macOS | a program named `ssh` in another folder could otherwise run with our access to files |
 | Development tools: Xcode's `swift format`, and `shellcheck` | one formatter that is also the linter, nothing to keep in sync |
 | The version is only in the Git tag. `Info.plist` has 0.0.0, which the app shows as "development version" | two places would contradict each other sooner or later |
 | Releases are a zip file for Apple and Intel processors in one | macOS 15 runs on both, and restic exists for both. A disk image would have to be signed and notarised as well |
-| The list of libraries in restic is read from its binary | it cannot be out of date, and it has checksums for the downloads of the licences |
-| The comments in the source files that are in restic are searched for other owners | some libraries contain code of others and name them only there. What is not named in full anywhere is in `packaging/restic-notices.txt`, which has to be looked at again for each restic |
 | Warnings are errors, Swift 6 language mode | the compiler finds data races |
 | The volume comes over TCP on this Mac and not over a Unix socket | with a socket, macOS always calls the server "<" |
-| The server listens until a connection has shown the secret that only macOS gets from us. It serves this one, and ends all others | other programs can connect to a port. If the first one were taken, or the port were free earlier, another program could stand in between and get the secret |
-| The volume is mounted with `mount(2)` and not with `mount_nfs` | that takes the address for the name of the server |
-| The server answers within 3 seconds, if only with "try later" | after 5 seconds without an answer, macOS begins to take the server for gone, and removes the volume some seconds later, also in the middle of a copy |
-| When restic has failed, the volume gives that error for 45 seconds before it tries again | after "try later", macOS asks again only after up to 30 seconds. An error that was forgotten by then would never reach the program, which would wait for ever |
-| The volume leaves 4 GB free, twice as much as a backup | a backup that downloads files stops when space is short, and must not be stopped by somebody who looks at old files |
+| The server listens until a connection has shown the secret that only macOS knows at that time. It serves this one, ends all others, and never accepts another | other programs can connect to a port. If the first one were taken, or the port were free earlier, another program could stand in between and get the secret |
 | At most 100 files of the volume are open or being fetched | a program may have 256. When they ran out, reads waited for ever, and the volume could not be ejected |
 | What is wrong with a backup is in a text file and not in the names of folders | names of backed-up files and folders are never changed, so that they can be compared, searched and copied back |
-| That text file begins with a byte order mark | without it, a program can take the letters for those of another encoding |
-| The colour of a tag is added to a file or folder that has only its name | on a network volume, Finder seems to draw only the colour |
 | Shared folders are connected with NetFS, not with `mount_smbfs` | that needs the password as an argument, and prints it in an error |
 | Every use of a shared folder has a connection of its own | Finder's can be ejected at any time, and one that a server crash has broken stays broken |
 | The name of the folder for the connections contains the ID of the present start of the Mac | it shows what is from before a restart without a clock, and nothing from then can still be running |
 | `package` for what only `TryShare` needs from the engine | it is no part of what the app uses |
 
-Add a row when a choice would otherwise puzzle the next reader, and for every library.
+Add a row for every library, and for a choice that affects several files and would otherwise puzzle the next reader. The
+reason for anything else belongs in a comment at the code.

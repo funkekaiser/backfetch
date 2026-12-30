@@ -50,7 +50,9 @@ public struct DownloadPlan: Sendable {
 
     /// The files that this backup has to leave out, with the reason for the user.
     public var leftOut: [MissedItem] {
-        files.prefix(leftOutCount).map { MissedItem(path: $0.path, reason: reason(for: $0)) }
+        files.prefix(leftOutCount).map {
+            MissedItem(path: $0.path, reason: reason(for: $0), isOurs: true)
+        }
     }
 
     /// Whether any file is left that may be downloaded.

@@ -25,7 +25,7 @@ enum WindowStart {
             // Without its folder it can do nothing, not even show how things are.
             let alert = NSAlert()
             alert.messageText = "Backfetch cannot start"
-            alert.informativeText = words(for: error)
+            alert.informativeText = Explanation(error).full
             NSApplication.shared.activate()
             alert.runModal()
             exit(EXIT_FAILURE)

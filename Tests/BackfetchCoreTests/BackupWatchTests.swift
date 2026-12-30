@@ -16,7 +16,8 @@ struct BackupWatchTests {
         watch.record(progress(1), now: .seconds(3000))
         #expect(watch.reasonToStop(now: .seconds(3659), freeSpace: 0) == nil)
         let reason = watch.reasonToStop(now: .seconds(3660), freeSpace: 0)
-        #expect(reason == "Nothing moved for 60 minutes while reading /a.")
+        #expect(
+            reason?.hasPrefix("The backup stood still for 60 minutes while reading /a,") == true)
     }
 
     @Test func anyMovementCounts() {

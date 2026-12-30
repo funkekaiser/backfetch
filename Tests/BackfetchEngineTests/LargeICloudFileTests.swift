@@ -235,7 +235,7 @@ extension BackupJobTests {
 
         changed.sources = [large]
         try save(changed)
-        guard case .failed(let reason) = try smallMac().run().lastAttempt?.outcome else {
+        guard case .failed(let reason, _) = try smallMac().run().lastAttempt?.outcome else {
             Issue.record("expected a failure")
             return
         }

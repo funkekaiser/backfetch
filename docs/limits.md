@@ -9,7 +9,7 @@ The short version is in the [README](../README.md#what-it-does-not-cover).
   backup.
 - **Versions between two kept backups.** Backfetch keeps the last backup of each of the last 24 hours
   and 30 days that have one, and of every week. It removes the others once a week. A backup that is known to
-  be incomplete never replaces a complete one.
+  be incomplete never replaces a complete one, but it can replace an earlier incomplete one that missed other files.
 - **The oldest backups, once space runs out.** When the backup disk is full, or the backups on a server have
   reached the size limit that you set, Backfetch removes the oldest ones, a few at a time. It never removes
   those of the last 30 days that have one, or the newest complete one, and none for space before there is a
@@ -19,6 +19,11 @@ The short version is in the [README](../README.md#what-it-does-not-cover).
 - **A server or storage plan that is full before the size limit is reached.** Backups then fail, and nothing is
   removed to make room. So set a limit that is no higher than the space you have there.
 - **The last 2% of the backup disk,** but no more than 20 GB. They have to stay free for cleaning up.
+- **A backup disk that is full to the last byte,** for example because of other files on it. Then not even the
+  clean-up can start, because restic has to write a small file first. Backfetch says so and makes no backups until
+  there is space again. Move other files off this disk, or delete those you no longer need and empty the
+  Trash. The stored backups are not affected. Never delete anything in the backup folder itself: that can destroy all your
+  backups.
 
 ## Files in iCloud and other clouds
 
@@ -47,6 +52,11 @@ These endings are checked: `.dmg`, `.sparseimage`, `.img`, `.hc`, `.tc`, `.vmdk`
 (`.sparsebundle`), and containers with another ending. Logs and the databases of apps change all the time, so nearly
 every backup would be incomplete.
 
+## Files that are moved during a backup
+
+A file or folder that is moved while a backup runs, or is away for a moment, can be missing in that backup without a
+message. The next backup has it, if it is in its place then.
+
 ## Backups in Finder
 
 "Browse Backups in Finder" shows what is in the backups, with these limits:
@@ -55,7 +65,13 @@ every backup would be incomplete.
   removed, use "Restore from an Existing Backup…".
 - **Names of more than 255 bytes are shortened,** because macOS does not allow longer ones there. That is about 255 plain
   letters, and fewer with accents or emoji. All other names are as they were. "Restore…" does not shorten them.
-- **A file "._X" next to a file "X" is not shown.** macOS takes it for a part of "X". "Restore…" has it.
+- **A file "._X" next to a file "X" is not shown.** macOS takes it for the tags and other attributes of
+  "X". If "X" has any, a file with these is there instead. `cp -Rp` in Terminal copies those files too, Finder does not.
+  "Restore…" has the real "._X".
+- **Some details are lost there.** Copies have the usual permissions, and hard links become separate files. Names of more
+  than 253 bytes lose their tags and other attributes. Dates before 1970 are shown as 1970, and those after February
+  2106 as that. "Restore…" has none of these limits.
+- **Sockets, devices and what restic itself does not save are not shown.**
 - **To open a file, this Mac needs as much free space as the file has, and 4 GB more.** "Restore…" does not need the
   4 GB.
 - **New backups appear after up to 6 minutes.**
@@ -65,15 +81,32 @@ every backup would be incomplete.
   open them.
 - **It cannot be ejected while a program has something from it open** or still waits for it. If you quit Backfetch anyway, or log out, that
   program can no longer read it. The backups are not changed.
+- **Other programs can read the backups too while they are open,** also files for which macOS would otherwise ask you
+  first. Eject them when you are done.
+- **Searching through all backups needs much memory,** because Backfetch remembers each file that was listed. Ejecting frees
+  it.
 - **It was not tested with a real server or in every program.**
 
 ## Damage and access
 
 - **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are
   there. It does not re-read their contents, so it does not notice if a disk or server returns something
-  else than what was saved.
+  else than what was saved. That only comes out when a clean-up or a restore reads them, and it affects all backups that
+  use them.
+- **A failing disk may only show as "Something went wrong".** If a backup fails because stored data cannot be trusted,
+  Backfetch checks at once, and warns of damage if there is any. If a disk only reports an error, Backfetch does not know
+  the cause. It then says that it cannot tell whether your stored backups are all right.
+- **A server that was set up anew and has another key.** Backfetch no longer connects to it, and there is no button to
+  accept the new key. Add the server again as a new backup location, with another folder.
 - **Someone who takes over your Mac.** A person or a harmful program with access to your account may
-  also be able to delete the backup.
+  also be able to read the backups and to delete them. [SECURITY.md](../SECURITY.md#known-limits) says what helps.
+- **Someone who has the disk or runs the server.** They cannot read your files, but they can delete backups. Backfetch may
+  not notice if a single one is missing, and the next clean-up then removes the data that only this one used. So have a
+  second backup location.
+
+## Warnings
+
+- **If you quit Backfetch and turn off opening at login,** backups go on, but nobody tells you about problems.
 
 ## Places that are always left out
 
@@ -89,3 +122,4 @@ These places in the home folder are left out with either choice, "My files" or "
 | `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
 | `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
 | `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |
+| `Library/Application Support/Backfetch/id_backfetch` | The key with which Backfetch logs in to your server. If it is gone, Backfetch makes a new one, which you then have to add to the server |

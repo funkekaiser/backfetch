@@ -796,7 +796,7 @@ private final class RandomHistory {
         switch outcome {
         case .waitingForDisk:
             throw Violation("waiting for a disk that is there")
-        case .failed(let reason):
+        case .failed(let reason, _):
             count("failed backups")
             let isExpected =
                 isNearlyFull || ["killed backup", "full disk"].contains(problem)

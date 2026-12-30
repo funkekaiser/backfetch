@@ -7,6 +7,8 @@ this by hand before each release. Use generated files, except where it says othe
 
 - [ ] The gate and the last weekly run of `stress` passed on GitHub. GitHub turns weekly runs off when a public
       repository had no commit for 60 days.
+- [ ] Look for security fixes since the last release: in restic, Swift Argument Parser, and the actions that the workflows
+      use. [Updating restic](../CONTRIBUTING.md#updating-restic) comes first if it has one.
 - [ ] `make spike` passes: restic can still read iCloud-only files, also when launchd starts it.
 - [ ] `README.md` and `docs/limits.md` describe what this version does and does not cover.
 - [ ] `docs/PRIVACY.md` and the privacy page of the website are still true: does the app send or store anything new?
@@ -21,12 +23,19 @@ git push origin v1.2.3
 The workflow `release` runs the gate, builds, waits for approval, signs, has Apple notarise the app and makes a
 **draft** with `Backfetch-1.2.3.zip` and its checksum. Nobody else can see a draft.
 
+**Before you approve the signing,** compare the commit of the tag with `main`, and read what has changed in `.github/` and
+`scripts/` since the last release. The workflow comes from the tagged commit, so your approval is the last check:
+
+```sh
+git fetch origin && git log -1 v1.2.3 && git diff v1.2.2 v1.2.3 -- .github scripts
+```
+
 ## With the app from the draft
 
 Download it with a browser, because macOS checks only downloaded apps in full, and move it to Applications.
 
-- [ ] It opens without a warning about its origin. The settings show the right version, and the first launch
-      works without a network.
+- [ ] It opens without a warning about its origin, also on a Mac that never had it. The settings show the right
+      version, and the first launch works without a network.
 - [ ] **Update:** install it over the previous version, with a backup that this version made. No question about
       the Keychain or folders comes again, the next backup is complete, and an old one can be restored.
 - [ ] **Setup from the start,** best in a new user account: a disk, then a server or S3 storage. Print the
@@ -41,9 +50,9 @@ Download it with a browser, because macOS checks only downloaded apps in full, a
 - [ ] **Clicking through:** every window and menu item, light and dark, once with the keyboard only. Stop a
       backup, pull the disk out during one, turn "Open at login" off and on.
 - [ ] **A big backup:** at least 100 GB and 200,000 generated files. A second one is quick, and the check and
-      the clean-up come to an end.
+      the clean-up come to an end. Note how long they take, and the estimate in setup too.
 - [ ] **A real restore:** some folders, and everything into a new folder, as on a new Mac with only the recovery
-      sheet. Compare with `diff -r`.
+      sheet, best on another Mac or in a new user account. Compare with `diff -r`.
 - [ ] **Intel:** the tests only run on Apple processors. Make a backup and a restore on an Intel Mac, or say in
       the release notes that this was not tested.
 
@@ -74,7 +83,8 @@ signing and makes no draft.
 2. **Key for notarising:** in App Store Connect, under Users and Access > Integrations, create a team key with the
    role "Developer". The `.p8` file can only be downloaded once.
 3. **Environment:** in the settings of the GitHub repository, create the environment `release` **before the first
-   tag**. Add a required reviewer, and allow deployments only from tags that match `v*`.
+   tag**. Add a required reviewer, allow deployments only from tags that match `v*`, and do not let administrators bypass
+   these rules.
 4. **Secrets:** add these to the environment, not to the repository, where every workflow could read them:
 
 | Secret | Contents |
@@ -85,6 +95,6 @@ signing and makes no draft.
 | `NOTARY_KEY_ID` | the ID of that key |
 | `NOTARY_ISSUER` | the issuer ID, shown above the list of keys |
 
-5. **Tags:** add a ruleset that lets only maintainers create tags that match `v*`, and nobody change or delete
-   them.
+5. **Tags and `main`:** add a ruleset that lets only maintainers create tags that match `v*`, and nobody change or delete
+   them. Add another one that forbids force pushes to `main`.
 6. Delete the exported files from the Mac, except the safe copy.

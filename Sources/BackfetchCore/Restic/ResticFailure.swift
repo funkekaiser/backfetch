@@ -44,7 +44,7 @@ public enum ResticFailure: Equatable, Sendable {
                 retry = String(match.1)
             } else if case .exitError(let code, let message) = BackupMessage(line: line) {
                 if code != 130 { final = firstLine(of: message) }
-            } else if !line.hasPrefix("{"), !line.hasPrefix("signal interrupt received") {
+            } else if !line.hasPrefix("{"), !line.hasPrefix("\rsignal interrupt received") {
                 let text = line.trimmingCharacters(in: .whitespaces)
                 if text.hasPrefix("Fatal: ") {
                     final = firstLine(of: text)

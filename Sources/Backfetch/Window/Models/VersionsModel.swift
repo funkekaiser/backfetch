@@ -9,7 +9,7 @@ final class VersionsModel {
     enum Search: Equatable {
         case running(SearchProgress?)
         case done(FileVersions)
-        case failed(String)
+        case failed(Explanation)
     }
 
     /// Full path.
@@ -22,20 +22,20 @@ final class VersionsModel {
 
     @ObservationIgnored private let backups: any StoredBackups
     @ObservationIgnored private let snapshots: [Snapshot]
-    @ObservationIgnored private let words: (any Error) -> String
+    @ObservationIgnored private let explain: (any Error) -> Explanation
 
     /// - Parameters:
     ///   - snapshots: where to search.
-    ///   - words: what to tell the user about an error.
+    ///   - explain: what to tell the user about an error.
     ///   - search: only for pictures of the window.
     init(
         path: String, backups: any StoredBackups, snapshots: [Snapshot],
-        words: @escaping (any Error) -> String, search: Search = .running(nil)
+        explain: @escaping (any Error) -> Explanation, search: Search = .running(nil)
     ) {
         self.path = path
         self.backups = backups
         self.snapshots = snapshots
-        self.words = words
+        self.explain = explain
         self.search = search
     }
 
@@ -51,7 +51,7 @@ final class VersionsModel {
             }
             search = .done(found)
         } catch {
-            if !Task.isCancelled { search = .failed(words(error)) }
+            if !Task.isCancelled { search = .failed(explain(error)) }
         }
     }
 

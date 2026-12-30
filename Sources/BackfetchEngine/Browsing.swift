@@ -7,12 +7,14 @@ extension Repository {
     static let browsingLimit: TimeInterval = 30 * 60
 
     /// What is directly in a folder of a snapshot, sorted by name.
-    func files(in snapshotID: String, folder: String) throws -> [BackedUpItem] {
+    func files(
+        in snapshotID: String, folder: String, timeLimit: TimeInterval = browsingLimit
+    ) throws -> [BackedUpItem] {
         guard let folder = ResticPattern.cleanAbsolutePath(folder) else {
             throw RestoreError.invalidPath(folder)
         }
         let (exit, lines) = try output(
-            ["ls", "--json", "--no-lock", "--", snapshotID, folder], timeLimit: Self.browsingLimit)
+            ["ls", "--json", "--no-lock", "--", snapshotID, folder], timeLimit: timeLimit)
         try Self.throwIfFailed(exit, lines)
         let items: [BackedUpItem]
         do {

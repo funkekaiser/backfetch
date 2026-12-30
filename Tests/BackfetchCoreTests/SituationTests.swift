@@ -27,8 +27,9 @@ struct SituationTests {
             (status((1, complete)), .asleep), (status((5, gap), (1, complete)), .asleep),
             // Waiting is not a problem yet.
             (status((5, complete), (1, .waitingForDisk)), .asleep),
-            (status((80, complete), (1, .waitingForDisk)), .needsAttention),
-            (status((80, complete)), .needsAttention), (Status(), .needsAttention),
+            (status((100, complete), (1, .waitingForDisk)), .asleep),
+            (status((200, complete), (1, .waitingForDisk)), .needsAttention),
+            (status((200, complete)), .needsAttention), (Status(), .needsAttention),
             (status((1, .waitingForDisk)), .needsAttention),
             (status((5, complete), (1, gap)), .needsAttention),
             (status((5, complete), (1, .failed(reason: "no"))), .needsAttention),
@@ -81,17 +82,17 @@ struct SituationTests {
                 == "Another backup is running. This one starts by itself when that has ended.")
         // Before the first one, nothing has gone wrong yet.
         #expect(waiting(Status()).dog(now: now) == .asleep)
-        for before in [status((80, complete)), status((5, complete), (1, .failed(reason: "no")))] {
+        for before in [status((200, complete)), status((5, complete), (1, .failed(reason: "no")))] {
             #expect(waiting(before).dog(now: now) == .needsAttention)
             #expect(waiting(before).words(now: now).hasSuffix(before.summary(now: now)))
         }
-        #expect(waiting(status((80, complete))).words(now: now).contains("overdue"))
+        #expect(waiting(status((200, complete))).words(now: now).contains("overdue"))
         #expect(!Situation.running(nil, Status()).isWaiting && !Situation.idle(Status()).isWaiting)
     }
 
     /// For example because another destination hangs. The first backup itself may take days.
     @Test func aFirstBackupThatWaitsForDaysIsAProblem() {
-        for (days, isOverdue) in [(0.0, false), (2.9, false), (3.1, true), (14, true)] {
+        for (days, isOverdue) in [(0.0, false), (6.9, false), (7.1, true), (14, true)] {
             let status = Status().shown(addedOn: now - days * 86_400, now: now)
             let waiting = Situation.running(.init(phase: .waiting), status)
             #expect(waiting.needsAttention(now: now) == isOverdue, "\(days)")
@@ -111,18 +112,18 @@ struct SituationTests {
     @Test(arguments: [BackupProgress.Phase.waiting, .preparing, .backingUp])
     func whatHasFoundItsDiskDoesNotAskForIt(phase: BackupProgress.Phase) {
         let complete = Status.Outcome.complete(vanished: [])
-        var damaged = status((120, complete), (1, .waitingForDisk))
+        var damaged = status((200, complete), (1, .waitingForDisk))
         damaged.damage = "pack x"
         for before in [
-            status((120, complete), (1, .waitingForDisk)), status((1, .waitingForDisk)),
-            status((120, complete), (5, .failed(reason: "Broken.")), (1, .waitingForDisk)), damaged,
+            status((200, complete), (1, .waitingForDisk)), status((1, .waitingForDisk)),
+            status((200, complete), (5, .failed(reason: "Broken.")), (1, .waitingForDisk)), damaged,
         ] {
             let running = Situation.running(.init(phase: phase), before)
             #expect(!running.words(now: now).contains("Connect the backup disk"))
             #expect(!running.details(now: now).contains("Connect the backup disk"))
             #expect(Situation.idle(before).words(now: now).contains("Connect the backup disk"))
             #expect(
-                running.details(now: now).contains("Last complete backup: 5 days ago.")
+                running.details(now: now).contains("Last complete backup: 8 days ago.")
                     == (before.lastComplete != nil))
             #expect(
                 running.details(now: now).contains("Broken.")
@@ -181,20 +182,55 @@ struct SituationTests {
     }
 
     private static let damage =
-        "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
-    private static let damageDetails =
-        damage + " You can add another backup location in Settings. "
+        """
+        The last check found damage in your stored backups, so some files may not be restorable from them. The files \
+        on this Mac are not affected. To be safe, add another backup location in Settings. Old backups are being kept.
+        """
+    private static let damageDetails = damage + " "
 
     /// Damage alone would sound as if new backups were still being made.
     @Test func damageDoesNotHideThatThereAreNoNewBackups() {
         for (outcome, words) in [
-            (.failed(reason: "no"), " New backups are failing too."),
+            (.failed(reason: "no"), " New backups are failing too: no."),
             (.waitingForDisk, " Connect the backup disk to go on."),
             (.incomplete(missed: []), ""),
+            // Nothing may contradict the warning, and stopping is no failure.
+            (.failed(reason: Status.stoppedBackup), ""),
+            (
+                .failed(reason: Explanation(restic: "killed", exitCode: 1).words),
+                " New backups are failing too: Something went wrong while Backfetch worked with this backup location, "
+                    + "and it does not know why. Check that the location is connected and has free space, and try "
+                    + "again. If that does not help, ask for help and include the details."
+            ),
+            (
+                .failed(reason: KnownCause.damagedData.words),
+                " New backups are failing too: Backfetch cannot read a part of the stored ones."
+            ),
+            (
+                .failed(reason: FullDisk.backupDisk.explanation),
+                " New backups are failing too: \(FullDisk.explanationWithDamage)"
+            ),
         ] as [(Status.Outcome, String)] {
             var status = status((5, .complete(vanished: [])), (1, outcome))
             status.damage = "pack x"
             #expect(Situation.idle(status).words(now: now) == Self.damage + words)
+        }
+        for cause in KnownCause.allCases {
+            for outcomes in [
+                [(1, .failed(reason: cause.words))],
+                [(2, .failed(reason: cause.words)), (1, .waitingForDisk)],
+            ] as [[(Double, Status.Outcome)]] {
+                var status = Status()
+                for (hours, outcome) in outcomes {
+                    let time = now - hours * 3600
+                    status.record(.init(start: time, end: time, outcome: outcome))
+                }
+                status.damage = "pack x"
+                for text in [
+                    Situation.idle(status).words(now: now),
+                    Situation.idle(status).details(now: now),
+                ] { #expect(!text.contains(Explanation.noHarm)) }
+            }
         }
     }
 

@@ -53,7 +53,7 @@ struct NoticeScheduleTests {
                     isDamage && hour < 72 ? .incomplete(missed: []) : .complete(vanished: []),
                     at: hour)
                 if hour < 72 {
-                    let problem = isDamage ? nil : "It could not finish."
+                    let problem: Explanation? = isDamage ? nil : "It could not finish."
                     status.damage = isDamage ? "pack x" : nil
                     status.planTidyUp(
                         now: start + Double(hour / 24 * 24) * self.hour, problem: problem, inDays: 1
@@ -67,7 +67,7 @@ struct NoticeScheduleTests {
     @Test func neverAboutACleanUpThatWasStopped() {
         let found = hours { hour in
             var status = status(.complete(vanished: []), at: hour)
-            status.planTidyUp(now: start, problem: Status.stoppedTidyUp, inDays: 1)
+            status.planTidyUp(now: start, problem: Explanation(Status.stoppedTidyUp), inDays: 1)
             return .known(.idle(status))
         }
         #expect(found.isEmpty)
@@ -100,7 +100,15 @@ struct NoticeScheduleTests {
 
     @Test func whenTheLastCompleteBackupIsTooOld() {
         let old = Status.after((start - 60, .complete(vanished: [])), (start, .waitingForDisk))
-        #expect(hours({ _ in .known(.idle(old)) }, count: 100) == [72, 96])
+        #expect(hours({ _ in .known(.idle(old)) }, count: 400) == [168, 336])
+    }
+
+    /// Only a location that is just away is reminded of so rarely.
+    @Test func whatFailsIsStillSaidEveryDay() {
+        let old = Status.after(
+            (start - 60, .complete(vanished: [])), (start, .failed(reason: "Broken.")))
+        let found = hours({ _ in .known(.idle(old)) }, count: 220)
+        #expect(found == [0, 24, 48, 72, 96, 120, 144, 168, 192, 216])
     }
 
     @Test func aFirstBackupThatNeverStartsIsNoticedAfterADay() {
@@ -112,8 +120,8 @@ struct NoticeScheduleTests {
             { hour in
                 let status = Status().shown(addedOn: start, now: start + Double(hour) * self.hour)
                 return .known(.running(.init(phase: .waiting), status))
-            }, count: 100)
-        #expect(found == [73, 97])
+            }, count: 400)
+        #expect(found == [169, 337])
     }
 
     /// With one destination there is no name to say.
@@ -146,7 +154,18 @@ struct NoticeScheduleTests {
                     now: start)
             ], now: start)
         #expect(notice?.title == "Your backup is incomplete")
-        #expect(notice?.text.contains("Something may be missing") == true)
+        #expect(notice?.text.contains("something may be missing") == true)
+    }
+
+    /// Switching off the Mac is not a failure.
+    @Test func aStoppedBackupIsCalledInterrupted() {
+        var schedule = NoticeSchedule()
+        let stopped = Status.Outcome.failed(reason: Status.stoppedBackup)
+        let notice = schedule.notice(
+            for: [
+                .init(id: id, state: .known(.idle(status(stopped, at: 0))), now: start)
+            ], now: start)
+        #expect(notice?.title == "Your backup was interrupted")
     }
 
     // MARK: Several destinations

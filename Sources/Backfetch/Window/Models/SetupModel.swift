@@ -50,7 +50,7 @@ final class SetupModel {
     private(set) var isAskingForFolders = false
     /// Whether that is adding up the size of the files.
     private(set) var isMeasuring = false
-    private(set) var problem: String?
+    private(set) var problem: Explanation?
 
     // MARK: What the user enters
 
@@ -97,7 +97,7 @@ final class SetupModel {
         /// The new destination, which is in the list now.
         var id: UUID
         /// Why macOS has not started the first backup.
-        var jobProblem: String?
+        var jobProblem: Explanation?
     }
 
     @ObservationIgnored private let backend: any Backend
@@ -219,7 +219,7 @@ final class SetupModel {
                 } catch let error as HourlyBackupsOff {
                     // Setup is finished all the same, and cannot be done again.
                     finished = Finished(
-                        id: error.destination, jobProblem: self.mac.words(for: error))
+                        id: error.destination, jobProblem: self.mac.explain(error))
                 }
                 self.typed = [:]
                 self.shownGroups = [:]
@@ -289,7 +289,7 @@ final class SetupModel {
         do {
             try await action()
         } catch {
-            if !Task.isCancelled { problem = mac.words(for: error) }
+            if !Task.isCancelled { problem = mac.explain(error) }
         }
     }
 
@@ -428,7 +428,7 @@ final class SetupModel {
         do {
             try action(&new)
         } catch {
-            problem = mac.words(for: error)
+            problem = mac.explain(error)
         }
         guard problem == nil, new != selection else { return false }
         selection = new

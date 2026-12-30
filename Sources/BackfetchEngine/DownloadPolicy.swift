@@ -1,3 +1,4 @@
+import BackfetchCore
 import Darwin
 
 /// Whether reading an iCloud-only file downloads it. macOS keeps one setting per process, which
@@ -31,7 +32,7 @@ public enum DownloadPolicy {
 }
 
 /// A failed system call.
-public struct POSIXFailure: Error, CustomStringConvertible {
+public struct POSIXFailure: DetailedError {
     /// The call that failed.
     public var call: String
     /// The value of `errno` right after it.
@@ -43,6 +44,14 @@ public struct POSIXFailure: Error, CustomStringConvertible {
         self.call = call
     }
 
-    /// For the log.
-    public var description: String { "\(call): \(String(cString: strerror(code)))" }
+    /// For the user. Who knows more about what was tried says it in other words.
+    public var description: String {
+        code == ENOSPC ? Explanation.fullMac : Explanation.unknownOnThisMac
+    }
+
+    /// The words of macOS.
+    public var words: String { "\(call): \(String(cString: strerror(code)))" }
+
+    /// The same.
+    public var details: String? { words }
 }

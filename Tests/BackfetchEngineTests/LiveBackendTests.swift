@@ -83,7 +83,7 @@ struct LiveBackendTests {
 
     /// Also after a restart, because the settings know when it was added.
     @Test func aFirstBackupThatWaitsForDaysIsKnown() async throws {
-        for (days, isOverdue) in [(1.0, false), (4, true)] {
+        for (days, isOverdue) in [(4.0, false), (8, true)] {
             var settings = BackupSettings(host: try ThisMac.id(), selection: Selection())
             let new = SavedDestination(
                 added: .now - days * 86_400,

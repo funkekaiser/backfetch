@@ -40,6 +40,6 @@ public enum FragileFile {
             path: path,
             reason:
                 "It was in use during the backup, so its copy may be unusable. "
-                + "Close it before the next backup.")
+                + "Close it before the next backup.", isOurs: true)
     }
 }

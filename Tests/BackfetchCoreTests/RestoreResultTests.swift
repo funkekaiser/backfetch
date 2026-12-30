@@ -24,14 +24,15 @@ struct RestoreResultTests {
         }
         #expect(missed.map(\.path) == ["/Users/example/big"])
         #expect(missed.first?.reason.contains("ciphertext verification failed") == true)
-        #expect(reason == "There were 2 errors")
+        #expect(reason?.details == "There were 2 errors")
     }
 
     @Test func aRequestedPathThatIsNotThereIsMissedEvenWithExitCode0() {
         #expect(
             RestoreResult(lines: [summary], exitCode: 0, target: "/new", absent: ["/a"])
                 == .incomplete(
-                    missed: [.init(path: "/a", reason: "It is not in this backup.")], reason: nil)
+                    missed: [.init(path: "/a", reason: "It is not in this backup.", isOurs: true)],
+                    reason: nil)
         )
     }
 
@@ -58,7 +59,7 @@ struct RestoreResultTests {
                 == .incomplete(missed: [.init(path: "/a", reason: "no")], reason: nil))
         #expect(
             RestoreResult(lines: [unnamed, summary], exitCode: 0, target: "/new", absent: [])
-                == .incomplete(missed: [], reason: "no"))
+                == .incomplete(missed: [], reason: Explanation(restic: "no", exitCode: 0)))
     }
 
     /// Real output after two names that differ only in case ended up in one file.

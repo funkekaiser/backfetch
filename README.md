@@ -59,8 +59,8 @@ A disk next to the Mac can be stolen or burn together with it. So you can have s
 disk and a server. Each gets backups of its own, straight from the Mac, so damage in one cannot reach another. Backfetch
 backs up to one after the other. During a long first backup, the others wait.
 
-**Connect a disk at least every three days.** If a location has had no complete backup for longer than that, Backfetch
-warns you every day.
+**Connect a disk at least once a week.** If a location has had no complete backup for longer than that, Backfetch
+reminds you, and then once a week.
 
 You can add and remove them in the settings, also the oldest and the last one. Each has a recovery sheet of its own, and all
 have the same key. If you remove one, the backups there stay. When you restore, you choose from which one.
@@ -76,7 +76,7 @@ have the same key. If you remove one, the backups there stay. When you restore, 
   this only for disk images, encrypted containers and the disks of virtual machines.
 - **Backups whose contents have gone bad.** Backfetch checks once a week that all parts of your backup are there, but does
   not re-read their contents.
-- **Someone who takes over your Mac** may also be able to delete the backup.
+- **Someone who takes over your Mac** may also be able to read the backups and to delete them.
 - **Trash, caches, logs and temporary files,** and what Xcode and package managers can make or download again.
 
 **[All limits in detail](docs/limits.md),** with every place that is left out.
@@ -94,7 +94,7 @@ leaves your Mac, and what stays on it.
 | [Limits](docs/limits.md) | What Backfetch does not cover, in detail |
 | [Privacy](docs/PRIVACY.md) | What leaves your Mac, and what stays on it |
 | [Repairing](docs/repairing.md) | What to do if Backfetch says that your backups are damaged |
-| [Removing](docs/removing.md) | How to remove Backfetch, and what stays |
+| [Removing](docs/removing.md) | How to remove Backfetch, what stays, and what to do if somebody else may have your recovery sheet |
 | [Plan](docs/plan.md) | The design, what is built and what comes next |
 | [Findings on iCloud](docs/icloud-findings.md) and [on restic](docs/restic-findings.md) | What was tested, and what was not |
 | [Architecture](docs/architecture.md) | How the code is organised |

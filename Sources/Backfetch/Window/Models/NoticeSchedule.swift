@@ -20,7 +20,8 @@ struct Notice: Equatable {
 }
 
 /// Decides when to notify: at once about a new kind of problem, then once a day about all of them together until they
-/// are solved. Never about a backup that went well.
+/// are solved. Only once a week if nothing is wrong except that a location was not there for long. Never about a backup
+/// that went well.
 struct NoticeSchedule {
     private static let day: TimeInterval = 24 * 60 * 60
 
@@ -60,7 +61,7 @@ struct NoticeSchedule {
         ///   - jobProblem: why macOS may not start its backups.
         init(
             id: UUID, name: String? = nil, state: DestinationModel.State?,
-            jobProblem: String? = nil, now: Date
+            jobProblem: Explanation? = nil, now: Date
         ) {
             self.id = id
             self.name = name
@@ -73,10 +74,10 @@ struct NoticeSchedule {
         }
 
         private mutating func describe(
-            _ state: DestinationModel.State, _ jobProblem: String?, _ now: Date
+            _ state: DestinationModel.State, _ jobProblem: Explanation?, _ now: Date
         ) {
             if case .known(.turnedOff) = state {
-                text = jobProblem ?? ""
+                text = jobProblem?.words ?? ""
                 return
             }
             guard let status = state.status else {
@@ -84,6 +85,8 @@ struct NoticeSchedule {
                 return
             }
             switch status.lastAttempt?.outcome {
+            case .failed(Status.stoppedBackup, _) where status.damage == nil:
+                title = "Your backup was interrupted"
             case .failed where status.damage == nil: title = "Your backup failed"
             case .incomplete where status.damage == nil: title = "Your backup is incomplete"
             default: break
@@ -95,7 +98,7 @@ struct NoticeSchedule {
             {
                 words = Situation.idle(before).words(now: now)
             }
-            text = jobProblem.map { "\($0) \(words)" } ?? words
+            text = jobProblem.map { "\($0.words) \(words)" } ?? words
         }
     }
 
@@ -129,7 +132,9 @@ struct NoticeSchedule {
             open.append(subject)
             if isNew {
                 new.append(subject)
-            } else if now < before.last || now.timeIntervalSince(before.last) >= Self.day {
+            } else if now < before.last
+                || now.timeIntervalSince(before.last) >= (problems == [.tooOld] ? 7 : 1) * Self.day
+            {
                 // A last time in the future means that the clock was wrong.
                 isReminderDue = true
             }

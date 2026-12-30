@@ -66,7 +66,10 @@ final class VolumeTree: @unchecked Sendable {
             return .ready
         case .entries(let entries, _):
             load(
-                node, read: { repository in try entries.filter { try repository.has($0) } },
+                node,
+                read: { [folderLimit] repository in
+                    try entries.filter { try repository.has($0, timeLimit: folderLimit) }
+                },
                 show: { self.show($0, in: node) })
         case .inBackup:
             guard let source = node.source, let path = node.path else {
@@ -312,10 +315,10 @@ extension Repository {
         return try TreeEntry.list(fromJSON: json)
     }
 
-    fileprivate func has(_ entry: VolumeLayout.Entry) throws -> Bool {
+    fileprivate func has(_ entry: VolumeLayout.Entry, timeLimit: TimeInterval) throws -> Bool {
         guard entry.mayBeMissing else { return true }
         do {
-            _ = try files(in: entry.snapshotID, folder: entry.folder)
+            _ = try files(in: entry.snapshotID, folder: entry.folder, timeLimit: timeLimit)
             return true
         } catch RestoreError.notInSnapshot {
             return false

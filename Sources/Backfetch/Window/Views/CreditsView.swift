@@ -1,3 +1,4 @@
+import BackfetchCore
 import SwiftUI
 
 /// Thanks the projects that Backfetch is made with, and shows all licences.
@@ -17,7 +18,7 @@ struct CreditsView: View {
                     ScrollView { list(credits) }.scrollBounceBehavior(.basedOnSize)
                 }
             case .failure(let error):
-                ProblemText(words(for: error)).padding(28)
+                ProblemText(Explanation(error)).padding(28)
                 Spacer()
             }
             HStack {
@@ -92,7 +93,7 @@ struct CreditsView: View {
             LongText(text: text).background(Palette.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12)).padding(.horizontal, 28)
         case .failure(let error):
-            ProblemText(words(for: error)).padding(.horizontal, 28)
+            ProblemText(Explanation(error)).padding(.horizontal, 28)
             Spacer()
         }
     }

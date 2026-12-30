@@ -235,7 +235,7 @@ public struct NoBackupsYet: Error, Equatable, CustomStringConvertible {
 }
 
 /// Why the backups cannot be shown in Finder.
-public struct BrowseProblem: Error, Equatable, CustomStringConvertible {
+public struct BrowseProblem: DetailedError, Equatable {
     /// For the user: what happened, and what to do.
     public var description: String
     /// The words of restic or macOS, only for whoever wants to see them.
@@ -244,6 +244,13 @@ public struct BrowseProblem: Error, Equatable, CustomStringConvertible {
     public var needsKeys: Bool
     /// Whether only the guide for damaged backups helps.
     public var needsRepair: Bool
+
+    /// Creates the error with the words for another one.
+    public init(_ error: any Error, needsKeys: Bool = false, needsRepair: Bool = false) {
+        let why = Explanation(error)
+        self.init(
+            why.words, details: why.details, needsKeys: needsKeys, needsRepair: needsRepair)
+    }
 
     /// Creates the error.
     public init(
@@ -383,8 +390,11 @@ public struct DamagedSettings: Error, Equatable, CustomStringConvertible {
     public var description: String {
         (isOld
             ? "The settings are from an older version of Backfetch, and this one cannot read them, "
-            : "The settings of Backfetch are damaged, ")
-            + "so nothing is being backed up. Set up Backfetch again and choose a new folder for the backups. Those "
+            : "Backfetch cannot read its settings, ")
+            + "so nothing is being backed up. "
+            // Nobody knows whether they are damaged or macOS just does not open them at the moment.
+            + (isOld ? "Set" : "Restart the Mac. If that does not help, set")
+            + " up Backfetch again and choose a new folder for the backups. Those "
             + "you have already are not changed, and your recovery sheet still opens them. If you had several backup "
             + "locations, add each of them again."
     }
@@ -402,29 +412,34 @@ public struct UnknownDestination: Error, Equatable, CustomStringConvertible {
 }
 
 /// The status cannot be read. The next backup puts it aside.
-public struct UnreadableStatus: Error, Equatable, CustomStringConvertible {
+public struct UnreadableStatus: DetailedError, Equatable {
     /// Why, for programmers.
     public var reason: String
+    /// The same.
+    public var details: String? { reason }
 
     /// Creates the error.
     public init(reason: String) { self.reason = reason }
 
     /// For the user.
     public var description: String {
-        "Backfetch cannot read how your last backups went. A new backup solves this."
+        "Backfetch cannot read how your last backups went. \(Explanation.noHarm) A new backup solves it."
     }
 }
 
 /// The new destination is in the list, but macOS does not start the backups.
-public struct HourlyBackupsOff: Error, Equatable, CustomStringConvertible {
+public struct HourlyBackupsOff: DetailedError, Equatable {
     /// Why, for the user.
     public var reason: String
+    /// The words of macOS about it.
+    public var details: String?
     /// Which destination.
     public var destination: UUID
 
     /// Creates the error.
-    public init(reason: String, destination: UUID) {
+    public init(reason: String, details: String? = nil, destination: UUID) {
         self.reason = reason
+        self.details = details
         self.destination = destination
     }
 
@@ -454,8 +469,10 @@ public struct UnreadableBackups: Error, Equatable, CustomStringConvertible {
     /// For the user.
     public var description: String {
         others.isEmpty
-            ? "None of the backups in this location can be read. They are damaged."
-            : "Some backups in this location are damaged and missing from this list. The others can be restored."
+            ? "None of the backups in this location can be read. They may be damaged, or the location is too slow. Try "
+                + "again. If that does not help, look in another backup location if you have one."
+            : "Some backups in this location cannot be read and are missing from this list. The others can be restored. "
+                + "Try again to see whether the missing ones come back."
     }
 }
 

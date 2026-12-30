@@ -200,6 +200,106 @@ extension BackupJobTests {
         #expect(try repository.snapshots().map(\.isComplete) == [true])
     }
 
+    /// The marker is there once restic has done this much. It then waits for the stop and ends with this code.
+    private func resticThatIsStopped(
+        after script: String, code: Int
+    ) throws -> (program: URL, marker: String) {
+        let marker = scratch.path(of: "waiting")
+        let program = try scratch.wrappedRestic(
+            """
+            if [ $command = backup ]; then
+              \(script)
+              trap 'printf "\\rsignal interrupt received, cleaning up \\n" >&2; exit \(code)' INT
+              touch '\(marker)'
+              while :; do sleep 0.1; done
+            fi
+            """)
+        return (program, marker)
+    }
+
+    /// The snapshot is saved then. restic ends with 130 if the stop comes while it removes its lock, otherwise with
+    /// the code that it would have had anyway.
+    @Test(arguments: [0, 130, 3])
+    func aStopWhileResticEndsDoesNotMakeAGoodBackupFail(code: Int) throws {
+        let repository = try setUp()
+        if code == 3 {
+            try scratch.write("secret", to: "source/locked.txt")
+            #expect(chmod(scratch.path(of: "source/locked.txt"), 0) == 0)
+        }
+        var job = job
+        let marker: String
+        (job.restic, marker) = try resticThatIsStopped(
+            after: "'\(scratch.restic().executable.path)' \"$@\"", code: code)
+        let outcome = try job.run(shouldStop: {
+            FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+        }).lastAttempt?.outcome
+        if code == 3 {
+            guard case .incomplete(let missed) = outcome else {
+                Issue.record("expected incomplete, got \(String(describing: outcome))")
+                return
+            }
+            #expect(missed.map(\.path) == [scratch.path(of: "source/locked.txt")])
+        } else {
+            #expect(outcome == .complete(vanished: []))
+        }
+        #expect(
+            try repository.snapshots().map(\.tags)
+                == [["backfetch", code == 3 ? "incomplete" : "complete"]])
+    }
+
+    /// What restic says about a stop is not about a file. After anything else that we do not understand, nobody
+    /// knows whether restic would have ended with 3.
+    @Test(arguments: [false, true])
+    func onlyAnUnknownLineMakesAStoppedBackupIncomplete(isUnknown: Bool) throws {
+        let repository = try setUp()
+        let gone = scratch.path(of: "source/gone.txt")
+        let line =
+            isUnknown
+            ? "error: could not read something"
+            : #"{"message_type":"error","error":{"message":"open \#(gone): no such file or directory"},"#
+                + #""during":"archival","item":"\#(gone)"}"#
+        var job = job
+        let marker: String
+        (job.restic, marker) = try resticThatIsStopped(
+            after: "echo '\(line)' >&2; '\(scratch.restic().executable.path)' \"$@\"", code: 130)
+        let outcome = try job.run(shouldStop: {
+            FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+        }).lastAttempt?.outcome
+        #expect(outcome == (isUnknown ? .incomplete(missed: []) : .complete(vanished: [gone])))
+        #expect(
+            try repository.snapshots().map(\.tags)
+                == [["backfetch", isUnknown ? "incomplete" : "complete"]])
+    }
+
+    /// Otherwise older backups could be removed for one that did fit.
+    @Test func aDiskThatIsFullOnceResticHasFinishedDoesNotMakeAGoodBackupFail() throws {
+        let repository = try setUp()
+        var job = job
+        let marker: String
+        (job.restic, marker) = try resticThatIsStopped(
+            after: "'\(scratch.restic().executable.path)' \"$@\"", code: 130)
+        job.diskSpace = { _ in
+            let isFull = FileManager.default.fileExists(atPath: marker)
+            return .init(free: isFull ? 0 : 100_000_000_000, size: 200_000_000_000)
+        }
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "complete"]])
+    }
+
+    /// Whatever code restic ends with, there is no backup without a snapshot.
+    @Test(arguments: [0, 130, 3])
+    func aStopBeforeResticHasFinishedIsAlwaysAFailure(code: Int) throws {
+        let repository = try setUp()
+        var job = job
+        let marker: String
+        (job.restic, marker) = try resticThatIsStopped(after: "", code: code)
+        let outcome = try job.run(shouldStop: {
+            FileManager.default.fileExists(atPath: marker) ? "You stopped it." : nil
+        }).lastAttempt?.outcome
+        #expect(outcome == .failed(reason: "You stopped it."))
+        #expect(try repository.snapshots().isEmpty)
+    }
+
     @Test func aStopDoesNotWaitForEvictions() throws {
         let paths = (0..<20).map { "file \($0)" }
         for path in paths { try scratch.createICloudOnlyFile(path) }

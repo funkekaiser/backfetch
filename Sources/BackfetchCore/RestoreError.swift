@@ -24,7 +24,7 @@ public enum RestoreError: Error, Equatable, CustomStringConvertible {
             "Backfetch is checking or tidying up your backups right now. Wait until that is done, or stop it "
                 + "in the menu."
         case .notInSnapshot(let paths):
-            "Not in this backup: " + paths.joined(separator: ", ")
+            "Not in this backup: \(paths.joined(separator: ", ")). Nothing was restored. Another backup may have it."
         }
     }
 }

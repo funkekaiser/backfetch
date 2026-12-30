@@ -180,8 +180,10 @@ public struct Repository: Sendable {
             throw NotStarted(description: FullDisk.mac.explanation)
         } catch {
             throw NotStarted(
-                description: "Backfetch could not write a temporary file on this Mac. "
-                    + error.localizedDescription)
+                description:
+                    "Backfetch could not write a temporary file on this Mac. \(Explanation.noHarm)"
+                    + " Restart the Mac and try again.",
+                details: error.localizedDescription)
         }
         return try body(file)
     }
@@ -317,6 +319,12 @@ public struct Repository: Sendable {
             let details = problems.filter { !$0.hasPrefix("subprocess ") }
             throw RepositoryError.damaged(details.first ?? "restic gave no details")
         }
+        // Without its first files, restic cannot even begin to check.
+        if exit.code == 1, let reason = ResticFailure.reason(in: problems + output),
+            KnownCause(in: reason) == .damagedData
+        {
+            throw RepositoryError.damaged(reason)
+        }
         try Self.throwIfFailed(exit, problems + output)
     }
 
@@ -324,11 +332,16 @@ public struct Repository: Sendable {
 
     /// Whether the repository is in a folder that we can read but not change. restic would not say
     /// so, but keep trying for 15 minutes to create a lock there.
-    var isReadOnly: Bool {
+    var isReadOnly: Bool { writeRefusal != nil }
+
+    /// Why nothing can be written if it ``isReadOnly``: `EROFS` for the whole disk, `EACCES` only for us.
+    var writeRefusal: Int32? {
         let folder = restic.repository.trimmingPrefix("local:")
-        if let share = restic.share { return share.isReadOnly(folder + "/locks") }
-        guard folder.hasPrefix("/"), access(folder + "/locks", W_OK) != 0 else { return false }
-        return errno == EROFS || errno == EACCES
+        // Our own process never opens anything there.
+        if let share = restic.share { return share.isReadOnly(folder + "/locks") ? EACCES : nil }
+        guard folder.hasPrefix("/"), access(folder + "/locks", W_OK) != 0 else { return nil }
+        let code = errno
+        return code == EROFS || code == EACCES ? code : nil
     }
 
     /// For long commands that only read. Where we cannot or must not write, we do without a lock.
@@ -423,7 +436,7 @@ public struct Repository: Sendable {
 }
 
 /// Why something could not be done with a repository.
-public enum RepositoryError: Error, Equatable, CustomStringConvertible {
+public enum RepositoryError: DetailedError, Equatable {
     /// restic failed. The reason is its own explanation.
     case restic(ResticFailure, reason: String?)
     /// The time limit was reached. The reason is the last problem that restic mentioned.
@@ -447,39 +460,66 @@ public enum RepositoryError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .restic(.noRepository, _):
-            "The backup folder is no longer in its place. If it was moved or renamed, put it back."
+            "Backfetch does not find your backups in their place any more. If the folder was moved or renamed, put it "
+                + "back. If it was deleted, add a new backup location in Settings."
         case .restic(.locked, _):
-            "Another program is using the backup right now. Try again later."
+            "Something else is using these backups right now, for example a restore. Your stored backups are still "
+                + "there. Try again in a few minutes."
         case .restic(.wrongPassword, _):
-            "The recovery key does not fit this backup."
+            "The recovery key does not open the backups in this location. They were not changed. The right key is on "
+                + "your recovery sheet: compare the two, or enter it again in Settings."
         case .restic(.stopped, _):
-            "The operation was stopped before it finished."
+            "This was stopped before it was finished. Your stored backups are still there. Try again."
         case .restic(.other(let code), let reason):
-            "The backup location reported a problem: \(reason ?? "restic exit code \(code)")"
-        case .noAnswer(let reason):
-            "The backup location did not answer in time."
-                + (reason.map { " Last problem: \($0)" } ?? "")
+            Explanation(restic: reason, exitCode: code).words
+        case .noAnswer:
+            // It can also be a check that took hours.
+            knownCause?.words
+                ?? "This took too long, so Backfetch ended it. \(Explanation.mayBeHarmed) Check that the "
+                + "backup location is switched on and connected, and that this Mac is online. Then try again."
         case .alreadyExists:
             "There is already a backup in this folder. It was not changed. Enter another folder for the new "
                 + "backups. To get files back from this one, click “Restore from an Existing Backup”."
-        case .damaged(let detail):
-            "The check found problems in the backup: \(detail)"
+        case .damaged: Status.damageWarning
         case .laterBackup(let date):
             "One backup has the date \(Self.text(date)), which is later than the current one. The clock of "
-                + "this Mac is or was wrong. If it is right now, old backups will be removed again after "
-                + "that date."
+                + "this Mac is or was wrong: compare it in System Settings under General > Date & Time. If it is right "
+                + "now, old backups will be removed again after that date."
         case .noCompleteBackup:
             "None is removed for space before there is a complete one. Make some space (on a server: raise the "
                 + "size limit), then fix or leave out the files that the next backup names."
         case .tooLittleSpace:
             "Even without all that may be removed, there would be too little space for new ones. Leave out large "
-                + "folders, or use a larger disk (on a server: a higher size limit). You can also delete other files "
-                + "on the disk, but nothing in the backup folder."
+                + "folders, or use a larger disk (on a server: a higher size limit). You can also move other files "
+                + "off the disk, but change nothing in the backup folder."
         case .spaceDidNotAppear:
-            "Removing some did not free the expected space. Something else may hold on to it, such as "
-                + "snapshots of the backup disk."
-        case .unexpectedOutput(let detail):
-            "restic gave an unexpected answer: \(detail)"
+            "Removing some did not free the expected space. Something else may hold on to it, for "
+                + "example Time Machine if it uses the same disk. Change nothing in the backup folder yourself. "
+                + FullDisk.makeSpace
+        case .unexpectedOutput:
+            "Backfetch got an unexpected answer from this backup location. \(Explanation.mayBeHarmed) "
+                + "Try again. If that does not help, ask for help and include the details."
+        }
+    }
+
+    /// What restic said.
+    public var details: String? {
+        switch self {
+        case .restic(.other(let code), let reason):
+            Explanation(restic: reason, exitCode: code).details
+        case .noAnswer(let reason): reason
+        case .damaged(let detail), .unexpectedOutput(let detail): detail
+        case .restic, .alreadyExists, .laterBackup, .noCompleteBackup, .tooLittleSpace,
+            .spaceDidNotAppear:
+            nil
+        }
+    }
+
+    /// Why, if restic said so clearly enough.
+    var knownCause: KnownCause? {
+        switch self {
+        case .restic(.other, let reason?), .noAnswer(let reason?): KnownCause(in: reason)
+        default: nil
         }
     }
 

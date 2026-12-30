@@ -266,7 +266,7 @@ struct FinderRestoreTests {
     @Test func aDiskThatIsNotConnectedKeepsTheItemForTheNextTry() async {
         await backend.set(hasNoDisk: true)
         let model = await model("\(mac.home)/a.txt")
-        #expect(model.problem == DestinationNotConnected().description && model.versions == nil)
+        #expect(model.problem == Explanation(DestinationNotConnected()) && model.versions == nil)
         await backend.set(hasNoDisk: false)
         await model.load()
         #expect(model.problem == nil && model.versions?.path == "\(mac.home)/a.txt")

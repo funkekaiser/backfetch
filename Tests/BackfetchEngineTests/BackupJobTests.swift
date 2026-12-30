@@ -72,15 +72,20 @@ struct BackupJobTests {
         try changeStatus { $0.planTidyUp(now: .now - 8 * 24 * 60 * 60, inDays: 7) }
     }
 
-    /// For example because this Mac is full. The result cannot be saved then either, but the files are safe.
+    /// For example because this Mac is full. The result cannot be saved then either, but the files are safe. Without
+    /// its label, the snapshot would stay for good, and there would be one more every hour.
     @Test func aStatusThatCannotBeSavedDoesNotStopTheBackup() throws {
         let repository = try setUp()
+        var job = job
+        job.restic = try scratch.wrappedRestic("")
         let folder = store.folder.path
         defer { chmod(folder, 0o700) }
         #expect(throws: (any Error).self) {
             try job.run(onProgress: { if $0.phase == .preparing { chmod(folder, 0o500) } })
         }
-        #expect(try repository.snapshots().count == 1)
+        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "complete"]])
+        // Nothing is removed as long as the result of the check cannot be saved.
+        #expect(try scratch.calls(of: "check") == 1 && scratch.calls(of: "forget") == 0)
     }
 
     @Test func aCompleteBackupIsLabelledAndRemembered() throws {
@@ -109,6 +114,68 @@ struct BackupJobTests {
 
         #expect(chmod(locked, 0o600) == 0)
         #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+    }
+
+    /// The files are missing in the backup, but nobody has deleted them. Called complete, it could replace the last
+    /// backup that has them.
+    @Test(
+        arguments: [("folder", 0), ("folder", 0o444), ("folder/file.txt", 0)] as [(String, mode_t)])
+    func whatWasRefusedAndThenRenamedIsNotCalledDeleted(name: String, mode: mode_t) throws {
+        let repository = try setUp()
+        try scratch.write("text", to: "source/folder/file.txt")
+        #expect(try job.run().lastAttempt?.outcome == .complete(vanished: []))
+
+        let refused = scratch.path(of: "source/" + name)
+        #expect(chmod(refused, mode) == 0)
+        defer { for path in [refused, refused + "-renamed"] { chmod(path, 0o700) } }
+        // restic does not open an unchanged file again.
+        #expect(utimes(refused, nil) == 0)
+        var job = job
+        job.restic = try scratch.wrappedRestic(
+            """
+            if [ $command = backup ]; then
+              '\(scratch.restic().executable.path)' "$@"
+              code=$?
+              mv '\(refused)' '\(refused)-renamed'
+              exit $code
+            fi
+            """)
+        let outcome = try job.run().lastAttempt?.outcome
+        #expect(!FileManager.default.fileExists(atPath: refused))
+        guard case .incomplete(let missed) = outcome else {
+            Issue.record("expected incomplete, got \(String(describing: outcome))")
+            return
+        }
+        // If a folder can only be listed, restic names each file in it.
+        #expect(missed.map(\.path) == [mode == 0 ? refused : refused + "/file.txt"])
+        #expect(
+            try repository.snapshots().sorted { $0.time < $1.time }.map(\.tags)
+                == [["backfetch", "complete"], ["backfetch", "incomplete"]])
+    }
+
+    /// restic counts the files far ahead of the backup itself, which then finds nothing there and says nothing.
+    @Test(arguments: [false, true])
+    func whatWasRefusedWhileCountingAndThenMovedIsMissing(isReplacedByAFile: Bool) throws {
+        let repository = try setUp()
+        try scratch.write("text", to: "source/folder/file.txt")
+        let folder = scratch.path(of: "source/folder")
+        let refused = folder + "/file.txt"
+        var job = job
+        job.restic = try scratch.wrappedRestic(
+            """
+            if [ $command = backup ]; then
+              echo '{"message_type":"error","error":{"message":"lstat \(refused): permission denied"},\
+            "during":"scan","item":"\(refused)"}' >&2
+              mv '\(folder)' '\(folder)-renamed'
+              \(isReplacedByAFile ? "touch '\(folder)'" : "")
+            fi
+            """)
+        #expect(
+            try job.run().lastAttempt?.outcome
+                == .incomplete(missed: [
+                    .init(path: refused, reason: "lstat \(refused): permission denied")
+                ]))
+        #expect(try repository.snapshots().map(\.tags) == [["backfetch", "incomplete"]])
     }
 
     @Test func aMissingSourceIsNamed() throws {
@@ -174,7 +241,9 @@ struct BackupJobTests {
         #expect(chmod(locks, 0o500) == 0)
         defer { chmod(locks, 0o700) }
         let outcome = try job.run().lastAttempt?.outcome
-        #expect(outcome == .failed(reason: ReadOnlyDestination().description))
+        #expect(
+            outcome?.withoutDetails
+                == .failed(reason: ReadOnlyDestination(isForbidden: true).description))
     }
 
     @Test func stoppingIsAFailureWithTheReason() throws {
@@ -430,7 +499,7 @@ struct BackupJobTests {
         let disk = try setUpOnSmallDisk()
         _ = try job.run()
         try scratch.writeRandomFile("source/big", megabytes: 40)
-        guard case .failed(let reason) = try job.run().lastAttempt?.outcome else {
+        guard case .failed(let reason, _) = try job.run().lastAttempt?.outcome else {
             Issue.record("expected a failure")
             return
         }
@@ -461,8 +530,9 @@ struct BackupJobTests {
         #expect(isUnplugged.withLock { $0 })
         // And not what restic says about one of its files.
         let reason =
-            "The backup disk was disconnected too early. Connect it again for the next backup."
-        #expect(status.lastAttempt?.outcome == .failed(reason: reason))
+            "The backup disk was disconnected before Backfetch was finished. The backups made before are still there. "
+            + "Connect it again, and the next backup starts by itself. If you did not disconnect it, check the cable."
+        #expect(status.lastAttempt?.outcome.withoutDetails == .failed(reason: reason))
         #expect(try job.run().lastAttempt?.outcome == .waitingForDisk)
     }
 

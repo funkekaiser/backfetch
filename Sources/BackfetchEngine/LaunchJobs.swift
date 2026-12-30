@@ -229,7 +229,7 @@ public struct LaunchJobs: Sendable {
 }
 
 /// launchd did not do what we asked. The numbers are the exit codes of `launchctl`.
-public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
+public enum LaunchProblem: DetailedError, Equatable {
     /// The hourly backups are off.
     case notTurnedOn(Int32)
     /// The hourly backups may still be on.
@@ -250,19 +250,21 @@ public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
     /// For the user.
     public var description: String {
         switch self {
-        case .notTurnedOn(let code):
-            "macOS did not let Backfetch turn on the hourly backups (error \(code)). Open System Settings "
+        case .notTurnedOn:
+            "The hourly backups could not be turned on. This often helps: Open System Settings "
                 + "> General > Login Items & Extensions, allow Backfetch to run in the background, and open "
                 + "Backfetch again."
-        case .notTurnedOff(let code):
-            "macOS did not turn off the hourly backups (error \(code)). Restart the Mac and try again."
-        case .notStarted(let code):
-            "macOS did not start the backup (error \(code)). Open Backfetch and try again."
-        case .notStopped(let code):
-            "macOS did not stop the backup (error \(code)). Try again."
-        case .notSaved(let reason):
+        case .notTurnedOff:
+            "macOS did not turn off the hourly backups. Restart the Mac and try again."
+        case .notStarted:
+            "macOS did not start the backup. \(Explanation.noHarm) Open Backfetch and try again. If "
+                + "that does not help, restart the Mac."
+        case .notStopped:
+            "macOS did not stop the backup, so it goes on. Try again. If that does not help, restart the Mac. This does "
+                + "not harm the backups you have."
+        case .notSaved:
             "Backfetch could not change the folder LaunchAgents in your Library folder, which macOS needs to "
-                + "start the backups and to open Backfetch at login: \(reason)"
+                + "start the backups and to open Backfetch at login. Check that this Mac has free space, and try again."
         case .noApp:
             "This program is not in Backfetch.app, so macOS cannot start the backups with it."
         case .notMoved:
@@ -270,6 +272,17 @@ public enum LaunchProblem: Error, Equatable, CustomStringConvertible {
                 + "not find it for the hourly backups."
         case .moved:
             "Backfetch was moved, so macOS cannot start the backups. Quit Backfetch and open it again."
+        }
+    }
+
+    /// What `launchctl` or macOS said.
+    public var details: String? {
+        switch self {
+        case .notTurnedOn(let code), .notTurnedOff(let code), .notStarted(let code),
+            .notStopped(let code):
+            "launchctl error \(code)"
+        case .notSaved(let reason): reason
+        case .noApp, .notMoved, .moved: nil
         }
     }
 }

@@ -6,7 +6,7 @@ public enum RestoreResult: Equatable, Sendable {
     case complete
     /// Something is missing or may be. `missed` can be empty when restic did not name a file; then
     /// there is a reason.
-    case incomplete(missed: [MissedItem], reason: String?)
+    case incomplete(missed: [MissedItem], reason: Explanation?)
 
     /// The name of the new folder until the restore has ended.
     public static func unfinished(_ folder: URL) -> URL {
@@ -29,12 +29,12 @@ public enum RestoreResult: Equatable, Sendable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         var missed: [MissedItem] = []
         var missedPaths: Set<String> = []
-        var reason: String?
+        var reason: Explanation?
         var skipped: Int?
         for line in lines {
             if case .itemError(let path, let text) = BackupMessage(line: line) {
                 guard var path else {
-                    reason = text
+                    reason = Explanation(restic: text, exitCode: exitCode)
                     continue
                 }
                 if path.hasPrefix(target + "/") { path.removeFirst(target.count) }
@@ -50,19 +50,51 @@ public enum RestoreResult: Equatable, Sendable {
         }
         for path in absent where missedPaths.insert(path).inserted {
             let text = exitCode == 0 ? "It is not in this backup." : "It was not restored."
-            missed.append(MissedItem(path: path, reason: text))
+            missed.append(MissedItem(path: path, reason: text, isOurs: true))
         }
 
         if exitCode != 0 {
-            reason = ResticFailure.reason(in: lines) ?? "restic stopped with exit code \(exitCode)"
+            reason = Explanation(restic: ResticFailure.reason(in: lines), exitCode: exitCode)
         } else if let skipped, skipped > 0 {
-            reason = "Files left out because the name was already taken: \(skipped)"
+            let files = skipped == 1 ? "1 file was" : "\(skipped) files were"
+            reason =
+                "\(files) left out, because the new folder already had something with the same name."
         } else if skipped == nil {
-            reason = "restic did not say that it finished."
+            reason = Explanation(
+                restic: "restic did not say that it finished", exitCode: exitCode)
         }
         self =
             missed.isEmpty && reason == nil
             ? .complete : .incomplete(missed: missed, reason: reason)
+    }
+
+    /// What to say to the user if something is missing. Nil if everything is there.
+    public var explanation: Explanation? {
+        guard case .incomplete(let missed, let reason) = self else { return nil }
+        let raw = [reason?.details].compactMap { $0 } + missed.compactMap(\.rawReason)
+        let causes = raw.lazy.compactMap { KnownCause(in: $0) }
+        let advice =
+            if raw.contains(where: FullDisk.isMentioned) {
+                "There was not enough space. Free up some, both on this Mac and on the disk with the new folder, or "
+                    + "choose a folder on another disk. Then try again."
+            } else if causes.contains(.damagedData) {
+                "Backfetch could not read a part of your stored backups. They may be damaged. Try the same with another "
+                    + "backup."
+            } else if let cause = causes.first {
+                cause.words.replacingOccurrences(of: Explanation.noHarm + " ", with: "")
+            } else if let reason, raw.isEmpty {
+                "\(reason.words) Restore what is missing on its own."
+            } else if raw.isEmpty {
+                "Try the same with another backup."
+            } else {
+                "Backfetch does not know why. Try again. If the same files are missing then, try another backup."
+            }
+        // The first few are enough: thousands of files usually have the same problem.
+        var details: [String] = []
+        for text in raw where details.count < 5 && !details.contains(text) { details.append(text) }
+        return Explanation(
+            "Not everything could be restored. What worked is in the new folder, and your backups were not changed. "
+                + advice, details: details.isEmpty ? nil : details.joined(separator: "\n"))
     }
 
     private struct Summary: Decodable {

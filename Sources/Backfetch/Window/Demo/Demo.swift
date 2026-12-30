@@ -22,7 +22,7 @@
                         backend: try DemoBackend(scene: scene), mac: DemoMac(),
                         newVersion: NewVersion(madeUp: "1.2.3"))
                 } catch {
-                    fputs("\(words(for: error))\n", stderr)
+                    fputs("\(Explanation(error).full)\n", stderr)
                     exit(EXIT_FAILURE)
                 }
             }
@@ -48,7 +48,7 @@
                     try await action(folder)
                     exit(EXIT_SUCCESS)
                 } catch {
-                    fputs("\(words(for: error))\n", stderr)
+                    fputs("\(Explanation(error).full)\n", stderr)
                     exit(EXIT_FAILURE)
                 }
             }

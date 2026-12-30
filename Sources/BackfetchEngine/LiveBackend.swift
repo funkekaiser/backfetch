@@ -241,7 +241,8 @@ public struct LiveBackend: Backend {
                     try launchJobs.install(id)
                 }
             } catch {
-                throw HourlyBackupsOff(reason: "\(error)", destination: id)
+                let why = Explanation(error)
+                throw HourlyBackupsOff(reason: why.words, details: why.details, destination: id)
             }
         }
         return id

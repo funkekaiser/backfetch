@@ -86,7 +86,7 @@ struct BrowsingTests {
         try test.secrets.remove(SecretName.recoveryKey)
         var problem = try #require(try await self.problem() as? BrowseProblem)
         #expect(problem.needsKeys && problem.details == nil)
-        #expect(problem.description.contains("Enter the recovery key again in Settings."))
+        #expect(problem.description.contains("enter it again in Settings."))
 
         try test.secrets.add("wrong", for: SecretName.recoveryKey)
         problem = try #require(try await self.problem() as? BrowseProblem)
@@ -140,7 +140,7 @@ struct BrowsingTests {
     @Test func aMissingLoginLeadsToTheSettings() throws {
         let problem = try #require(
             LiveDestination.browseProblem(MissingSecret.storageLogin) as? BrowseProblem)
-        #expect(problem.needsKeys && problem.description.contains("enter the login again"))
+        #expect(problem.needsKeys && problem.description.contains("Settings"))
     }
 
     /// The user reads what happened and what to do, and the words of restic only if they want to.
@@ -159,6 +159,10 @@ struct BrowsingTests {
         // Trying again does not help with this.
         let damage = LiveDestination.browseProblem(UnreadableBackups(others: []))
         #expect((damage as? BrowseProblem)?.needsRepair == true)
+        let unreadable = RepositoryError.restic(
+            .other(1), reason: "LoadRaw(<index/1b91b01e3f>): invalid data returned")
+        #expect(
+            (LiveDestination.browseProblem(unreadable) as? BrowseProblem)?.needsRepair == true)
         let other = LiveDestination.browseProblem(DestinationNotConnected())
         #expect(other as? DestinationNotConnected == DestinationNotConnected())
     }
@@ -169,10 +173,10 @@ struct BrowsingTests {
         #expect(none is NoBackupsYet)
         let repository = test.scratch.url.appending(path: "repo")
         try FileManager.default.removeItem(at: repository)
-        guard case RepositoryError.restic(.noRepository, _) = try await problem() else {
-            Issue.record("the repository is gone")
-            return
-        }
+        let gone = try #require(try await problem() as? BrowseProblem)
+        #expect(
+            gone.description == RepositoryError.restic(.noRepository, reason: nil).description)
+        #expect(!gone.needsKeys && !gone.needsRepair)
     }
 
     @Test func whatACrashHasLeftIsRemovedAtTheStart() async throws {

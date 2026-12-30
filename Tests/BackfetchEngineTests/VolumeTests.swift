@@ -51,7 +51,9 @@ struct VolumeTests {
             return .init(
                 start: start, end: start + 60,
                 outcome: .incomplete(
-                    missed: [.init(path: "\(backups.home.path)/Süd.txt", reason: "Broken.")]))
+                    missed: [
+                        .init(path: "\(backups.home.path)/Süd.txt", reason: "Broken.", isOurs: true)
+                    ]))
         })
         try await backups.withVolume(volume) { _, folder in
             let time = try MadeUpBackups.newest(in: folder)
@@ -579,7 +581,8 @@ struct VolumeTests {
     }
 
     /// With "try later", macOS asks again only after a while. The error must still be there then.
-    @Test(arguments: ["tree", "restore", "dump"])
+    /// "ls" looks whether a backup has iCloud Drive, when the folder of its time is opened.
+    @Test(arguments: ["ls", "tree", "restore", "dump"])
     func aHangingResticIsAnErrorInTheEnd(command: String) async throws {
         var backups = try MadeUpBackups()
         try backups.scratch.writeRandomFile("home/Documents/large", megabytes: 3)

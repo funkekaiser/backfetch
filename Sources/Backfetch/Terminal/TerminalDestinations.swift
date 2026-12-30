@@ -20,7 +20,7 @@ func forEachDestination(_ body: (LiveDestination) async throws -> Void) async th
         do {
             try await body(backend.live(destination.id))
         } catch {
-            print(shown("\(error)", home: Live.home))
+            print(shown(Explanation(error).full, home: Live.home))
             isFailing = true
         }
     }

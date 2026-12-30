@@ -53,7 +53,11 @@ struct AppModelTests {
         await backend.failToRead()
         let model = AppModel(backend: backend, mac: mac)
         await model.refresh()
-        #expect(model.one.state == .unreadable("It did not work."))
+        guard case .unreadable(let why) = model.one.state else {
+            Issue.record("\(model.one.state)")
+            return
+        }
+        #expect(why.details == "It did not work." && why.words.contains("cannot read"))
         #expect(model.needsAttention && model.canBackUp)
         #expect(mac.notices.map(\.text) == [model.text] && !model.text.contains("did not work"))
         // The technical reason is only for whoever is asked for help.
@@ -238,10 +242,10 @@ struct AppModelTests {
         status.record(.init(start: now - 60, end: now, outcome: .failed(reason: "It was stopped.")))
         await backend.set(.idle(status))
         await model.refresh()
-        #expect(model.needsAttention && model.text.contains("damaged"))
+        #expect(model.needsAttention && model.text.contains(Status.damageWarning))
 
         // Too old is a problem too.
-        let old = (now - 80 * 3600, Status.Outcome.complete(vanished: []))
+        let old = (now - 200 * 3600, Status.Outcome.complete(vanished: []))
         let late = await self.model(.running(nil, .after(old)))
         await late.one.stop()
         await backend.set(.idle(.after(old, (now - 60, .failed(reason: "It was stopped.")))))
@@ -276,7 +280,7 @@ struct AppModelTests {
         uptime += 60
         await model.refresh()
         #expect(model.needsAttention && model.dog == .needsAttention && mac.notices.count == 1)
-        #expect(model.text.hasPrefix("No backup has started for hours."))
+        #expect(model.text.hasPrefix("No backup has started for hours, and"))
         // Repairing the job is not enough.
         await model.repairJobs()
         #expect(model.needsAttention)
@@ -301,14 +305,14 @@ struct AppModelTests {
         var uptime: TimeInterval = 1000
         var time = now
         let model = AppModel(backend: backend, mac: mac, clock: { time }, uptime: { uptime })
-        for hour in 0...80 {
+        for hour in 0...180 {
             await model.refresh()
             #expect(!model.text.contains("No backup has started"))
             #expect(
                 model.title
                     == (model.needsAttention ? "Needs your attention" : "Waiting for its turn"))
-            // Three days.
-            #expect(model.needsAttention == (hour >= 72))
+            // A week.
+            #expect(model.needsAttention == (hour >= 168))
             time += 60 * 60
             uptime += 60 * 60
         }
@@ -343,7 +347,7 @@ struct AppModelTests {
             await wait(hours: hours)
             #expect(model.one.jobProblem == nil && model.needsAttention)
         }
-        // Now, after one and after two days. It is overdue after three.
+        // Now, after one and after two days. The backup is not overdue yet.
         #expect(mac.notices.count == 3)
         await wait(hours: 3)
         #expect(model.one.jobProblem != nil)
@@ -384,16 +388,24 @@ struct AppModelTests {
         #expect(await !model(.idle(status)).one.missedFilesText.contains("Everything else"))
         status.damage = "Data is gone."
         let damaged = await model(.idle(status))
-        #expect(damaged.one.missedFilesText.contains("Your backups are damaged."))
+        #expect(damaged.one.missedFilesText.contains(Status.damageWarning))
         #expect(!damaged.one.missedFilesText.contains("Data is gone."))
         // The menu only has the most important, and what is copied has everything.
         #expect(damaged.one.isDamaged && damaged.needsAttention)
-        #expect(
-            damaged.text
-                == "Your backups are damaged. Some files may not be restorable. Old backups are being kept."
-        )
+        #expect(damaged.text == Status.damageWarning)
         damaged.copyMessage()
         #expect(mac.copied.last?.contains("Data is gone.") == true)
+    }
+
+    /// The menu has no room for them, but whoever helps needs them.
+    @Test func theWordsOfResticAreOnlyInTheCopiedMessage() async {
+        let why = Explanation(restic: "dial tcp: odd", exitCode: 1)
+        let failed = Status.Outcome.failed(reason: why.words, details: why.details)
+        let model = await model(.idle(.after((now, failed))))
+        #expect(model.text.contains(why.words) && !model.text.contains("odd"))
+        model.copyMessage()
+        #expect(mac.copied.last?.contains(why.words) == true)
+        #expect(mac.copied.last?.contains("Details: dial tcp: odd") == true)
     }
 
     @Test func quittingPromisesNoBackupsBeforeSetup() async {
@@ -447,10 +459,12 @@ struct AppModelTests {
         #expect(model.one.problem == "It did not work." && model.title == "Backed up")
     }
 
-    @Test func errorsOfMacOSAreShownInItsWords() {
-        #expect(words(for: DestinationNotConnected()) == DestinationNotConnected().description)
+    @Test func theWordsOfMacOSAreOnlyDetails() {
+        #expect(mac.explain(DestinationNotConnected()).words == "\(DestinationNotConnected())")
         let error = CocoaError(.fileNoSuchFile)
-        #expect(words(for: error) == error.localizedDescription)
-        #expect(words(for: error as NSError) == error.localizedDescription)
+        for error in [error as any Error, error as NSError] {
+            #expect(mac.explain(error).words == Explanation.unknownOnThisMac)
+            #expect(mac.explain(error).details == error.localizedDescription)
+        }
     }
 }

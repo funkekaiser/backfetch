@@ -59,7 +59,7 @@ public struct TreeEntry: Equatable, Sendable {
             guard let name = unquoted(node.name), !name.isEmpty, name != Data(".".utf8),
                 name != Data("..".utf8), !name.contains(0), !name.contains(UInt8(ascii: "/"))
             else { throw UnknownFormat("the name \(node.name)") }
-            guard let time = Timestamp.parts(ofRFC3339: node.mtime) else {
+            guard let time = Timestamp(rfc3339: node.mtime) else {
                 throw UnknownFormat("the date \(node.mtime)")
             }
             // restic leaves out a size of 0.
@@ -71,7 +71,7 @@ public struct TreeEntry: Equatable, Sendable {
             if kind == .link, target == nil { throw UnknownFormat("the link \(node.name)") }
             return TreeEntry(
                 name: name, kind: kind, size: kind == .file ? size : 0,
-                modified: Timestamp.date(time), isExecutable: node.mode & 0o100 != 0,
+                modified: time.date, isExecutable: node.mode & 0o100 != 0,
                 linkTarget: target ?? Data(),
                 attributes: (node.extendedAttributes ?? [])
                     .filter { $0.name != "com.apple.provenance" }

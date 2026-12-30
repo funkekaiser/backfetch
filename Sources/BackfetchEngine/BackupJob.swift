@@ -132,16 +132,23 @@ public struct BackupJob: Sendable {
             attempt.outcome = .failed(reason: reason)
         } catch {
             backup = nil
-            attempt.outcome = .failed(reason: "\(error)")
+            attempt.outcome = Self.failure(Explanation(error))
         }
-        if case .failed(let reason) = attempt.outcome, stop.now() == nil {
-            attempt.outcome = .failed(
-                reason: Self.explanation(reason, at: configuration.destination))
+        if case .failed(let reason, let details) = attempt.outcome, stop.now() == nil {
+            attempt.outcome = Self.failure(
+                Self.explanation(
+                    Explanation(reason, details: details), at: configuration.destination))
         }
         attempt.end = now()
-        // Now, because the tidy-up can take hours, and this run could be cut short in it.
-        try save(status, with: attempt)
-        if let backup {
+        // Now, because the tidy-up can take hours, and this run could be cut short in it. If that fails, the snapshot
+        // still needs its label, and the last save reports the problem.
+        _ = try? save(status, with: attempt)
+        if case .failed(_, let details?) = attempt.outcome,
+            KnownCause(in: details) == .damagedData
+        {
+            lookForDamage(
+                configuration, status: &status, now: start, progress: progress, stop: stop)
+        } else if let backup {
             finish(
                 backup, configuration, status: &status, attempt: &attempt, progress: progress,
                 stop: stop)
@@ -151,11 +158,20 @@ public struct BackupJob: Sendable {
 
     /// The reason for the user. If the disk was pulled out, that is the reason, and restic only complains about
     /// some file on it.
-    private static func explanation(_ reason: String, at destination: Destination) -> String {
+    private static func explanation(
+        _ reason: Explanation, at destination: Destination
+    ) -> Explanation {
         guard case .folder(let folder) = destination,
             case .notConnected? = try? Volumes.locate(folder)
         else { return reason }
-        return "The backup disk was disconnected too early. Connect it again for the next backup."
+        return Explanation(
+            "The backup disk was disconnected before Backfetch was finished. The backups made before are still there. "
+                + "Connect it again, and the next backup starts by itself. If you did not disconnect it, check the "
+                + "cable.", details: reason.full)
+    }
+
+    private static func failure(_ why: Explanation) -> Status.Outcome {
+        .failed(reason: why.words, details: why.details)
     }
 
     /// If the file cannot be used, it is kept under another name, and we begin with an empty status, or there
@@ -220,7 +236,9 @@ public struct BackupJob: Sendable {
         repository.shouldStop = stop.afterGrace
         // Said explicitly, so that it is the folder whose free space we look at.
         repository.restic.environment["TMPDIR"] = temporaryFolder.path
-        guard !repository.isReadOnly else { throw ReadOnlyDestination() }
+        if let code = repository.writeRefusal {
+            throw ReadOnlyDestination(isForbidden: code == EACCES)
+        }
         let folder: String? =
             if case .folder = configuration.destination {
                 String(repository.restic.repository.trimmingPrefix("local:"))
@@ -248,13 +266,14 @@ public struct BackupJob: Sendable {
         if areSomeUnreadable { backup.suggestsDamage = true }
         if backup.suggestsDamage { status.suspectDamage(now: start) }
         switch backup.resticResult {
-        case .failed(let reason):
+        case .failed(let reason, let details):
             let space = backupDisk()
             guard stop.now() == nil,
                 let full = FullDisk(
-                    reason: reason, backupDisk: space, mac: diskSpace(temporaryFolder.path))
+                    reason: details ?? reason, backupDisk: space,
+                    mac: diskSpace(temporaryFolder.path))
             else { break }
-            backup.resticResult = .failed(reason: full.explanation)
+            backup.resticResult = .failed(reason: full.explanation, details: details)
             if full == .backupDisk, let folder, let space {
                 backup.mustBeFree = space.goal(
                     afterWriting: Volumes.bytesWritten(to: folder + "/data", since: realStart))
@@ -300,7 +319,8 @@ public struct BackupJob: Sendable {
         // If the size cannot be found out, the weekly tidy-up tries it again and reports that.
         let missing = { try missingSpace(in: stoppable, after: backup, configuration) }
         let solvable = [RepositoryError.tooLittleSpace, .noCompleteBackup].map(\.description)
-        if let problem = status.tidyUpProblem, solvable.contains(problem),
+        if let problem = status.tidyUpProblem,
+            solvable.contains(problem) || FullDisk.isAboutBackupDisk(problem),
             backup.mustBeFree == nil, let bytes = try? missing(), bytes <= 0
         {
             // For example because the user has deleted files. Otherwise the warning would stay until the next turn.
@@ -319,6 +339,39 @@ public struct BackupJob: Sendable {
             progress.enter(.makingRoom)
             try? stoppable.prune(
                 freeSpace: { backup.folder.flatMap(diskSpace)?.free }, isSpaceShort: false)
+        }
+    }
+
+    /// Checks at once, but at most once a day, after a backup that failed because of a sign of damage. Otherwise damage
+    /// that stops every backup would never be confirmed, because the usual check comes after a backup. Removes nothing.
+    private func lookForDamage(
+        _ configuration: Configuration, status: inout Status, now: Date, progress: ProgressReport,
+        stop: StopRequest
+    ) {
+        status.suspectDamage(now: now)
+        guard stop.now() == nil, status.isTidyUpDue(now: now) else { return }
+        progress.enter(.checking)
+        do {
+            let connection = try saved.connection(
+                to: id, secrets: secrets, restic: restic, cacheDirectory: cacheDirectory)
+            guard
+                var repository = try connection.unopenedRepository(at: configuration.destination)
+            else { return }
+            repository.restic.timeToStop = stop.timeLeft
+            repository.restic.environment["TMPDIR"] = temporaryFolder.path
+            repository.shouldStop = stop.now
+            try repository.check()
+            // Nothing has compared it yet.
+            if try repository.open() == configuration.repositoryID { status.recordCleanCheck() }
+            status.postponeTidyUp(now: now)
+        } catch RepositoryError.damaged(let detail) {
+            status.damage = detail
+            status.planTidyUp(now: now, inDays: 1)
+        } catch RepositoryError.restic(.stopped, _) {
+            // Still due.
+        } catch {
+            // The failed backup says already that something is wrong.
+            status.postponeTidyUp(now: now)
         }
     }
 
@@ -341,11 +394,13 @@ public struct BackupJob: Sendable {
     ) {
         progress.enter(.checking)
         let now = attempt.start
+        var isChecked = false
         do {
             try repository.tidyUp(
                 newest: backup.time,
                 freeSpace: { backup.folder.flatMap(diskSpace)?.free }, missing: missing,
                 onCleanCheck: {
+                    isChecked = true
                     status.recordCleanCheck()
                     attempt.outcome = .init(backup.result, isDamaged: false)
                     try save(status, with: attempt)
@@ -362,12 +417,25 @@ public struct BackupJob: Sendable {
             attempt.outcome = .init(backup.result, isDamaged: true)
         } catch let error as RepositoryError where error == .spaceDidNotAppear {
             // Tomorrow it would remove more backups for nothing.
-            status.planTidyUp(now: now, problem: "\(error)", inDays: 7)
+            status.planTidyUp(now: now, problem: Explanation(error), inDays: 7)
         } catch {
+            var why = Self.explanation(Explanation(error), at: configuration.destination)
+            var days = 1.0
+            if case RepositoryError.restic(.other, let reason?) = error,
+                let full = FullDisk.stoppingCleanUp(
+                    reason: reason, folder: backup.folder,
+                    backupDisk: backup.folder.flatMap(diskSpace),
+                    mac: diskSpace(temporaryFolder.path))
+            {
+                why.words =
+                    isChecked ? full.unfinishedCleanUpExplanation : full.cleanUpExplanation
+                // It took no time, and works as soon as somebody has made a little space.
+                if !isChecked { days = 0 }
+                // Or that would promise to make room.
+                if case .failed = backup.result { attempt.outcome = Self.failure(why) }
+            }
             status.planTidyUp(
-                now: now,
-                problem: Self.explanation("\(error)", at: configuration.destination), inDays: 1,
-                sizeLimit: configuration.sizeLimit)
+                now: now, problem: why, inDays: days, sizeLimit: configuration.sizeLimit)
         }
     }
 
@@ -407,7 +475,8 @@ public struct BackupJob: Sendable {
                 != nil
             {
                 return FinishedBackup(
-                    repository: repository, time: start, resticResult: .failed(reason: reason))
+                    repository: repository, time: start,
+                    resticResult: .failed(reason: reason, details: reason))
             } catch RepositoryError.restic(.other, _), RepositoryError.unexpectedOutput {
                 // Probably the parent is damaged. Without one, restic reads and downloads everything,
                 // but misses nothing. It does not notice, though, if what it does not store again is
@@ -465,16 +534,25 @@ public enum FileName {
 
 /// The destination can be read but not changed.
 public struct ReadOnlyDestination: Error, CustomStringConvertible {
+    /// Whether it is only that this user account may not change the folder.
+    var isForbidden = false
+
     /// For the user.
     public var description: String {
-        "Nothing can be saved to the backup disk, because macOS can only read it. It may be "
-            + "write-protected or damaged."
+        isForbidden
+            ? "Your user account may not change the backup folder, so no new backup was made. The stored ones are still "
+                + "there. Click the folder in Finder, choose Get Info, and allow “Read & Write” under Sharing & "
+                + "Permissions."
+            : "macOS can only read the backup disk and not write to it, so no new backup was made. The stored ones are "
+                + "still there. If the disk has a switch against writing, turn that off. Otherwise check the disk with "
+                + "First Aid in Disk Utility."
     }
 }
 
 /// restic was not started, for a reason that is meant for the user as it is.
-struct NotStarted: Error, CustomStringConvertible {
+struct NotStarted: DetailedError {
     var description: String
+    var details: String?
 }
 
 /// The user has turned Backfetch off.
@@ -491,5 +569,7 @@ public struct NotSetUp: Error, CustomStringConvertible {
     public init() {}
 
     /// For the user.
-    public var description: String { "Backfetch is not set up yet." }
+    public var description: String {
+        "Backfetch is not set up on this Mac yet, so nothing is being backed up. Open Backfetch to set it up."
+    }
 }

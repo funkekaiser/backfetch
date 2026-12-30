@@ -1,4 +1,4 @@
-# restic and macOS findings (design check for phase 2)
+# How restic and macOS behave
 
 Tested 2026-12-27 with restic 0.20.0 on macOS 27.3.1, using scratch data and localhost servers.
 Each finding was tested, then repeated separately. What was not tested is marked "Untested".
@@ -13,8 +13,11 @@ the same program as the app.
 | A source folder vanishes during the backup | exit 0, snapshot, no message | complete only if restic reported every source as finished |
 | The destination is unmounted, and its mount point is a folder the user can write to | exit 0, snapshot written to the startup disk | after the backup, read the new snapshot back from the repository |
 | A source is missing at the start | exit 3, named only as plain text: "/path does not exist, skipping" | same check as the first row |
-| A temporary file vanishes while restic counts files | error with `during: scan`, exit 0 | ignore scan errors; the backup itself reports real ones |
-| A folder inside a source vanishes | often nothing | cannot be told from a normal deletion |
+| A temporary file vanishes while restic counts files | error with `during: scan`, exit 0 | ignored, as the backup itself reports real ones |
+| A folder or file cannot be read while restic counts files, and is renamed before the backup itself gets there | error with `during: scan`, exit 0, in no snapshot | missing if it is gone at the end. If it is still there, the backup itself has reported it or read it |
+| A folder inside a source vanishes, or is away for a moment | often nothing | cannot be told from a normal deletion, see [limits.md](limits.md) |
+| A folder or file cannot be read, and is renamed or deleted before the backup ends | exit 3, "permission denied" or the like for the old path | never excused as deleted |
+| A file vanishes just before restic opens it | exit 3, the message ends with the path and "no such file or directory". Without a message if it was gone a moment earlier | excused if it is still gone. The same words after another path can be about the repository. Rarely, the message is `xattr.get`, the path and the name of an attribute: not excused, which is the safe side |
 | A file changes while it is read | saved as a mixture, no message | check disk images and the like, say so for the rest in [limits.md](limits.md) |
 
 A disk mounted normally under `/Volumes` is safe from the second row: restic exits with 1.
@@ -39,13 +42,22 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - An unchanged backup of 200,000 small files took 6.6 s and added 4 to 12 KB.
 - An interrupted first backup leaves no snapshot: everything is read again, and nearly all of it stored
   again if it ran for less than about 10 minutes.
+- If SIGINT comes when `backup` has saved its snapshot but not yet ended, it can exit with 130 although it has printed
+  the summary and the snapshot is there (6 of 40 tries, tested on 2026-12-29).
 - restic never returns to a file after reporting it as finished.
 - If an unchanged file can no longer be opened, `backup` says "incomplete metadata" and exits with 3, but
   the snapshot has the contents from the parent.
 - A full disk makes the backup fail with "no space left on device", but sometimes with "unable to save
   snapshot: … no such file or directory" for a temporary file instead. On APFS there may then be no room for
-  the lock that `prune` needs. The message is the same if the disk with `TMPDIR` is full, where restic
+  the lock that `prune` needs. If other files take the last byte of an HFS+ disk, even `check` ends after 0.2 seconds
+  with "unable to create lock in backend: open …/locks/…: no space left on device". On APFS, this
+  happens too, but there sometimes still is room for the lock. macOS can report some MB as free on such an APFS disk,
+  so the free space does not show that it is full. The message is the same if the disk with `TMPDIR` is full, where restic
   writes temporary files.
+- Without a connection, ssh says "Connection refused", "Operation timed out" or "Could not resolve hostname" after
+  "ssh: ", and S3 says "dial tcp". With wrong access keys, S3 storage says "The Access Key Id you provided does not
+  exist" or "The request signature we calculated does not match". `KnownCause` relies on these words. (Tested with
+  `rclone serve s3`. Untested: the words of real providers.)
 - On a read-only disk, restic tries for up to 15 minutes to create its lock. `--no-lock` avoids that.
 - `ls`, `snapshots` and `restore` with `--no-lock` work while another restic holds an exclusive lock, and change nothing
   in the repository. Without the option, `restore` tries for many minutes to create its lock on a server that only
@@ -71,7 +83,6 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 - `restic ls --json` shows the size and times of a file, noted before restic reads it. With paths, also
   of files, it shows only those that exist. It compares every file with every path: for 200,000 files in
   one folder, 20 paths took 5 s, 500 took 113 s, and the whole list 2 s.
-
 - `restic find --json` with a full path only opens the folders on the way to it. With 300 backups of 20,000 files on
   the internal disk it took 1.1 s, also without a cache, and 0.6 s for 50 of them. With only a name it took 27 s.
   `ls` for one folder takes 0.55 s for each backup. Untested: a server.

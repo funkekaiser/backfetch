@@ -85,6 +85,10 @@ private struct MissedRow: View {
                     Text(settings.mac.short(item.path)).textStyle(.strong)
                     Text(settings.mac.short(item.explanation)).textStyle(.small)
                         .foregroundStyle(Palette.secondaryText)
+                    if let details = item.details {
+                        Text("Details: \(settings.mac.short(details))").textStyle(.small)
+                            .foregroundStyle(Palette.secondaryText)
+                    }
                 }
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)

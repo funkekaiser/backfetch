@@ -1,3 +1,4 @@
+import BackfetchCore
 import SwiftUI
 
 /// A thin line between two things.
@@ -177,19 +178,46 @@ struct WarningSign: View {
 
 /// Says that something went wrong. With a symbol, so that it does not depend on the colour.
 struct ProblemText: View {
-    var text: String
+    var problem: Explanation
+    /// Nil until the user clicks.
+    @State private var showsDetails: Bool?
+    @Environment(\.showsProblemDetails) private var showsAtOnce
 
-    init(_ text: String) { self.text = text }
+    init(_ problem: Explanation) { self.problem = problem }
+
+    init(_ text: String) { problem = Explanation(text) }
+
+    private var isOpen: Bool { showsDetails ?? showsAtOnce }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            WarningSign().frame(width: 17, height: 21)
-            Text(text).textStyle(.body).textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                WarningSign().frame(width: 17, height: 21)
+                Text(problem.words).textStyle(.body).textSelection(.enabled)
+            }
+            .foregroundStyle(Palette.warning)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Problem: \(problem.words)")
+            if let details = problem.details {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button(isOpen ? "Hide Details" : "Show Details") { showsDetails = !isOpen }
+                        .buttonStyle(.textLink)
+                    if isOpen {
+                        Text(details).textStyle(.small).textSelection(.enabled)
+                            .foregroundStyle(Palette.secondaryText)
+                    }
+                }
+                .padding(.leading, 27)
+            }
         }
-        .foregroundStyle(Palette.warning)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Problem: \(text)")
+        // Another problem in the same place begins closed.
+        .onChange(of: problem) { showsDetails = nil }
     }
+}
+
+extension EnvironmentValues {
+    /// Whether a ``ProblemText`` begins with its details. Only for pictures.
+    @Entry var showsProblemDetails = false
 }
 
 /// Something takes a moment, and nobody knows how long. Needs an `accessibilityLabel`.

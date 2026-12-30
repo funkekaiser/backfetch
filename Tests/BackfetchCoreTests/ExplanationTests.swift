@@ -90,6 +90,17 @@ struct ExplanationTests {
                 "Enter both keys again: if this location is set up already, click it in Settings."))
     }
 
+    /// Setup shows the line with our key, and the page of a location that is there already does not. Without it, nobody can
+    /// do what the message asks for.
+    @Test func aRefusedKeySaysWhereToFindTheLine() {
+        let way = "click + under “Backup locations” in Settings"
+        #expect(KnownCause.sshKeyRefused.words.contains(way))
+        let key = DefaultExclusion.all(home: "/h").first {
+            $0.exclusion.rawValue.hasSuffix("id_backfetch")
+        }
+        #expect(key?.reason.contains(way) == true)
+    }
+
     /// The first paragraph is for the menu and has all that is important.
     @Test func whatTheMenuSaysIsShort() {
         let full = [FullDisk.backupDisk, .mac]

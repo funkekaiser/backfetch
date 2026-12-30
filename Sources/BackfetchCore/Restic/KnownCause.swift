@@ -59,7 +59,9 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
         case .sshKeyRefused:
             "The server does not accept the SSH key of Backfetch. \(Explanation.noHarm) Check the "
                 + "user name, and that the line with the key of Backfetch is in the file “authorized_keys” on the "
-                + "server or on the page of your provider."
+                + "server or on the page of your provider.\n\n"
+                + "To see that line, click + under “Backup locations” in Settings, choose “Server (SFTP)”, enter the "
+                + "details of this server and click “Connect”. Then close that window."
         case .otherServerKey:
             "The server shows another key than before, so Backfetch did not connect. \(Explanation.noHarm) "
                 + "Ask whoever runs the server: it was set up anew, or somebody else is in its place.\n\n"

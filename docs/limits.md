@@ -139,4 +139,4 @@ These places in the home folder are left out with either choice, "My files" or "
 | `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
 | `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
 | `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |
-| `Library/Application Support/Backfetch/id_backfetch` | The key with which Backfetch logs in to your server. If it is gone, Backfetch makes a new one, which you then have to add to the server |
+| `Library/Application Support/Backfetch/id_backfetch` | The key with which Backfetch logs in to your server. If it is gone, click + under "Backup locations" in Settings and connect to the server there. Backfetch then shows a new one, which you have to add to the server |

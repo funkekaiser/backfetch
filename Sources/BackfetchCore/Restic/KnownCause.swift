@@ -2,6 +2,9 @@
 public enum KnownCause: Equatable, Sendable, CaseIterable {
     /// The address is not found, or nobody answers there.
     case noConnection
+    /// The connection to a server ended before anything was read or saved. ssh knows why, but restic often ends before
+    /// it has passed that on.
+    case noSession
     /// The server does not know our SSH key.
     case sshKeyRefused
     /// The server has another key than the one that the user has confirmed.
@@ -37,6 +40,8 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
             || reason.contains(#/ssh: connect to host .+ port \d+: /#)
         {
             self = .noConnection
+        } else if says("unable to start the sftp session") {
+            self = .noSession
         } else {
             return nil
         }
@@ -48,6 +53,9 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
         case .noConnection:
             "Backfetch cannot reach this backup location. \(Explanation.noHarm) Check that this Mac "
                 + "is online, that the server is switched on and that its address is still right, then try again."
+        case .noSession:
+            "Backfetch could not connect to the server. \(Explanation.noHarm) Check that this Mac is online, that the "
+                + "server is switched on, and that it still accepts the SSH key of Backfetch, then try again."
         case .sshKeyRefused:
             "The server does not accept the SSH key of Backfetch. \(Explanation.noHarm) Check the "
                 + "user name, and that the line with the key of Backfetch is in the file “authorized_keys” on the "

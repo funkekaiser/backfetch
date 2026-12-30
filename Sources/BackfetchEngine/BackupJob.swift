@@ -127,7 +127,7 @@ public struct BackupJob: Sendable {
         guard stop.now() == hotspot else { return false }
         if why.words == hotspot { return true }
         guard let details = why.details else { return false }
-        return [nil, .noConnection].contains(KnownCause(in: details))
+        return [nil, .noConnection, .noSession].contains(KnownCause(in: details))
     }
 
     /// As the settings are now. The user can have changed them during the wait.

@@ -32,6 +32,12 @@ struct ExplanationTests {
                 "Get \"https://s3.example.com\": dial tcp: lookup s3.example.com: no such host",
                 .noConnection
             ),
+            (
+                "Fatal: unable to open repository at sftp://me@127.0.0.1:1/a: unable to start the sftp session, "
+                    + "error: error receiving version packet from server: server unexpectedly closed connection: "
+                    + "unexpected EOF",
+                .noSession
+            ),
             ("user@example.org: Permission denied (publickey).", .sshKeyRefused),
             ("user@example.org: Permission denied (publickey,password).", .sshKeyRefused),
             ("Host key verification failed.", .otherServerKey),

@@ -171,7 +171,8 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
 ## Destinations
 
 - **SFTP:** every failure is exit 1 with the same general message. The reason is in the stderr lines that
-  start with `subprocess ssh:`, but restic often exits before it has passed them all on. `ssh -F` still
+  start with `subprocess ssh:`, but restic often exits before it has passed them all on (seen in 2 of 6 tries with a refused
+  connection). Then only "unable to start the sftp session" is left. `ssh -F` still
   uses the user's SSH agent unless the config says `IdentitiesOnly yes`. restic looks for `ssh` in
   `PATH`. ssh reads its configuration file again for every command, and a `ProxyCommand` in it can run
   any program, so we pass all settings as arguments.

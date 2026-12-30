@@ -42,7 +42,8 @@ struct RealProgramTests {
             Issue.record("it did not try")
             return
         }
-        #expect(KnownCause(in: details) == .noConnection, "\(details)")
+        // restic does not always pass on what ssh says.
+        #expect([.noConnection, .noSession].contains(KnownCause(in: details)), "\(details)")
     }
 
     @Test func backUpChangeBackUpAndRestore() async throws {

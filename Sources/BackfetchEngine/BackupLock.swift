@@ -13,7 +13,7 @@ public enum BackupLock {
         }
     }
 
-    static let lockFile = "backup.lock"
+    package static let lockFile = "backup.lock"
     static let turnFile = "turn.lock"
     /// How often a waiting backup tries again, in seconds.
     private static let pause = 0.5

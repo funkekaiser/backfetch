@@ -21,6 +21,7 @@ Arrows point down only. SwiftPM enforces this, because each target lists what it
 | `BackfetchEngine` | running restic, scanning for iCloud-only files and evicting them, Keychain, finding volumes, SSH keys, config and status files, setup, launchd, one backup from start to end, looking into backups | print, or know about a user interface |
 | `Backfetch` | the app: `Window/`, `Job/` and `Terminal/`, one folder for each way to start it. | contain backup logic |
 | `TryShare` | a small program for [trying a real server](try-share.md) with shared folders. In no release | be used by the others |
+| `BackfetchTestSupport` | what the tests of the engine and of the app share, in `Tests/` | be used by anything but tests |
 
 To evict a file means to remove its local copy. The file itself stays in iCloud.
 
@@ -380,7 +381,7 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | Shared folders are connected with NetFS, not with `mount_smbfs` | that needs the password as an argument, and prints it in an error |
 | Every use of a shared folder has a connection of its own | Finder's can be ejected at any time, and one that a server crash has broken stays broken |
 | The name of the folder for the connections contains the ID of the present start of the Mac | it shows what is from before a restart without a clock, and nothing from then can still be running |
-| `package` for what only `TryShare` needs from the engine | it is no part of what the app uses |
+| `package` for what only `TryShare` or `BackfetchTestSupport` needs from the engine | it is no part of what the app uses |
 
 Add a row for every library, and for a choice that affects several files and would otherwise puzzle the next reader. The
 reason for anything else belongs in a comment at the code.

@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import IOKit.pwr_mgt
 import Synchronization
@@ -47,14 +48,12 @@ struct LiveBackendTests {
         try test.store.write(progress, to: FileName.progress)
         #expect(try await destination.situation() == .idle(status))
 
-        let descriptor = open(
-            test.store.folder.appending(path: BackupLock.lockFile).path, O_RDWR | O_CLOEXEC)
-        defer { close(descriptor) }
-        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
-        #expect(try await destination.situation() == .running(progress, status))
-        try Data("damaged".utf8).write(
-            to: test.store.folder.appending(path: FileName.progress))
-        #expect(try await destination.situation() == .running(nil, status))
+        try await BackupLock.held(in: test.store) {
+            #expect(try await destination.situation() == .running(progress, status))
+            try Data("damaged".utf8).write(
+                to: test.store.folder.appending(path: FileName.progress))
+            #expect(try await destination.situation() == .running(nil, status))
+        }
     }
 
     /// A crash or a power cut in the middle of a backup that had its turn after a wait. It no longer waits.
@@ -119,13 +118,9 @@ struct LiveBackendTests {
             try test.saved.save(settings)
             let store = try test.saved.createStore(of: new.id)
             try store.write(BackupProgress(phase: .waiting), to: FileName.progress)
-            let lock = store.folder.appending(path: BackupLock.lockFile).path
-            let descriptor = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-            defer { close(descriptor) }
-            try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
-            // A program that is just being started somewhere else has a copy of the descriptor for a moment.
-            defer { flock(descriptor, LOCK_UN) }
-            let situation = try await backend.destination(new.id).situation()
+            let situation = try await BackupLock.held(in: store) {
+                try await backend.destination(new.id).situation()
+            }
             #expect(situation.isWaiting && situation.needsAttention(now: .now) == isOverdue)
         }
     }
@@ -442,7 +437,7 @@ struct LiveBackendTests {
         #expect(try BackupRequest.take(from: test.store))
         #expect(try !BackupRequest.take(from: test.store))
 
-        try await BackupLock.running(in: test.store) { try await destination.backUpNow() }
+        try await BackupLock.held(in: test.store) { try await destination.backUpNow() }
         #expect(!isRequested)
         #expect(try test.scratch.calls(of: "kickstart") == 1)
     }
@@ -566,18 +561,5 @@ struct LiveBackendTests {
         changed.destination = .folder(try .init(volume: UUID(), path: "repo"))
         try test.save(changed)
         await #expect(throws: DestinationNotConnected()) { try await destination.snapshots() }
-    }
-}
-
-extension BackupLock {
-    /// Holds the lock as another program would.
-    static func running(in store: JSONStore, _ body: () async throws -> Void) async throws {
-        let descriptor = open(
-            store.folder.appending(path: lockFile).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        defer { close(descriptor) }
-        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
-        // As in `run`: another test that is just starting a process has a copy of the descriptor.
-        defer { flock(descriptor, LOCK_UN) }
-        try await body()
     }
 }

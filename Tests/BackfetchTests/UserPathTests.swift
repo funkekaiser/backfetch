@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Testing
 
@@ -515,20 +516,5 @@ struct UserPathTests {
         #expect(app.title == "Backed up" && !app.needsAttention && !app.needsSetup)
         #expect(try await app.one.backend.snapshots().count == 1)
         #expect(try await backend.openExisting(.folder(old), key: key).snapshots().count == 1)
-    }
-}
-
-extension BackupLock {
-    /// Holds the lock as another program would.
-    fileprivate static func held(
-        in store: JSONStore, _ body: @MainActor () async throws -> Void
-    ) async throws {
-        let file = store.folder.appending(path: lockFile).path
-        let descriptor = open(file, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        defer { close(descriptor) }
-        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
-        // A program that is just being started somewhere else has a copy of the descriptor for a moment.
-        defer { flock(descriptor, LOCK_UN) }
-        try await body()
     }
 }

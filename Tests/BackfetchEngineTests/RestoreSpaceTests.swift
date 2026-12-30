@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -68,7 +69,7 @@ struct RestoreSpaceTests {
         let (disk, id) = try backUpToDisk()
         try fillDisk(with: scratch.path(of: "repo/other files"))
         let destination = try destination()
-        try await BackupLock.running(in: test.store) {
+        try await BackupLock.held(in: test.store) {
             await #expect(throws: RestoreError.backupRunning) {
                 try await destination.restore([test.source], from: id, into: target) { _ in }
             }

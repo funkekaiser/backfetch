@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Testing
 
@@ -185,18 +186,5 @@ struct BrowsingTests {
         try Data("decrypted".utf8).write(to: old.appending(path: "file"))
         await backend.removeOldVolumes()
         #expect(try FileManager.default.contentsOfDirectory(atPath: backend.volumes.path) == [])
-    }
-}
-
-extension BackupLock {
-    /// While another program has the lock, as during a backup.
-    fileprivate static func held<Result>(
-        in store: JSONStore, _ body: () async throws -> Result
-    ) async throws -> Result {
-        let descriptor = open(
-            store.folder.appending(path: lockFile).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        defer { close(descriptor) }
-        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
-        return try await body()
     }
 }

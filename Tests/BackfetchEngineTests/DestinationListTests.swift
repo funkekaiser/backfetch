@@ -1,4 +1,5 @@
 import BackfetchCore
+import BackfetchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -322,7 +323,7 @@ struct DestinationListTests {
             await #expect(throws: LaunchProblem.self) { try await open().remove(id) }
             try refuse("bootout", id, false)
         case .whileItStillRuns:
-            try await BackupLock.running(in: fixture.saved.createStore(of: id)) {
+            try await BackupLock.held(in: fixture.saved.createStore(of: id)) {
                 await #expect(throws: BackupLock.Busy.self) { try await open().remove(id) }
             }
         case .never: break
@@ -551,7 +552,7 @@ struct DestinationListTests {
         #expect(try stores.map { try BackupRequest.take(from: $0) } == [false, true, false])
         #expect(try calls("kickstart") == ["kickstart \(label(ids[1]))"])
         // While one has a backup, another can be asked for one, and be stopped.
-        try await BackupLock.running(in: stores[0]) {
+        try await BackupLock.held(in: stores[0]) {
             #expect(try await open().destination(ids[0]).situation() == .running(nil, Status()))
             #expect(try await open().destination(ids[1]).situation() == .idle(Status()))
             try await open().destination(ids[1]).backUpNow()

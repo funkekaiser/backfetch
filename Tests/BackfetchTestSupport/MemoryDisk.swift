@@ -41,11 +41,11 @@ package final class MemoryDisk: Sendable {
     /// Makes an empty one and returns its device.
     package static func attach(megabytes: Int) throws -> String {
         // In blocks of 512 bytes.
-        let output = try patiently {
+        let answer = try patiently {
             try output(of: "/usr/bin/hdiutil", ["attach", "-nomount", "ram://\(megabytes * 2000)"])
         }
-        guard let device = output.firstMatch(of: /\/dev\/disk\d+/) else {
-            throw ProgramFailure(output)
+        guard let device = answer.firstMatch(of: /\/dev\/disk\d+/) else {
+            throw ProgramFailure(answer)
         }
         return String(device.output)
     }

@@ -857,6 +857,15 @@ struct VolumeTests {
         #expect(jobs.lock.withLock { !hasFailed() })
     }
 
+    /// Whoever reads "no backups yet" does not look for damage.
+    @Test func onlyDamagedBackupsAreNotTheSameAsNone() async throws {
+        let backups = try MadeUpBackups()
+        let file = backups.scratch.url.appending(path: "repo/snapshots/\(try backups.backUp())")
+        try FileManager.default.removeItem(at: file)
+        try Data("damaged".utf8).write(to: file)
+        await #expect(throws: UnreadableBackups(others: [])) { try await backups.volume().start() }
+    }
+
     @Test func withoutBackupsOrDiskThereIsAnAnswer() async throws {
         let backups = try MadeUpBackups()
         await #expect(throws: NoBackupsYet()) { try await backups.volume().start() }

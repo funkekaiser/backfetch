@@ -141,7 +141,7 @@ final class DestinationModel: Identifiable {
     var isQuiet: Bool {
         // A state that cannot be read is news all the same.
         let isOldNews = beforeTurnedOn != nil && jobProblem == nil && state.status != nil
-        return wasStopped || isOldNews || switching == .removal
+        return isOnlyStopped || isOldNews || switching == .removal
     }
 
     // MARK: What the user can do
@@ -284,9 +284,15 @@ final class DestinationModel: Identifiable {
         }
     }
 
-    private var wasStopped: Bool {
+    /// Whether the user has stopped the last backup.
+    var wasStopped: Bool {
         guard let stopped, let status = state.status else { return false }
         return status.lastAttempt?.start == stopped.lastAttempt
+    }
+
+    /// Whether that is all there is to say. It hides no other problem, or nobody would hear that no backups start any more.
+    private var isOnlyStopped: Bool {
+        wasStopped && jobProblem == nil && state.status?.hasLastingProblem(now: now) == false
     }
 
     // MARK: Words
@@ -295,8 +301,7 @@ final class DestinationModel: Identifiable {
     var shown: State {
         guard case .known(.idle(let status)) = state else { return state }
         if case .start = request { return .known(.running(nil, status)) }
-        let isCalm = wasStopped && !status.hasLastingProblem(now: now)
-        return isCalm ? .known(.stopped(status)) : state
+        return isOnlyStopped ? .known(.stopped(status)) : state
     }
 
     /// The state in very few words.

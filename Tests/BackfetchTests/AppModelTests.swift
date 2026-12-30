@@ -255,6 +255,66 @@ struct AppModelTests {
         #expect(late.needsAttention && late.title == "Needs your attention")
     }
 
+    /// The silence after a stop is only about the stop. Without a new backup, it would never end.
+    @Test(arguments: [nil, TestBackend.Failure()])
+    func afterAStopItIsSaidThatNoBackupsStart(jobProblem: TestBackend.Failure?) async {
+        var (time, uptime) = (now, 1000.0)
+        let complete = (now - 7200, Status.Outcome.complete(vanished: []))
+        await backend.set(.running(nil, .after(complete)))
+        let model = AppModel(backend: backend, mac: mac, clock: { time }, uptime: { uptime })
+        await model.refresh()
+        await model.one.stop()
+        await backend.set(.idle(.after(complete, (now - 60, .stopped))))
+        await model.refresh()
+        await backend.set(jobProblem: jobProblem)
+        #expect(mac.notices.isEmpty && !model.needsAttention)
+        var notices: [Int] = []
+        for _ in 0..<72 {
+            time += 3600
+            uptime += 3600
+            await model.repairJobs()
+            notices.append(mac.notices.count)
+        }
+        #expect(model.needsAttention)
+        // At once if the reason is known, else as soon as the silence is too long, and then once a day.
+        #expect(notices[0] == (jobProblem == nil ? 0 : 1) && notices[3] == 1)
+        #expect(notices[23] == 1 && notices.last == 3)
+        let notice = mac.notices.first
+        #expect(notice?.title == "Backfetch needs your attention")
+        #expect(notice?.text.contains("starts the next one") == false)
+        #expect(notice?.text.hasSuffix("The last backup was stopped.") == true)
+    }
+
+    /// Nor does it hide that the last complete backup gets too old. A stop during damage that is known is no news.
+    @Test func afterAStopLastingProblemsAreSaid() async {
+        var time = now
+        let complete = (now - 7200, Status.Outcome.complete(vanished: []))
+        await backend.set(.running(nil, .after(complete)))
+        let model = AppModel(
+            backend: backend, mac: mac, clock: { time }, uptime: { 1000 })
+        await model.refresh()
+        await model.one.stop()
+        await backend.set(.idle(.after(complete, (now - 60, .stopped))))
+        await model.refresh()
+        time += 6 * 86_400
+        await model.refresh()
+        #expect(mac.notices.isEmpty)
+        time += 86_400
+        await model.refresh()
+        #expect(mac.notices.count == 1)
+
+        var damaged = Status.after((time - 60, .complete(vanished: [])))
+        damaged.damage = "Data is gone."
+        await backend.set(.running(nil, damaged))
+        await model.refresh()
+        #expect(mac.notices.count == 2)
+        await model.one.stop()
+        damaged.record(.init(start: time, end: time, outcome: .stopped))
+        await backend.set(.idle(damaged))
+        await model.refresh()
+        #expect(mac.notices.count == 2)
+    }
+
     /// It can fail for another reason just before the stop comes.
     @Test func stoppingHidesNoRealFailure() async {
         let complete = (now - 7200, Status.Outcome.complete(vanished: []))

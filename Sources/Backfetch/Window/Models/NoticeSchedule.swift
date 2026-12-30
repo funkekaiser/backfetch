@@ -62,25 +62,28 @@ struct NoticeSchedule {
         ///   - name: nil if there is only one.
         ///   - state: nil if what is wrong there is no news.
         ///   - jobProblem: why macOS may not start its backups.
+        ///   - wasStoppedByUser: whether the user has stopped the last backup. Only the rest is news then.
         init(
             id: UUID, name: String? = nil, state: DestinationModel.State?,
-            jobProblem: Explanation? = nil, now: Date
+            jobProblem: Explanation? = nil, wasStoppedByUser: Bool = false, now: Date
         ) {
             self.id = id
             self.name = name
-            guard let state, let found = NoticeSchedule.problems(in: state, now: now) else {
+            guard let state, var found = NoticeSchedule.problems(in: state, now: now) else {
                 return
             }
+            if wasStoppedByUser { found.remove(.failed) }
             let all = found.union(NoticeSchedule.tooOld(state, now: now))
                 .union(jobProblem == nil ? [] : [.jobProblem])
             // Waiting does not solve what went wrong before. Forgotten, it would be news again after each wait.
             let isUnsolved = state.status?.hasProblemBeforeWait == true && !state.isTurnedOff
             problems = all.isEmpty && isUnsolved ? nil : all
-            describe(state, jobProblem, now)
+            describe(state, jobProblem, wasStoppedByUser, now)
         }
 
         private mutating func describe(
-            _ state: DestinationModel.State, _ jobProblem: Explanation?, _ now: Date
+            _ state: DestinationModel.State, _ jobProblem: Explanation?,
+            _ wasStoppedByUser: Bool, _ now: Date
         ) {
             if state.isTurnedOff {
                 text = jobProblem?.brief ?? ""
@@ -92,7 +95,8 @@ struct NoticeSchedule {
             }
             switch status.decisiveOutcome {
             case .stopped where status.damage == nil:
-                title = "Your backup was interrupted"
+                // Otherwise something else is the problem.
+                if !wasStoppedByUser, jobProblem == nil { title = "Your backup was interrupted" }
             case .failed where status.damage == nil: title = "Your backup failed"
             case .incomplete where status.damage == nil: title = "Your backup is incomplete"
             default: title = status.problemTitle(now: now) ?? title

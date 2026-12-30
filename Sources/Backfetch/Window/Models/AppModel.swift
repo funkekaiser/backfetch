@@ -198,7 +198,8 @@ final class AppModel {
                     id: destination.id, name: hasSeveral ? destination.name : nil,
                     state: destination.isQuiet ? nil : destination.shown,
                     jobProblem: destination.jobProblem == sharedProblem
-                        ? nil : destination.jobProblem, now: now)
+                        ? nil : destination.jobProblem,
+                    wasStoppedByUser: destination.wasStopped, now: now)
             }
     }
 

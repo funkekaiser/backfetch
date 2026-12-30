@@ -132,8 +132,7 @@ public struct BackupJob: Sendable {
 
     /// As the settings are now. The user can have changed them during the wait.
     private func configuration() throws -> Configuration {
-        guard let settings = try saved.current() else { throw NotSetUp() }
-        guard let destination = settings[id: id] else { throw UnknownDestination() }
+        let (settings, destination) = try saved.listed(id)
         // In case launchd still has the job.
         if settings.isTurnedOff == true { throw TurnedOff() }
         return settings.configuration(for: destination)

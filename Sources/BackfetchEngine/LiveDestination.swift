@@ -11,13 +11,6 @@ public struct LiveDestination: DestinationBackend {
     /// Its folder, with the status and the lock. It may not be there yet.
     public var store: JSONStore { saved.store(of: id) }
 
-    /// The settings and the entry in the list. Throws if it is not there.
-    private func current() throws -> (BackupSettings, SavedDestination) {
-        guard let settings = try saved.current() else { throw NotSetUp() }
-        guard let destination = settings[id: id] else { throw UnknownDestination() }
-        return (settings, destination)
-    }
-
     // MARK: - Backups
 
     /// See ``DestinationBackend/situation()``.
@@ -55,7 +48,7 @@ public struct LiveDestination: DestinationBackend {
     public func backUpNow() async throws {
         try await onOwnThread { _ in
             try SavedSettings.changing.withLock { _ in
-                if try current().0.isTurnedOff == true { throw TurnedOff() }
+                if try saved.listed(id).0.isTurnedOff == true { throw TurnedOff() }
                 try startBackup()
             }
         }
@@ -107,7 +100,7 @@ public struct LiveDestination: DestinationBackend {
 
     /// See ``DestinationBackend/recoverySheet()``.
     public func recoverySheet() async throws -> RecoverySheet {
-        let sheet = try await backend.setup.recoverySheet(for: current().1)
+        let sheet = try await backend.setup.recoverySheet(for: saved.listed(id).1)
         backend.beginYear()
         return sheet
     }
@@ -121,7 +114,7 @@ public struct LiveDestination: DestinationBackend {
 
     /// See ``DestinationBackend/mountBackups()``.
     public func mountBackups() async throws -> any MountedBackups {
-        let name = try current().1.name
+        let name = try saved.listed(id).1.name
         do {
             let backups = try backups()
             let repository = try await backups.withRepository { $0 }
@@ -194,7 +187,7 @@ public struct LiveDestination: DestinationBackend {
 
     private func backups() throws -> OpenedBackups {
         // First, so that no folder is made for one that is not in the list.
-        let (settings, destination) = try current()
+        let (settings, destination) = try saved.listed(id)
         return OpenedBackups(
             connection: try saved.connection(
                 to: id, secrets: backend.secrets, restic: backend.restic,

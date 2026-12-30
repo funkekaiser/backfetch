@@ -40,6 +40,13 @@ struct SavedSettings: Sendable {
         return nil
     }
 
+    /// The settings and an entry in the list. Throws if it is not there.
+    func listed(_ id: UUID) throws -> (BackupSettings, SavedDestination) {
+        guard let settings = try current() else { throw NotSetUp() }
+        guard let destination = settings[id: id] else { throw UnknownDestination() }
+        return (settings, destination)
+    }
+
     /// Changes only what `change` changes, in the settings as they are now.
     func change(_ change: (inout BackupSettings) throws -> Void) throws {
         try Self.changing.withLock { _ in

@@ -273,7 +273,7 @@ public final class Setup: Sendable {
     /// See ``DestinationBackend/enterKeysAgain(_:s3Keys:)``.
     func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?, for id: UUID) async throws {
         try await onOwnThread { shouldStop in
-            let (settings, destination) = try self.listed(id)
+            let (settings, destination) = try self.saved.listed(id)
             var typed: [String: String] = [:]
             if let key { typed[SecretName.recoveryKey] = key.text }
             if case .s3 = destination.destination, let s3Keys {
@@ -288,7 +288,7 @@ public final class Setup: Sendable {
             else { throw DestinationNotConnected() }
             try SavedSettings.changing.withLock { _ in
                 // The destination can have been removed meanwhile.
-                _ = try self.listed(id)
+                _ = try self.saved.listed(id)
                 for (name, secret) in typed {
                     // Backups to other destinations may be reading it at this moment.
                     if (try? secrets.secret(for: name)) == secret { continue }
@@ -298,12 +298,6 @@ public final class Setup: Sendable {
                 }
             }
         }
-    }
-
-    private func listed(_ id: UUID) throws -> (BackupSettings, SavedDestination) {
-        guard let settings = try saved.current() else { throw NotSetUp() }
-        guard let destination = settings[id: id] else { throw UnknownDestination() }
-        return (settings, destination)
     }
 
     // MARK: - Backups that exist already

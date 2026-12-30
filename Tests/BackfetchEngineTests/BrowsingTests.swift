@@ -16,14 +16,7 @@ struct BrowsingTests {
 
     init() throws {
         test = try BackupJobTests()
-        var backend = LiveBackend(
-            root: test.root, secrets: test.secrets, restic: test.job.restic,
-            cacheDirectory: test.job.cacheDirectory,
-            launchJobs: LaunchJobs(
-                program: try test.scratch.fakeApp(),
-                folder: test.scratch.url.appending(path: "LaunchAgents"),
-                launchctl: try test.scratch.fakeRestic("exit 0").executable),
-            home: test.source, confirmOwner: {})
+        var backend = try test.backend()
         roomy = try Scratch(isOnStartupDisk: true)
         backend.volumes = roomy.url.appending(path: "volumes")
         backend.hidesVolumes = true

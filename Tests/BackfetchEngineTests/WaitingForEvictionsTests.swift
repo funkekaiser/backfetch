@@ -27,9 +27,7 @@ extension BackupJobTests {
             if [ -e '\(ended)' ] && [ ! -e '\(evicted)' ]; then touch '\(early)'; fi
             """)
         job.iCloud = .standIn
-        // Nothing has this flag, so the file looks as if it had just been downloaded.
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { _ in
+        job.eviction = .standIn { _ in
             // Still busy when restic has long ended. On a slow Mac, a mistake could go unnoticed, but nothing fails
             // that is right.
             for _ in 0..<300 where access(ended, F_OK) != 0 { usleep(100_000) }

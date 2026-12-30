@@ -178,8 +178,7 @@ extension BackupJobTests {
         let evicted = Mutex<[String]>([])
         var job = job
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { url in evicted.withLock { $0.append(url.path) } }
+        job.eviction = .standIn { url in evicted.withLock { $0.append(url.path) } }
         for _ in 1...2 {
             #expect(try job.run().lastAttempt?.outcome == .incomplete(missed: []))
         }

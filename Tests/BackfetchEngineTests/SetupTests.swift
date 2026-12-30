@@ -13,9 +13,11 @@ final class SetupFixture: Sendable {
     let secrets = LockableSecretStore()
     let store: JSONStore
     let disk: URL
+    let launchd: FakeLaunchd
 
     init() throws {
         scratch = try Scratch()
+        launchd = try FakeLaunchd(in: scratch)
         store = try JSONStore(folder: scratch.url.appending(path: "app"))
         disk = scratch.url.appending(path: "disk")
         for folder in ["disk", "home/Library"] {
@@ -39,6 +41,14 @@ final class SetupFixture: Sendable {
             cacheDirectory: scratch.url.appending(path: "cache"),
             home: scratch.path(of: "home"), questions: questions, limit: limit,
             refuseDiskInUse: allowsAnyDisk ? { @Sendable _ in } : nil, confirmOwner: confirmOwner)
+    }
+
+    /// The app with this setup, also as after a new start.
+    func backend(setup: Setup? = nil) -> LiveBackend {
+        LiveBackend(
+            root: store, secrets: secrets, restic: scratch.restic().executable,
+            cacheDirectory: scratch.url.appending(path: "cache"), launchJobs: launchd.jobs,
+            home: scratch.path(of: "home"), setup: setup ?? self.setup())
     }
 
     var savedKey: RecoveryKey {

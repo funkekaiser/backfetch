@@ -309,10 +309,8 @@ extension BackupJobTests {
     @Test func aStopDoesNotWaitForEvictions() throws {
         let paths = (0..<20).map { "file \($0)" }
         for path in paths { try scratch.createICloudOnlyFile(path) }
-        var eviction = Eviction()
-        eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
         let end = DispatchSemaphore(value: 0)
-        eviction.evict = { _ in
+        let eviction = Eviction.standIn { _ in
             end.wait()
             end.signal()
         }

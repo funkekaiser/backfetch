@@ -12,6 +12,16 @@ extension FileSystem {
     static let standIn = FileSystem(iCloudOnlyFlag: iCloudStandInFlag)
 }
 
+extension Eviction {
+    /// Every file looks as if it had just been downloaded, because nothing has the flag that this one looks for.
+    static func standIn(_ evict: @escaping @Sendable (URL) throws -> Void = { _ in }) -> Self {
+        var eviction = Self()
+        eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
+        eviction.evict = evict
+        return eviction
+    }
+}
+
 extension Scratch {
     /// Creates a file whose name keeps exactly these bytes. Foundation would change umlauts.
     func createICloudOnlyFile(_ path: String) throws {

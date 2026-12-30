@@ -16,15 +16,7 @@ struct RestoreSpaceTests {
     init() throws { test = try BackupJobTests() }
 
     private func destination(restic: URL? = nil) throws -> LiveDestination {
-        LiveBackend(
-            root: test.root, secrets: test.secrets, restic: restic ?? test.job.restic,
-            cacheDirectory: test.job.cacheDirectory,
-            // Never the real one.
-            launchJobs: LaunchJobs(
-                program: try scratch.fakeApp(), folder: scratch.url.appending(path: "LaunchAgents"),
-                launchctl: URL(filePath: "/usr/bin/false")),
-            home: test.source, confirmOwner: {}
-        ).live(test.id)
+        try test.backend(restic: restic).live(test.id)
     }
 
     // MARK: - From a full disk

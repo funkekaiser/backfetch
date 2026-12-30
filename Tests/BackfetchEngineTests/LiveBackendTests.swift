@@ -11,23 +11,15 @@ import Testing
 struct LiveBackendTests {
     private let test: BackupJobTests
     private let backend: LiveBackend
+    private let launchd: FakeLaunchd
     /// The only one.
     private var destination: any DestinationBackend { backend.destination(test.id) }
     private var label: String { "app.backfetch.job.\(test.id.uuidString)" }
 
     init() throws {
         test = try BackupJobTests()
-        let scratch = test.scratch
-        // Notes what it is asked for, and does nothing.
-        let launchctl = try scratch.fakeRestic("echo $1 >>'\(scratch.path(of: "calls"))'")
-            .executable
-        backend = LiveBackend(
-            root: test.root, secrets: test.secrets, restic: test.job.restic,
-            cacheDirectory: test.job.cacheDirectory,
-            launchJobs: LaunchJobs(
-                program: try scratch.fakeApp(),
-                folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
-            home: test.source, confirmOwner: {})
+        launchd = try FakeLaunchd(in: test.scratch)
+        backend = try test.backend(launchd: launchd)
     }
 
     private var isRequested: Bool {
@@ -153,92 +145,67 @@ struct LiveBackendTests {
     /// The settings are saved by then, so setup cannot be done again.
     @Test func ifTheJobCannotBeInstalledTheNextStartOfTheAppRepairsIt() async throws {
         let fixture = try SetupFixture()
-        let scratch = fixture.scratch
-        let isBroken = scratch.path(of: "broken")
-        // Knows the job once it was installed.
-        let launchctl = try scratch.fakeRestic(
-            """
-            cd '\(scratch.url.path)'; echo $1 >>calls
-            case $1 in
-              print) [ -f loaded ] || exit 113 ;;
-              bootstrap) [ ! -f broken ] || exit 5; touch loaded ;;
-            esac
-            """
-        ).executable
-        try scratch.write("", to: "broken")
-        let app = try scratch.fakeApp()
-        func openApp() -> LiveBackend {
-            LiveBackend(
-                root: fixture.store, secrets: fixture.secrets, restic: scratch.restic().executable,
-                cacheDirectory: scratch.url.appending(path: "cache"),
-                launchJobs: LaunchJobs(
-                    program: app,
-                    folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
-                home: scratch.path(of: "home"), setup: fixture.setup())
-        }
+        let (scratch, launchd) = (fixture.scratch, fixture.launchd)
+        try launchd.answer("bootstrap")
         func destination() async throws -> any DestinationBackend {
-            openApp().destination(try fixture.only().id)
+            fixture.backend().destination(try fixture.only().id)
         }
         func repair() async throws {
-            let shared = await Task { try await openApp().repairSharedParts() }.result
+            let shared = await Task { try await fixture.backend().repairSharedParts() }.result
             try await destination().repairBackgroundJob()
             try shared.get()
         }
-        let backend = openApp()
+        let backend = fixture.backend()
         try await backend.prepare(.folder(fixture.disk))
-        #expect(!FileManager.default.fileExists(atPath: scratch.path(of: "calls")))
+        #expect(launchd.calls().isEmpty)
         let off = await #expect(throws: HourlyBackupsOff.self) {
             try await backend.finishSetup(
                 keyGroups: fixture.groups(), selection: Selection(), sizeLimit: nil)
         }
         #expect(off?.reason == LaunchProblem.notTurnedOn(5).description)
+        let label = "app.backfetch.job.\(try fixture.only().id.uuidString)"
         #expect(try off?.destination == fixture.only().id)
         #expect(try await destination().situation() == .idle(Status()))
 
         await #expect(throws: LaunchProblem.notTurnedOn(5)) {
             try await repair()
         }
-        try FileManager.default.removeItem(atPath: isBroken)
+        try launchd.workAgain("bootstrap")
         try await repair()
-        #expect(try scratch.calls(of: "bootstrap") == 3)
+        #expect(launchd.calls(of: "bootstrap").count == 3)
         // Nothing left to repair.
         try await repair()
-        #expect(try scratch.calls(of: "bootstrap") == 3)
+        #expect(launchd.calls(of: "bootstrap").count == 3)
 
         // Opening at login stays off, whatever else is repaired, and the job stays on.
         let login = scratch.path(of: "LaunchAgents/app.backfetch.login.plist")
         #expect(FileManager.default.fileExists(atPath: login))
-        try await openApp().setOpensAtLogin(false)
-        try await openApp().change(Selection(scope: .everything))
-        try FileManager.default.removeItem(atPath: scratch.path(of: "loaded"))
+        try await fixture.backend().setOpensAtLogin(false)
+        try await fixture.backend().change(Selection(scope: .everything))
+        try launchd.forget(label)
         try await repair()
-        #expect(try scratch.calls(of: "bootstrap") == 4)
+        #expect(launchd.calls(of: "bootstrap").count == 4)
         #expect(!FileManager.default.fileExists(atPath: login))
-        #expect(try await openApp().settings()?.opensAtLogin == false)
+        #expect(try await fixture.backend().settings()?.opensAtLogin == false)
         // Turned on, it is put back if it is lost.
-        try await openApp().setOpensAtLogin(true)
+        try await fixture.backend().setOpensAtLogin(true)
         try FileManager.default.removeItem(atPath: login)
         try await repair()
         #expect(FileManager.default.fileExists(atPath: login))
-        #expect(try scratch.calls(of: "bootstrap") == 4)
+        #expect(launchd.calls(of: "bootstrap").count == 4)
 
         // If that does not work, the backups are repaired all the same.
         try FileManager.default.removeItem(atPath: login)
         try scratch.write("", to: "LaunchAgents/app.backfetch.login.plist/in the way")
-        try FileManager.default.removeItem(atPath: scratch.path(of: "loaded"))
+        try launchd.forget(label)
         await #expect(throws: LaunchProblem.self) { try await repair() }
-        #expect(try scratch.calls(of: "bootstrap") == 5)
+        #expect(launchd.calls(of: "bootstrap").count == 5)
     }
 
     /// Otherwise the user would only hear of it when everything else is done.
     @Test func setupBeginsOnlyWithAnAppThatStaysWhereItIs() async throws {
         let fixture = try SetupFixture()
-        var backend = LiveBackend(
-            root: fixture.store, secrets: fixture.secrets,
-            restic: fixture.scratch.restic().executable,
-            cacheDirectory: fixture.scratch.url.appending(path: "cache"),
-            launchJobs: backend.launchJobs, home: fixture.scratch.path(of: "home"),
-            setup: fixture.setup())
+        var backend = fixture.backend()
         let app = backend.launchJobs.program
         backend.launchJobs.program = URL(
             filePath: "/private/var/AppTranslocation/1/d/Backfetch.app/Contents/MacOS/Backfetch")
@@ -254,19 +221,11 @@ struct LiveBackendTests {
 
     @Test func showingTheSheetAndSetupBeginANewYear() async throws {
         let fixture = try SetupFixture()
-        let scratch = fixture.scratch
-        let launchctl = try scratch.fakeRestic("exit 5").executable
-        let app = try scratch.fakeApp()
+        try fixture.launchd.answer("bootstrap")
         func backend(
             confirmOwner: @escaping @Sendable () async throws -> Void = {}
         ) -> LiveBackend {
-            LiveBackend(
-                root: fixture.store, secrets: fixture.secrets, restic: scratch.restic().executable,
-                cacheDirectory: scratch.url.appending(path: "cache"),
-                launchJobs: LaunchJobs(
-                    program: app,
-                    folder: scratch.url.appending(path: "LaunchAgents"), launchctl: launchctl),
-                home: scratch.path(of: "home"), setup: fixture.setup(confirmOwner: confirmOwner))
+            fixture.backend(setup: fixture.setup(confirmOwner: confirmOwner))
         }
         func isDue() async throws -> Bool? { try await backend().sheetReminder()?.isDue(now: .now) }
 
@@ -326,23 +285,8 @@ struct LiveBackendTests {
         await #expect(throws: NotSetUp.self) { try await self.backend.turnOn() }
         try test.setUp()
         let status = try test.job.run()
-        var backend = backend
-        let launchctl = try test.scratch.fakeRestic(
-            """
-            cd '\(test.scratch.url.path)'; echo $1 >>calls
-            [ -f "refuse-$1" ] && exit 5
-            case $1 in
-              print) [ -f loaded ] || exit 113 ;;
-              bootout) [ -f loaded ] || exit 3; rm loaded ;;
-              bootstrap) touch loaded ;;
-            esac
-            """
-        ).executable
-        backend.launchJobs.launchctl = launchctl
-        let changed = backend
-        var destination: any DestinationBackend { changed.destination(test.id) }
         func repair() async throws {
-            try await changed.repairSharedParts()
+            try await backend.repairSharedParts()
             try await destination.repairBackgroundJob()
         }
         let folder = backend.launchJobs.folder
@@ -360,7 +304,7 @@ struct LiveBackendTests {
         // As after a restart of the app.
         try await repair()
         #expect(try files().isEmpty)
-        #expect(try test.scratch.calls(of: "bootstrap") == 1)
+        #expect(launchd.calls(of: "bootstrap").count == 1)
         await #expect(throws: TurnedOff.self) { try await destination.backUpNow() }
         #expect(!isRequested)
         // Even if launchd still starts the job.
@@ -383,18 +327,18 @@ struct LiveBackendTests {
         #expect(try files() == both && isRequested)
         #expect(try await backend.settings() == before)
         #expect(try await destination.situation() == .idle(status))
-        #expect(try test.scratch.calls(of: "bootstrap") == 2)
+        #expect(launchd.calls(of: "bootstrap").count == 2)
 
         // Launchd refuses. The choice counts all the same, and the next repair does the rest.
-        try test.scratch.write("", to: "refuse-bootout")
+        try launchd.answer("bootout")
         await #expect(throws: LaunchProblem.notTurnedOff(5)) { try await backend.turnOff() }
         #expect(try await destination.situation() == .turnedOff(status))
         await #expect(throws: LaunchProblem.notTurnedOff(5)) {
             try await repair()
         }
-        try FileManager.default.removeItem(atPath: test.scratch.path(of: "refuse-bootout"))
+        try launchd.workAgain("bootout")
         try await repair()
-        #expect(!FileManager.default.fileExists(atPath: test.scratch.path(of: "loaded")))
+        #expect(try launchd.loaded().isEmpty)
     }
 
     @Test func changesAtTheSameTimeDoNotUndoEachOther() async throws {
@@ -431,15 +375,16 @@ struct LiveBackendTests {
         try test.setUp()
         try backend.launchJobs.jobPlist(test.id)
             .write(to: folder().appending(path: "\(label).plist"))
+        try launchd.load(label)
         try await destination.backUpNow()
         #expect(isRequested)
-        #expect(try test.scratch.calls(of: "kickstart") == 1)
+        #expect(launchd.calls(of: "kickstart").count == 1)
         #expect(try BackupRequest.take(from: test.store))
         #expect(try !BackupRequest.take(from: test.store))
 
         try await BackupLock.held(in: test.store) { try await destination.backUpNow() }
         #expect(!isRequested)
-        #expect(try test.scratch.calls(of: "kickstart") == 1)
+        #expect(launchd.calls(of: "kickstart").count == 1)
     }
 
     private func folder() throws -> URL {
@@ -451,8 +396,9 @@ struct LiveBackendTests {
     /// A later start would otherwise back up although it is not time.
     @Test func aRequestDoesNotStayIfTheJobCannotBeStarted() async throws {
         try test.setUp()
-        var backend = backend
-        backend.launchJobs.launchctl = try test.scratch.fakeRestic("exit 113").executable
+        for command in ["kickstart", "bootstrap", "bootout", "print"] {
+            try launchd.answer(command, 113)
+        }
         await #expect(throws: LaunchProblem.notTurnedOn(113)) {
             try await backend.live(test.id).backUpNow()
         }

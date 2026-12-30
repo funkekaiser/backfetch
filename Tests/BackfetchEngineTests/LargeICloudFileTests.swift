@@ -24,8 +24,7 @@ extension BackupJobTests {
         var job = job
         job.restic = try scratch.wrappedRestic("")
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { _ in }
+        job.eviction = .standIn()
         job.freeSpace = { DownloadPlan.floor + 500 }
         return job
     }

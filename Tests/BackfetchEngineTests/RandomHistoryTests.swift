@@ -226,8 +226,7 @@ private final class RandomHistory {
             ).executable,
             cacheDirectory: scratch.url.appending(path: "cache"), home: scratch.path(of: "home"))
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = { _ in }
+        job.eviction = .standIn()
         // In the past, all files are newer than the last backup, and are read again each time. In the
         // future, none is.
         realTime = Date(

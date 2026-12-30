@@ -43,8 +43,7 @@ extension BackupJobTests {
             fi
             """)
         job.iCloud = .standIn
-        job.eviction.system = FileSystem(iCloudOnlyFlag: UInt32(UF_OPAQUE))
-        job.eviction.evict = evict
+        job.eviction = .standIn(evict)
         return job
     }
 

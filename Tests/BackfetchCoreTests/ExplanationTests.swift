@@ -108,18 +108,19 @@ struct ExplanationTests {
         // Also for whoever has mistyped them in setup, before there is anything in Settings.
         #expect(
             brief.hasSuffix(
-                "Enter both keys again: if this location is set up already, click it in Settings."))
+                "Enter both keys again: if this location is set up already, click it in Settings, then “Edit Login…”."
+            ))
     }
 
-    /// Setup shows the line with our key, and the page of a location that is there already does not. Without it, nobody can
-    /// do what the message asks for.
+    /// Without the line, nobody can do what the message asks for.
     @Test func aRefusedKeySaysWhereToFindTheLine() {
-        let way = "click + under “Backup locations” in Settings"
+        let way = "click it in Settings, then “Edit Login…” and “Copy SSH Key”"
         #expect(KnownCause.sshKeyRefused.words.contains(way))
+        #expect(KnownCause.otherServerKey.words.contains("Settings, then “Edit Login…”"))
         let key = DefaultExclusion.all(home: "/h").first {
             $0.exclusion.rawValue.hasSuffix("id_backfetch")
         }
-        #expect(key?.reason.contains(way) == true)
+        #expect(key?.reason.contains("Settings, then “Edit Login…”") == true)
     }
 
     /// The first paragraph is for the menu and has all that is important.

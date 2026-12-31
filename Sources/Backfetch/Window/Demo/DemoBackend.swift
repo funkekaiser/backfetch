@@ -125,8 +125,13 @@
 
         func sshKeys(host: String, port: Int) async throws -> SSHKeys {
             try await Task.sleep(for: delay)
-            return SSHKeys(ours: DemoData.publicKey, server: try DemoData.hostKey())
+            try Destination.SFTP.check(host: host, port: port)
+            return SSHKeys(
+                ours: DemoData.publicKey,
+                server: try DemoData.hostKey(host == DemoData.otherServer ? 8 : 7))
         }
+
+        func sshKey() -> String { DemoData.publicKey }
 
         func prepare(_ destination: NewDestination) async throws {
             try await Task.sleep(for: delay)
@@ -205,6 +210,10 @@
 
         func change(_ selection: Selection) { saved?.selection = selection }
 
+        fileprivate func move(_ id: UUID, to destination: Destination) {
+            saved?.changeLogin(of: id, to: destination, isInSecondPlace: false)
+        }
+
         func setSizeLimit(_ bytes: Int64, of id: UUID) { saved?.setSizeLimit(bytes, of: id) }
 
         func setOpensAtLogin(_ isOn: Bool) { saved?.opensAtLogin = isOn }
@@ -248,8 +257,12 @@
         func repairBackgroundJob() {}
         func setSizeLimit(_ bytes: Int64) async { await backend.setSizeLimit(bytes, of: id) }
         func recoverySheet() async -> RecoverySheet { await backend.recoverySheet() }
-        func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws {
+        func enterKeyAgain(_ key: RecoveryKey) async throws {
             try await Task.sleep(for: backend.delay)
+        }
+        func changeLogin(to login: NewLogin, key: RecoveryKey?) async throws {
+            try await Task.sleep(for: backend.delay)
+            if case .sftp(let server) = login { await backend.move(id, to: .sftp(server)) }
         }
 
         func mountBackups() async throws -> any MountedBackups {

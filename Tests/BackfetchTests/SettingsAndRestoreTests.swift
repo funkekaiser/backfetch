@@ -200,22 +200,6 @@ struct SettingsModelTests {
         #expect(model.sizeLimit == 300_000_000_000 && !model.isMeasuring && model.problem == nil)
     }
 
-    @Test func pastedKeysMayHaveSpacesAround() async throws {
-        let app = try await app([DemoData.disk(), DemoData.cloud()])
-        let model = DestinationSettings(app.destinations[1], in: app)
-        model.isEnteringLogin = true
-        model.s3KeyID = " \n"
-        model.s3Secret = "secret\n"
-        #expect(!model.canSaveLogin)
-        model.s3KeyID = " id "
-        await model.saveLogin()
-        let keys = S3Keys(id: "id", secret: "secret")
-        // Only there, and the saved recovery key stays.
-        #expect(await backend.calls == [.enterKeysAgain(nil, keys), .backUpNow])
-        #expect(await backend.calls(for: app.destinations[0].id).isEmpty)
-        #expect(!model.isEnteringLogin && model.s3KeyID.isEmpty && model.s3Secret.isEmpty)
-    }
-
     @Test func theKeyIsCopiedAsASecret() async throws {
         let app = try await app([DemoData.disk()])
         let model = DestinationSettings(app.one, in: app)
@@ -225,18 +209,6 @@ struct SettingsModelTests {
         model.copyKey()
         #expect(mac.secrets == [backend.key.text] && mac.copied.isEmpty)
         #expect(model.sheet != nil)
-    }
-
-    /// If macOS lets the app read neither, each alone could not be tried.
-    @Test func bothLostKeysAreEnteredTogether() async throws {
-        let app = try await app([DemoData.cloud()])
-        let model = DestinationSettings(app.one, in: app)
-        model.isEnteringLogin = true
-        (model.s3KeyID, model.s3Secret, model.typedKey) = ("id", "secret", backend.key.text)
-        await model.saveLogin()
-        let keys = S3Keys(id: "id", secret: "secret")
-        #expect(await backend.calls == [.enterKeysAgain(backend.key, keys), .backUpNow])
-        #expect(model.typedKey.isEmpty)
     }
 
     /// Otherwise the menu would go on asking for the key until the next hour.
@@ -255,7 +227,7 @@ struct SettingsModelTests {
         await backend.set(failing: [ids[0]])
         await model.saveKey()
         #expect(model.problem == nil && !model.isEnteringKey && model.typedKey.isEmpty)
-        let entered = TestBackend.Call.enterKeysAgain(backend.key, nil)
+        let entered = TestBackend.Call.enterKeyAgain(backend.key)
         #expect(await backend.calls(for: ids[0]) == [entered, entered, .backUpNow])
         #expect(await backend.calls(for: ids[1]) == [entered, entered, .backUpNow])
         #expect(await backend.calls(for: ids[2]) == [entered, .backUpNow])

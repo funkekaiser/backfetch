@@ -188,7 +188,7 @@ struct SetupTests {
         await #expect(throws: SetupProblem.savedKeyDoesNotFit) {
             try await setup.recoverySheet(for: destination)
         }
-        try await setup.enterKeysAgain(old, s3Keys: nil, for: destination.id)
+        try await setup.enterKeyAgain(old, for: destination.id)
         #expect(try await setup.recoverySheet(for: destination).key == old)
     }
 
@@ -214,7 +214,7 @@ struct SetupTests {
         try FileManager.default.removeItem(atPath: wait)
         await #expect(throws: SetupProblem.changedMeanwhile) { try await late.value }
         #expect(try fixture.only() == destination)
-        try await fixture.setup().enterKeysAgain(key, s3Keys: nil, for: destination.id)
+        try await fixture.setup().enterKeyAgain(key, for: destination.id)
         #expect(try fixture.canOpen())
     }
 
@@ -427,7 +427,7 @@ struct SetupTests {
             try await setup.finishSetup(keyGroups: [:], selection: Selection(), sizeLimit: nil)
         }
         await #expect(throws: NotSetUp.self) {
-            try await setup.enterKeysAgain(.random(), s3Keys: nil, for: UUID())
+            try await setup.enterKeyAgain(.random(), for: UUID())
         }
         // After a destination that failed, not even the one before it counts.
         try await setup.prepare(.folder(fixture.disk))
@@ -838,7 +838,7 @@ struct SetupTests {
         let key = try fixture.savedKey
         fixture.secrets.lock(SecretName.recoveryKey)
         #expect(throws: KeychainFailure.self) { try self.fixture.canOpen() }
-        try await fixture.setup().enterKeysAgain(key, s3Keys: nil, for: fixture.only().id)
+        try await fixture.setup().enterKeyAgain(key, for: fixture.only().id)
         #expect(try fixture.savedKey == key)
         #expect(try fixture.canOpen())
     }
@@ -847,8 +847,7 @@ struct SetupTests {
         try await finish()
         let key = try fixture.savedKey
         await #expect(throws: RepositoryError.self) {
-            try await self.fixture.setup().enterKeysAgain(
-                .random(), s3Keys: nil, for: self.fixture.only().id)
+            try await self.fixture.setup().enterKeyAgain(.random(), for: self.fixture.only().id)
         }
         #expect(try fixture.savedKey == key)
     }
@@ -863,8 +862,7 @@ struct SetupTests {
         restic.repository = fixture.disk.path
         #expect(try restic.run(["init"], onLine: { _ in }).code == 0)
         await #expect(throws: WrongRepository.self) {
-            try await self.fixture.setup().enterKeysAgain(
-                other, s3Keys: nil, for: self.fixture.only().id)
+            try await self.fixture.setup().enterKeyAgain(other, for: self.fixture.only().id)
         }
         #expect(try fixture.savedKey == key)
     }
@@ -914,7 +912,7 @@ struct ServerSetupTests {
         withExtendedLifetime(server) {}
     }
 
-    @Test func setsUpS3StorageAndTakesItsKeysAgain() async throws {
+    @Test func setsUpS3Storage() async throws {
         let (server, port) = try Rclone.serve(
             "s3", ["--auth-key", "test-id,test-secret", "served"], in: scratch.url)
         let bucket = try Destination.S3(
@@ -948,24 +946,6 @@ struct ServerSetupTests {
         #expect(try secrets.secret(for: SecretName.s3Secret) == "test-secret")
         #expect(try fixture.canOpen())
 
-        let key = try fixture.savedKey
-        await #expect(throws: (any Error).self) {
-            try await setup.enterKeysAgain(key, s3Keys: wrong, for: id)
-        }
-        #expect(try fixture.canOpen())
-        let login = [SecretName.s3KeyID, SecretName.s3Secret].map { "\($0)-\(id.uuidString)" }
-        for name in login { fixture.secrets.lock(name) }
-        // It cannot use a login that it cannot read.
-        await #expect(throws: (any Error).self) {
-            try await setup.enterKeysAgain(key, s3Keys: nil, for: id)
-        }
-        // Only the login, and the saved key.
-        try await setup.enterKeysAgain(nil, s3Keys: right, for: id)
-        #expect(try fixture.canOpen())
-        // Only the key, and the saved login.
-        fixture.secrets.lock(SecretName.recoveryKey)
-        try await setup.enterKeysAgain(key, s3Keys: nil, for: id)
-        #expect(try fixture.canOpen())
         withExtendedLifetime(server) {}
     }
 }

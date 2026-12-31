@@ -121,8 +121,8 @@ message. The next backup has it, if it is in its place then.
 - **A failing disk may only show as "Something went wrong".** If a backup fails because stored data cannot be trusted,
   Backfetch checks at once, and warns of damage if there is any. If a disk only reports an error, Backfetch does not know
   the cause. It then says that it cannot tell whether your stored backups are all right.
-- **A server that was set up anew and has another key.** Backfetch no longer connects to it, and there is no button to
-  accept the new key. Add the server again as a new backup location, with another folder.
+- **A server that was set up anew and has another key.** Backfetch no longer connects to it until you confirm the new key:
+  click the location in Settings, then "Edit Login…". This only works if your backups are still in the same folder there.
 - **Someone who takes over your Mac.** A person or a harmful program with access to your account may
   also be able to read the backups and to delete them. [SECURITY.md](../SECURITY.md#known-limits) says what helps.
 - **Someone who has the disk or runs the server.** They cannot read your files, but they can delete backups. Backfetch may
@@ -147,4 +147,4 @@ These places in the home folder are left out, whether "App data" is on or off:
 | `Library/Developer/Xcode/DerivedData` | Build results that Xcode makes again |
 | `Library/Developer/CoreSimulator` | Simulated devices, which Xcode can create again |
 | `.npm/_cacache`<br>`.gradle/caches`<br>`.yarn/berry/cache`<br>`.bun/install/cache`<br>`.cargo/registry`<br>`.nuget/packages`<br>`.pub-cache/hosted`<br>`.swiftpm/cache`<br>`.android/cache` | Downloads that npm, Gradle, Yarn, Bun, Cargo, NuGet, Dart, Swift and the Android tools fetch again |
-| `Library/Application Support/Backfetch/id_backfetch` | The key with which Backfetch logs in to your server. If it is gone, click + under "Backup locations" in Settings and connect to the server there. Backfetch then shows a new one, which you have to add to the server |
+| `Library/Application Support/Backfetch/id_backfetch` | The key with which Backfetch logs in to your server. If it is gone, click that location in Settings, then "Edit Login…". Backfetch then shows a new one, which you have to add to the server |

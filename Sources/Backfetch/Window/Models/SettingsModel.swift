@@ -152,7 +152,7 @@ final class SettingsModel {
             var problems: [any Error] = []
             for destination in self.app.destinations {
                 do {
-                    try await destination.backend.enterKeysAgain(key, s3Keys: nil)
+                    try await destination.backend.enterKeyAgain(key)
                     return self.forgetKey()
                 } catch {
                     try Task.checkCancellation()

@@ -46,6 +46,22 @@ package struct Repository: Sendable {
         throw RepositoryError.unexpectedOutput(lines.last ?? "")
     }
 
+    /// Throws if nothing can be saved there with this login. Leaves nothing behind.
+    func refuseReadOnly() throws {
+        do {
+            // Only for the lock that restic writes for it, and removes again.
+            try run(["cat", "config", "--json"], 30)
+        } catch let error as RepositoryError
+            where [.folderRefused, .loginRefused].contains(error.knownCause)
+        {
+            throw error
+        } catch RepositoryError.restic(.stopped, let reason) {
+            throw RepositoryError.restic(.stopped, reason: reason)
+        } catch is RepositoryError {
+            // Such as a full server, or an old lock. That is no reason to keep another login.
+        }
+    }
+
     /// Creates the repository and returns its ID. Only for setup: during a backup, a missing
     /// repository means that something is wrong, such as a disk that is not connected.
     package func create() throws -> String {

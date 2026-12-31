@@ -94,15 +94,25 @@ struct SavedSettings: Sendable {
 extension SecretStore {
     /// The secrets for one destination, if this has those of all: the recovery key, which all share, and a login of its
     /// own.
-    func entries(of id: UUID) -> any SecretStore { SecretsOfDestination(all: self, id: id) }
+    ///
+    /// - Parameter isSecond: see ``SavedDestination/hasLoginInSecondPlace``.
+    func entries(of id: UUID, isSecond: Bool = false) -> any SecretStore {
+        SecretsOfDestination(all: self, ending: isSecond ? "\(id.uuidString)-2" : id.uuidString)
+    }
+
+    /// Removes the login of a destination from one of its two places. It is fine if there is none.
+    func removeLogin(of id: UUID, isSecond: Bool) throws {
+        let entries = entries(of: id, isSecond: isSecond)
+        for name in SecretName.ofLogin { try entries.remove(name) }
+    }
 }
 
 private struct SecretsOfDestination: SecretStore {
     var all: any SecretStore
-    var id: UUID
+    var ending: String
 
     private func name(_ account: String) -> String {
-        account == SecretName.recoveryKey ? account : "\(account)-\(id.uuidString)"
+        account == SecretName.recoveryKey ? account : "\(account)-\(ending)"
     }
     func secret(for account: String) throws -> String? { try all.secret(for: name(account)) }
     func add(_ secret: String, for account: String) throws {

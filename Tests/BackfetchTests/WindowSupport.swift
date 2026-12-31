@@ -26,7 +26,8 @@ actor TestBackend: Backend, StoredBackups {
         case finishSetup([Int: String], Selection, sizeLimit: Int64?)
         case setSizeLimit(Int64)
         case change(Selection)
-        case enterKeysAgain(RecoveryKey?, S3Keys?)
+        case enterKeyAgain(RecoveryKey)
+        case changeLogin(NewLogin, RecoveryKey?)
         case openExisting(NewDestination)
         case restore([String], String, URL)
         case setOpensAtLogin(Bool)
@@ -183,8 +184,12 @@ actor TestBackend: Backend, StoredBackups {
     // MARK: Setup
 
     func sshKeys(host: String, port: Int) throws -> SSHKeys {
-        SSHKeys(ours: "ssh-ed25519 ours", server: try DemoData.hostKey())
+        if isFailing { throw Failure() }
+        return SSHKeys(
+            ours: sshKey(),
+            server: try DemoData.hostKey(host == DemoData.otherServer ? 8 : 7))
     }
+    func sshKey() -> String { "ssh-ed25519 ours" }
     func prepare(_ destination: NewDestination) throws { try note(.prepare(destination)) }
     /// In place of the file, which stays when the app is opened again.
     private var savedChoice: Selection?
@@ -251,6 +256,18 @@ actor TestBackend: Backend, StoredBackups {
         try note(.repair, for: id)
         if let damagedSettings { throw damagedSettings }
         if let problem = jobProblems[id] ?? jobProblem { throw problem }
+    }
+    private var isTryingLoginForEver = false
+    func set(isTryingLoginForEver: Bool) { self.isTryingLoginForEver = isTryingLoginForEver }
+    private var isSavingLogin = false
+    /// As at the last moment, when cancelling is too late.
+    func set(isSavingLogin: Bool) { self.isSavingLogin = isSavingLogin }
+    fileprivate func changeLogin(of id: UUID, to login: NewLogin, key: RecoveryKey?) async throws {
+        try note(.changeLogin(login, key), for: id)
+        while isTryingLoginForEver { try await Task.sleep(for: .milliseconds(5)) }
+        while isSavingLogin { await Task.yield() }
+        guard case .sftp(let server) = login else { return }
+        configuration?.changeLogin(of: id, to: .sftp(server), isInSecondPlace: false)
     }
     fileprivate func setSizeLimit(_ bytes: Int64, of id: UUID) throws {
         try note(.setSizeLimit(bytes), for: id)
@@ -323,8 +340,11 @@ struct TestDestination: DestinationBackend {
         try await backend.note(.recoverySheet, for: id)
         return try await backend.sheet()
     }
-    func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws {
-        try await backend.note(.enterKeysAgain(key, s3Keys), for: id)
+    func enterKeyAgain(_ key: RecoveryKey) async throws {
+        try await backend.note(.enterKeyAgain(key), for: id)
+    }
+    func changeLogin(to login: NewLogin, key: RecoveryKey?) async throws {
+        try await backend.changeLogin(of: id, to: login, key: key)
     }
     func mountBackups() async throws -> any MountedBackups {
         try await backend.mountBackups(of: id)

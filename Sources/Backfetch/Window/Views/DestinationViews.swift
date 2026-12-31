@@ -88,9 +88,11 @@ struct DestinationDetails: View {
         }
         .sheet(
             isPresented: Binding(
-                get: { model.isEnteringLogin }, set: { if !$0 { model.forgetLogin() } })
+                get: { model.login != nil }, set: { if !$0 { model.login?.close() } })
         ) {
-            LoginView(model: model)
+            if let login = model.login {
+                LoginView(model: login) { Task { await model.showSheet() } }
+            }
         }
     }
 
@@ -121,19 +123,23 @@ struct DestinationDetails: View {
         switch destination.saved.destination {
         case .folder: EmptyView()
         case .sftp(let server):
-            GroupLine("Login", value: "“\(server.user)”, with the SSH key of Backfetch")
+            GroupLine("Login", value: "“\(server.user)”, with the SSH key of Backfetch") {
+                editLogin
+            }
         case .s3:
             GroupLine(
                 "Login",
                 detail:
                     "Only needed if the access keys were changed, or if Backfetch cannot read them."
             ) {
-                Button("Enter Again…") { model.isEnteringLogin = true }.buttonStyle(.small)
-                    .accessibilityLabel("Enter the access keys of the storage again")
+                editLogin
             }
         }
     }
 
+    private var editLogin: some View {
+        Button("Edit Login…", action: model.editLogin).buttonStyle(.small)
+    }
 }
 
 extension Destination {
@@ -250,7 +256,7 @@ struct KeyView: View {
                 style: .code(14, lineHeight: 20))
             if hasS3 {
                 Text(
-                    "If the login of your cloud storage cannot be read either, enter both there: click the location in the settings, then “Enter Again…”."
+                    "If the login of your cloud storage cannot be read either, enter both there: click the location in the settings, then “Edit Login…”."
                 )
                 .textStyle(.small).foregroundStyle(Palette.secondaryText)
             }
@@ -264,43 +270,6 @@ struct KeyView: View {
                     .isCancelButton()
                 Button("Save") { Task { await model.saveKey() } }
                     .isDefaultButton().disabled(!model.canSaveKey)
-            }
-        }
-    }
-}
-
-/// Typing in the access keys of cloud storage again.
-struct LoginView: View {
-    @Bindable var model: DestinationSettings
-
-    var body: some View {
-        Dialog("Enter the login again", for: model.destination.name) {
-            Text("You get both access keys from your storage provider.").textStyle(.body)
-            VStack(spacing: 10) {
-                InputField(
-                    "Access key", text: $model.s3KeyID, placeholder: "Access key of the storage")
-                InputField(
-                    "Secret key", text: $model.s3Secret, placeholder: "Secret key of the storage",
-                    isSecret: true)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Only if Backfetch says that it cannot read the recovery key either:")
-                    .textStyle(.small).foregroundStyle(Palette.secondaryText)
-                InputField(
-                    "Recovery key", text: $model.typedKey,
-                    placeholder: "Recovery key, from your recovery sheet",
-                    style: .code(14, lineHeight: 20))
-            }
-            if let problem = model.problem { ProblemText(problem) }
-            HStack(spacing: 10) {
-                Spacer()
-                if model.isBusy {
-                    Spinner().accessibilityLabel("Trying the login")
-                }
-                Button("Cancel", action: model.forgetLogin)
-                    .isCancelButton()
-                Button("Save") { Task { await model.saveLogin() } }
-                    .isDefaultButton().disabled(!model.canSaveLogin)
             }
         }
     }

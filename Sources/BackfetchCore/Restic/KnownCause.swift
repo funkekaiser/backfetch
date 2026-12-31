@@ -72,13 +72,12 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
             "The server does not accept the SSH key of Backfetch. \(Explanation.noHarm) Check the "
                 + "user name, and that the line with the key of Backfetch is in the file “authorized_keys” on the "
                 + "server or on the page of your provider.\n\n"
-                + "To see that line, click + under “Backup locations” in Settings, choose “Server (SFTP)”, enter the "
-                + "details of this server and click “Connect”. Then close that window."
+                + "To copy that line for a location that is set up already, click it in Settings, then “Edit Login…” and "
+                + "“Copy SSH Key”."
         case .otherServerKey:
             "The server shows another key than before, so Backfetch did not connect. \(Explanation.noHarm) "
                 + "Ask whoever runs the server: it was set up anew, or somebody else is in its place.\n\n"
-                + "If they confirm the new key, add this server again as a new backup location in Settings, with another "
-                + "folder."
+                + "If they confirm the new key, click this location in Settings, then “Edit Login…”. There you can accept it."
         case .folderRefused:
             "The server does not give Backfetch access to the backup folder, or to something in it. "
                 + "\(Explanation.noHarm) Check on the server that the user of Backfetch may read and write there, then "
@@ -88,7 +87,7 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
                 + "its path is right, and that the folder around it is there already.\n\n\(Self.serverPaths)"
         case .loginRefused:
             "The storage provider does not accept the access keys. \(Explanation.noHarm) Enter both keys "
-                + "again: if this location is set up already, click it in Settings.\n\nIf that does not help, they may not be allowed to use this "
+                + "again: if this location is set up already, click it in Settings, then “Edit Login…”.\n\nIf that does not help, they may not be allowed to use this "
                 + "bucket. Check that at your provider."
         case .noSpace:
             "There is not enough space, at this backup location or on this Mac. \(Explanation.noHarm) "

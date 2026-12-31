@@ -312,11 +312,8 @@ private struct DestinationStep: View {
         _ name: LocalizedStringKey, _ example: String?, _ text: Binding<String>,
         labelWidth: CGFloat? = nil, isSecret: Bool = false
     ) -> some View {
-        HStack(spacing: 12) {
-            Text(name).textStyle(.body).frame(width: labelWidth, alignment: .leading)
-                .accessibilityHidden(true)
-            InputField(name, text: text, placeholder: example, isSecret: isSecret)
-        }
+        NamedField(
+            name: name, text: text, example: example, labelWidth: labelWidth, isSecret: isSecret)
     }
 }
 

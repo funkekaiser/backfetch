@@ -38,8 +38,10 @@ public struct Installation: Sendable {
 
     /// To a destination in the list.
     func connection(to id: UUID) throws -> Connection {
+        let isSecond = try saved.listed(id).1.hasLoginInSecondPlace == true
         var connection = Connection(
-            store: try saved.createStore(of: id), secrets: secrets.entries(of: id), restic: restic,
+            store: try saved.createStore(of: id),
+            secrets: secrets.entries(of: id, isSecond: isSecond), restic: restic,
             cacheDirectory: cacheDirectory)
         connection.keyFolder = SavedSettings.keyFolder
         return connection

@@ -14,12 +14,8 @@ final class DestinationSettings: Identifiable {
     var newSizeLimit: SizeLimitForm?
     /// Whether the size of the files is being added up for it.
     private(set) var isMeasuring = false
-    /// Whether the login is being typed in again.
-    var isEnteringLogin = false
-    var s3KeyID = ""
-    var s3Secret = ""
-    /// Only if macOS no longer lets Backfetch read the recovery key either.
-    var typedKey = ""
+    /// The page for changing the login, while it is open.
+    private(set) var login: LoginModel?
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private var measuring: Task<Void, Never>?
@@ -121,32 +117,9 @@ final class DestinationSettings: Identifiable {
 
     // MARK: Login
 
-    // Only cloud storage has one that can be typed in again. For a server, there is the SSH key.
-
-    var canSaveLogin: Bool {
-        !isBusy && !trimmed(s3KeyID).isEmpty && !trimmed(s3Secret).isEmpty
-    }
-
-    /// Then backs up there, because the last backup has probably failed without it.
-    func saveLogin() async {
-        guard canSaveLogin else { return }
-        await perform {
-            let key = trimmed(self.typedKey).isEmpty ? nil : try RecoveryKey(typed: self.typedKey)
-            try await self.destination.backend.enterKeysAgain(
-                key, s3Keys: S3Keys(id: trimmed(self.s3KeyID), secret: trimmed(self.s3Secret)))
-            self.forgetLogin()
-        }
-        if problem == nil { await destination.backUpNow() }
-    }
-
-    /// Closes the page for typing in the login, and keeps nothing of it.
-    func forgetLogin() {
-        guard isEnteringLogin else { return }
-        isEnteringLogin = false
-        typedKey = ""
-        s3KeyID = ""
-        s3Secret = ""
-        problem = nil
+    /// Opens the page for changing it.
+    func editLogin() {
+        login = LoginModel(destination, in: app) { [weak self] in self?.login = $0 }
     }
 }
 

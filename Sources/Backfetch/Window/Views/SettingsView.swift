@@ -65,7 +65,7 @@ struct SettingsView: View {
         if app.settings == nil, let problem = app.sharedProblem { problems.append(problem) }
         if let problem = model.problem, !model.isEnteringKey { problems.append(problem) }
         if let chosen = choice.settings, let problem = chosen.problem,
-            !chosen.isEnteringLogin, chosen.newSizeLimit == nil
+            chosen.newSizeLimit == nil
         {
             var problem = problem
             if app.hasSeveral { problem.words = "\(chosen.destination.name): \(problem.words)" }

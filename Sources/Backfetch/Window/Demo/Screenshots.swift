@@ -613,8 +613,38 @@
             try await dialog(SizeLimitView(model: measuring), "new-limit-measuring")
             measuring.closeSizeLimit()
             let cloud = DestinationSettings(five.destinations[2], in: five)
-            cloud.isEnteringLogin = true
-            try await dialog(LoginView(model: cloud), "login")
+            cloud.editLogin()
+            if let login = cloud.login {
+                try await dialog(LoginView(model: login, showSheet: {}), "login-s3")
+            }
+            func edit(_ app: AppModel) async -> LoginModel? {
+                let server = DestinationSettings(app.destinations[1], in: app)
+                server.editLogin()
+                await server.login?.loadOurKey()
+                return server.login
+            }
+            if let login = await edit(slow) {
+                login.start()
+                while !login.isBusy { await Task.yield() }
+                try await dialog(LoginView(model: login, showSheet: {}), "login-server-busy")
+                login.close()
+            }
+            if let login = await edit(five) {
+                func picture(_ name: String) async throws {
+                    try await dialog(LoginView(model: login, showSheet: {}), "login-server\(name)")
+                }
+                try await picture("")
+                login.server.port = "no"
+                await login.save()
+                try await picture("-problem")
+                login.server.port = "22"
+                login.server.host = DemoData.otherServer
+                await login.save()
+                try await picture("-new-key")
+                login.isServerConfirmed = true
+                await login.save()
+                try await picture("-saved")
+            }
 
             let many = SettingsModel(slow)
             await many.leaveOut(

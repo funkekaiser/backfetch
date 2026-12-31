@@ -24,6 +24,15 @@ public enum NewDestination: Equatable, Sendable {
     case s3(Destination.S3, S3Keys)
 }
 
+/// How to reach the backups of a destination in the list, after something has changed at the server or the provider. Of
+/// the same kind as the destination.
+public enum NewLogin: Equatable, Sendable {
+    /// The server, with the host key that the user has confirmed, or the one from before.
+    case sftp(Destination.SFTP)
+    /// The access keys. The bucket stays the same.
+    case s3(S3Keys)
+}
+
 /// The access keys for S3 storage.
 ///
 /// Deliberately not `Codable`, and it prints as a placeholder, to keep them out of files and logs.

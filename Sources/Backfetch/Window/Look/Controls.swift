@@ -451,3 +451,21 @@ struct InputField: View {
         .onTapGesture { isFocused = true }
     }
 }
+
+/// An ``InputField`` with its name in front of it.
+struct NamedField: View {
+    var name: LocalizedStringKey
+    @Binding var text: String
+    var example: String?
+    /// The same for all fields below each other. Nil for a single one.
+    var labelWidth: CGFloat?
+    var isSecret = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(name).textStyle(.body).frame(width: labelWidth, alignment: .leading)
+                .accessibilityHidden(true)
+            InputField(name, text: $text, placeholder: example, isSecret: isSecret)
+        }
+    }
+}

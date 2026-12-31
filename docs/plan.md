@@ -298,7 +298,11 @@ hides an outdated one behind a complete one.
   hangs, a full disk or a damaged status never makes a backup to another one fail.
 - **All share** what is backed up, opening at login, turning off, and one recovery key with one entry in the Keychain. While
   any destination is in the list, no new key is made: if the saved one is lost, it has to be typed in again first.
-- **There is no "change".** Add the new one, wait for its first backup, and remove the old one. So there is never a time
+- **"Edit Login…" is only for getting to the same backups again,** when a server has another address, port, user or key, or cloud
+  storage has other access keys. The new login is tried first, and only saved if it opens the same repository and may
+  write there. Until then, and if anything goes wrong, the old one counts. The user has to confirm another host key. A backup
+  starts afterwards. If the printed recovery sheet now names the wrong server, the app says so. The folder and the bucket cannot be changed.
+- **There is no change to another place.** Add the new one, wait for its first backup, and remove the old one. So there is never a time
   without backups. After removing one, its backups and the recovery key stay. The app asks first and says so. Without any
   destination, the menu says that nothing is backed up. One cannot be removed while files are being restored from it.
 - **Restoring** begins with the question from which destination, with the date of the last complete backup of each. The same
@@ -352,6 +356,8 @@ Besides those in [limits.md](limits.md):
   nor those that cannot be opened. For a disk, setup names them.
 - If settings and key were lost and a new setup was then begun but not finished, the settings can show the new key for the
   old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.
+- If the app is killed while a changed login is saved, the old or the new access keys can stay in the Keychain unused, until the
+  next change or until the destination is removed.
 - If the app is killed in the moment between saving the login of a new server and adding it to the list, that login stays in
   the Keychain, and nothing uses it.
 

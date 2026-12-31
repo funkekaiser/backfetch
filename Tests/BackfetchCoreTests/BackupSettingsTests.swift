@@ -80,6 +80,41 @@ struct BackupSettingsTests {
         #expect(backup.sources == ["/a"] && backup.exclusions.map(\.rawValue) == ["/a/b"])
     }
 
+    /// The name is all that the menu shows, and it is the address.
+    @Test func aServerIsCalledAfterItsNewAddress() throws {
+        func server(_ host: String, user: String = "a") throws -> Destination {
+            .sftp(
+                try .init(
+                    user: user, host: host, port: 22, path: "b",
+                    hostKey: try #require(
+                        SSHHostKey(
+                            rawValue:
+                                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH"
+                        ))))
+        }
+        var settings = settings(
+            SavedDestination(destination: try server("one"), repositoryID: "1", sizeLimit: 5),
+            SavedDestination(destination: try server("one"), repositoryID: "2"),
+            SavedDestination(destination: try server("two"), repositoryID: "3"))
+        let before = settings.destinations
+        settings.changeLogin(of: UUID(), to: try server("three"), isInSecondPlace: true)
+        #expect(settings.destinations == before)
+
+        // Only the user is another one, so it keeps its number.
+        settings.changeLogin(
+            of: before[1].id, to: try server("one", user: "b"), isInSecondPlace: false)
+        #expect(settings.destinations.map(\.name) == ["one", "one 2", "two"])
+        settings.changeLogin(of: before[0].id, to: try server("two"), isInSecondPlace: true)
+        #expect(settings.destinations.map(\.name) == ["two 2", "one 2", "two"])
+        #expect(settings.destinations.map(\.hasLoginInSecondPlace) == [true, nil, nil])
+        #expect(settings.destinations[0].sizeLimit == 5 && settings.destinations[2] == before[2])
+        #expect(settings.destinations.map(\.id) == before.map(\.id))
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(BackupSettings.self, from: data) == settings)
+        settings.changeLogin(of: before[0].id, to: try server("one"), isInSecondPlace: false)
+        #expect(settings.destinations[0].name == "one" && settings.destinations[0] == before[0])
+    }
+
     @Test func aChangeOfOneDestinationLeavesTheOthersAlone() throws {
         let all = [try server(limit: 1), try server(limit: 2), try server(limit: 3)]
         for index in all.indices {

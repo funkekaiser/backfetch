@@ -98,6 +98,8 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
 - [ ] Record what the finished app sends during a setup, a backup and a restore, with a server and with S3: only what
       [PRIVACY.md](PRIVACY.md) says.
 - [ ] A real server (SFTP) and real S3 storage: setup, backup, restore, a lost connection, a full server.
+- [ ] "Edit Login…" with both: a new address, a server that was set up anew, another user, new access keys, and access keys that
+      may only read. "Cancel" while it is tried. "Copy SSH Key", and the notice about the recovery sheet.
 - [ ] Every step of [the guide for servers](nas-and-servers.md) on a real Synology and a Linux server, by somebody who has
   not read it before. On the Synology also: whether a user who is not an administrator can log in with a key, and whether what
   is removed over SFTP goes to the recycle bin.

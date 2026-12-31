@@ -58,6 +58,9 @@ public protocol Backend: Sendable {
     /// into the ``Destination/SFTP``: whoever is in between could have answered.
     func sshKeys(host: String, port: Int) async throws -> SSHKeys
 
+    /// The public SSH key of Backfetch, one line for the file `authorized_keys` on a server. Makes one if there is none.
+    func sshKey() async throws -> String
+
     /// Checks that the destination can be used, and creates an empty repository. If the folder does not exist, but the
     /// one around it does, this creates it.
     ///
@@ -186,14 +189,20 @@ public protocol DestinationBackend: StoredBackups {
     /// Do not keep it, or save it anywhere.
     func recoverySheet() async throws -> RecoverySheet
 
-    /// Saves keys again if macOS no longer lets Backfetch read them, for example after an update.
+    /// Saves the recovery key again if macOS no longer lets Backfetch read it, for example after an update. It is the same
+    /// for all destinations.
     ///
-    /// First opens the backups with them. If that fails, this throws and the saved keys stay as they are.
+    /// First opens the backups with it. If that fails, this throws and the saved one stays as it is.
+    func enterKeyAgain(_ key: RecoveryKey) async throws
+
+    /// Changes how Backfetch gets to the backups that are there already. Never makes a new repository.
     ///
-    /// - Parameters:
-    ///   - key: the recovery key, which is the same for all destinations. Nil if the saved one still works.
-    ///   - s3Keys: the login of this destination, only for S3 storage. Nil if the saved one still works.
-    func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws
+    /// First opens the backups with the new login, and finds out whether they can be changed. If that fails, or if they
+    /// are not the same backups as before, this throws, and the old login stays as it is. Also throws while a backup to
+    /// this destination is running or waiting.
+    ///
+    /// - Parameter key: see ``enterKeyAgain(_:)``. Nil if the saved one still works.
+    func changeLogin(to login: NewLogin, key: RecoveryKey?) async throws
 
     /// Shows all backups there as a read-only volume, for Finder. It goes when this app ends, at the latest.
     ///

@@ -20,8 +20,8 @@ You do five things, in this order:
 
 **Before you begin**
 
-- Let your router always give the server the same address, or use its name. You cannot change the address of a backup
-  location later. You would have to add it again and start with a new backup.
+- Let your router always give the server the same address, or use its name. If the address changes all the same,
+  [enter the new one](#if-something-changes-on-the-server). Your backups stay.
 - Do this at home, in the same network as the server. Don't open the server to the internet for Backfetch. If you want
   backups on the road too, use a VPN.
 
@@ -42,7 +42,8 @@ folder. Each Mac needs a folder of its own.
 There is no field for a password. Backfetch logs in with a key instead:
 
 1. Click "Connect". Backfetch shows one long line, its key. Click "Copy", and add the line on the server as described below.
-   The window can stay open meanwhile. If you close it, "Connect" shows the same line again.
+   The window can stay open meanwhile. If you close it, "Connect" shows the same line again. Later, it is in Settings:
+   click the location, then "Edit Login…" and "Copy SSH Key".
 2. Compare the fingerprint, a line that begins with `SHA256:`, with that of the server. Your provider or whoever runs the
    server can tell you. On most Linux servers, this command shows it:
 
@@ -221,13 +222,24 @@ recovery key.
 Snapshots are on the same disks as the backups. They do not help if the server breaks, burns or is stolen, so have a second
 backup location.
 
+## If something changes on the server
+
+If the server has a new address, port, user or key, click the location in Settings, then "Edit Login…". Backfetch tries the new
+login first, and only saves it if it finds the same backups as before. If the server shows another key, compare the
+fingerprint again.
+
+The folder cannot be changed there. If you move the backups to a new server, put them in a folder with the same path. Without a
+`/` at the beginning, this path is counted from the home folder of the user, so for another user it is another folder.
+
+Your printed recovery sheet still names the old server afterwards. Print a new one.
+
 ## If it does not work
 
 | What Backfetch says | What to check |
 |---|---|
 | "No SSH server answered at …" | Is SFTP turned on? Are address and port right? Are the Mac and the server in the same network? |
-| "The server does not accept the SSH key of Backfetch", or "Backfetch could not connect to the server" | Is the user name right? Does the file begin with `ssh-ed25519`? Is the file named exactly `authorized_keys`, without `.txt`? Is it in the folder `.ssh` in the home folder of that user? Can others write in these folders? |
+| "The server does not accept the SSH key of Backfetch", or "Backfetch could not connect to the server" | Is the user name right? Is the line from "Copy SSH Key" under "Edit Login…" in the file on the server? Does the file begin with `ssh-ed25519`? Is the file named exactly `authorized_keys`, without `.txt`? Is it in the folder `.ssh` in the home folder of that user? Can others write in these folders? |
 | "The server does not give Backfetch access to the backup folder, or to something in it" | May the user write in the shared folder, or on Linux in the folder with the backups? Does the path in Backfetch begin as described for your server? |
 | "The server did not make the folder for the backups, and does not say why" | Does the path begin as described for your server, on a Synology without `/volume1`? Is the shared folder there, with exactly this name? |
 | "Something went wrong while Backfetch worked with this backup location, and it does not know why" | Is there free space on the server, also within the quota of the user? The details below the message have the words of the server |
-| "The server shows another key than before" | Was the server set up anew? If you don't know why, don't go on. |
+| "The server shows another key than before" | Was the server set up anew? Then click the location in Settings, and "Edit Login…" to confirm the new key. If you don't know why, don't go on. |

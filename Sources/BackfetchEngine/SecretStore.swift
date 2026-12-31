@@ -162,7 +162,7 @@ struct KeychainFailure: DetailedError, Equatable {
                 + "try again."
         case .readLogin:
             "macOS does not let Backfetch read the access keys of this location at the moment. Your backups are still "
-                + "there. Click the location in Settings and enter the keys again.\n\nIf that does not help, restart the "
+                + "there. Click the location in Settings, then “Edit Login…”, and enter the keys again.\n\nIf that does not help, restart the "
                 + "Mac and try again."
         case .change:
             "macOS did not let Backfetch save or remove a key in the keychain. Your backups are still there. Restart "

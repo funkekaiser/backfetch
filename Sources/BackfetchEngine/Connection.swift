@@ -89,6 +89,8 @@ enum SecretName {
     /// The secret part of the S3 keys.
     static let s3Secret = s3Prefix + "secret-access-key"
     static let s3Prefix = "s3-"
+    /// Those that each destination has for itself, whatever its kind.
+    static let ofLogin = [s3KeyID, s3Secret]
 }
 
 /// A secret that setup saved is no longer there.
@@ -106,7 +108,7 @@ public enum MissingSecret: Error, Equatable, CustomStringConvertible {
                 + "your recovery sheet: enter it again in Settings."
         case .storageLogin:
             "The access keys of the storage provider are no longer in the keychain of this Mac. Your backups are still "
-                + "there. Click this location in Settings and enter the keys again."
+                + "there. Click this location in Settings, then “Edit Login…”, and enter the keys again."
         }
     }
 }

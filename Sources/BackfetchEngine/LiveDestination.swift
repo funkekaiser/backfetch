@@ -118,9 +118,14 @@ public struct LiveDestination: DestinationBackend {
         return sheet
     }
 
-    /// See ``DestinationBackend/enterKeysAgain(_:s3Keys:)``.
-    public func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?) async throws {
-        try await backend.setup.enterKeysAgain(key, s3Keys: s3Keys, for: id)
+    /// See ``DestinationBackend/enterKeyAgain(_:)``.
+    public func enterKeyAgain(_ key: RecoveryKey) async throws {
+        try await backend.setup.enterKeyAgain(key, for: id)
+    }
+
+    /// See ``DestinationBackend/changeLogin(to:key:)``.
+    public func changeLogin(to login: NewLogin, key: RecoveryKey?) async throws {
+        try await backend.setup.changeLogin(of: id, to: login, key: key)
     }
 
     // MARK: - Browsing
@@ -135,9 +140,11 @@ public struct LiveDestination: DestinationBackend {
                 repository: repository, place: name, parent: backend.volumes,
                 isHidden: backend.hidesVolumes,
                 renew: { old in
-                    var connection = backups.connection
-                    connection.shouldStop = old.shouldStop
-                    return try connection.repository(for: backups.configuration, unlike: old)
+                    // As they are saved now, because the server can have another address meanwhile.
+                    var backups = try self.backups()
+                    backups.connection.shouldStop = old.shouldStop
+                    return try backups.connection.repository(
+                        for: backups.configuration, unlike: old)
                 },
                 status: { [store] in
                     // Without it, only less can be said about what is missing.

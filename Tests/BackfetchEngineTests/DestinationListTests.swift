@@ -426,15 +426,15 @@ struct DestinationListTests {
         await #expect(throws: SetupProblem.missingKey) { try await add(2) }
         #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
         await #expect(throws: RepositoryError.self) {
-            try await open().destination(ids[1]).enterKeysAgain(.random(), s3Keys: nil)
+            try await open().destination(ids[1]).enterKeyAgain(.random())
         }
         #expect(try fixture.secrets.secret(for: SecretName.recoveryKey) == nil)
-        try await open().destination(ids[1]).enterKeysAgain(key, s3Keys: nil)
+        try await open().destination(ids[1]).enterKeyAgain(key)
 
         fixture.secrets.lock(SecretName.recoveryKey)
         let problem = await #expect(throws: SetupProblem.self) { try await add(2) }
         #expect(problem?.description.contains("“recovery-key”") == true)
-        try await open().destination(ids[1]).enterKeysAgain(key, s3Keys: nil)
+        try await open().destination(ids[1]).enterKeyAgain(key)
         try await add(2)
         #expect(try fixture.savedKey == key && fixture.canOpen())
     }

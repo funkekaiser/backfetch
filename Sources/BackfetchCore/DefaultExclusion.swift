@@ -58,9 +58,8 @@ public struct DefaultExclusion: Sendable {
         (
             // A backup and its recovery key must not open the server as well.
             "Library/Application Support/Backfetch/\(Destination.SFTP.keyFile)",
-            "The SSH key with which Backfetch logs in to your server. If it is gone, click + under “Backup locations” in "
-                + "Settings and connect to the server there. Backfetch then shows a new one, which you have to add to "
-                + "the server."
+            "The SSH key with which Backfetch logs in to your server. If it is gone, click that location in Settings, "
+                + "then “Edit Login…”. Backfetch then shows a new one, which you have to add to the server."
         ),
     ]
 }

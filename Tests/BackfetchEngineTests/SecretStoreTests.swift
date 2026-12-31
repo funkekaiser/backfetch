@@ -77,6 +77,17 @@ struct SecretStoreTests {
         }
     }
 
+    @Test func theSecondPlaceForALoginHasNamesOfItsOwn() throws {
+        let id = UUID()
+        let store = InMemorySecretStore()
+        try store.entries(of: id).add("old", for: SecretName.s3KeyID)
+        try store.entries(of: id, isSecond: true).add("new", for: SecretName.s3KeyID)
+        #expect(try store.secret(for: "s3-access-key-id-\(id.uuidString)-2") == "new")
+        try store.removeLogin(of: id, isSecond: true)
+        #expect(try store.secret(for: "s3-access-key-id-\(id.uuidString)-2") == nil)
+        #expect(try store.secret(for: "s3-access-key-id-\(id.uuidString)") == "old")
+    }
+
     /// The same for the files, whose contents are in `SavedFilesTests` of Core.
     @Test func theNamesOfTheSavedFilesStayTheSame() throws {
         let scratch = try Scratch()

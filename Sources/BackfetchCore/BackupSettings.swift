@@ -45,13 +45,33 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     /// Adds a destination. If another one has its name already, it gets a number.
     public mutating func add(_ new: SavedDestination) {
         var new = new
-        let wanted = new.name
+        new.name = freeName(new.name)
+        destinations.append(new)
+    }
+
+    private func freeName(_ wanted: String) -> String {
+        var name = wanted
         var number = 2
-        while destination(named: new.name) != nil {
-            new.name = "\(wanted) \(number)"
+        while destination(named: name) != nil {
+            name = "\(wanted) \(number)"
             number += 1
         }
-        destinations.append(new)
+        return name
+    }
+
+    /// Changes how to get to the backups in one destination. If its server has another address now, it is also called
+    /// after that.
+    public mutating func changeLogin(
+        of id: UUID, to destination: Destination, isInSecondPlace: Bool
+    ) {
+        guard let index = destinations.firstIndex(where: { $0.id == id }) else { return }
+        var new = destinations.remove(at: index)
+        if let name = destination.serverName, name != new.destination.serverName {
+            new.name = freeName(name)
+        }
+        new.destination = destination
+        new.hasLoginInSecondPlace = isInSecondPlace ? true : nil
+        destinations.insert(new, at: index)
     }
 
     /// Removes a destination from the list. It is fine if it is not there.
@@ -91,6 +111,9 @@ public struct SavedDestination: Codable, Equatable, Identifiable, Sendable {
     /// How many bytes the backups may take, or nil for no limit. For servers and cloud storage, which never get
     /// full. A backup may go over it, and then the oldest ones are removed.
     public var sizeLimit: Int64?
+    /// Each destination has two places in the keychain for its login. A new one goes into the other place, and counts from
+    /// the moment on when this is saved. So there is always a whole one. Nil means the first place.
+    public internal(set) var hasLoginInSecondPlace: Bool?
 
     /// Creates an entry.
     ///
@@ -106,11 +129,17 @@ public struct SavedDestination: Codable, Equatable, Identifiable, Sendable {
         self.destination = destination
         self.repositoryID = repositoryID
         self.sizeLimit = destination.isDisk ? nil : sizeLimit
-        name =
-            switch destination {
-            case .folder: diskName ?? "Backup disk"
-            case .sftp(let server): server.host
-            case .s3(let storage): String(storage.endpoint.trimmingPrefix(/https?:\/\//))
-            }
+        name = destination.serverName ?? diskName ?? "Backup disk"
+    }
+}
+
+extension Destination {
+    /// What a server or storage is called at first. Nil for a disk.
+    fileprivate var serverName: String? {
+        switch self {
+        case .folder: nil
+        case .sftp(let server): server.host
+        case .s3(let storage): String(storage.endpoint.trimmingPrefix(/https?:\/\//))
+        }
     }
 }

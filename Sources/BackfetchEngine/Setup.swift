@@ -69,6 +69,12 @@ final class Setup: Sendable {
         }
     }
 
+    func sshKey() async throws -> String {
+        try await onOwnThread { [installation] _ in
+            try SSHSetup(folder: installation.root.folder).publicKey()
+        }
+    }
+
     func prepare(_ destination: NewDestination) async throws {
         try await onOwnThread { try self.prepare(destination, shouldStop: $0) }
     }
@@ -255,18 +261,13 @@ final class Setup: Sendable {
         }
     }
 
-    /// See ``DestinationBackend/enterKeysAgain(_:s3Keys:)``.
-    func enterKeysAgain(_ key: RecoveryKey?, s3Keys: S3Keys?, for id: UUID) async throws {
+    /// See ``DestinationBackend/enterKeyAgain(_:)``.
+    func enterKeyAgain(_ key: RecoveryKey, for id: UUID) async throws {
         try await onOwnThread { shouldStop in
             let (settings, destination) = try self.saved.listed(id)
-            var typed: [String: String] = [:]
-            if let key { typed[SecretName.recoveryKey] = key.text }
-            if case .s3 = destination.destination, let s3Keys {
-                typed.merge(try Self.secrets(s3Keys)) { $1 }
-            }
-            let secrets = self.installation.secrets.entries(of: id)
             var connection = try self.installation.connection(to: id)
-            connection.secrets = TypedSecrets(values: typed, saved: secrets)
+            connection.secrets = TypedSecrets(
+                values: [SecretName.recoveryKey: key.text], saved: connection.secrets)
             connection.shouldStop = shouldStop
             guard
                 try connection.repository(for: settings.configuration(for: destination)) != nil
@@ -274,15 +275,19 @@ final class Setup: Sendable {
             try SavedSettings.changing.withLock { _ in
                 // The destination can have been removed meanwhile.
                 _ = try self.saved.listed(id)
-                for (name, secret) in typed {
-                    // Backups to other destinations may be reading it at this moment.
-                    if (try? secrets.secret(for: name)) == secret { continue }
-                    // Removing works even if macOS no longer lets us read the old one.
-                    try secrets.remove(name)
-                    try secrets.add(secret, for: name)
-                }
+                try self.replaceKey(with: key)
             }
         }
+    }
+
+    /// Only with one that has opened backups in the list.
+    func replaceKey(with key: RecoveryKey) throws {
+        let (secrets, name) = (installation.secrets, SecretName.recoveryKey)
+        // Backups to other destinations may be reading it at this moment.
+        if (try? secrets.secret(for: name)) == key.text { return }
+        // Removing works even if macOS no longer lets us read the old one.
+        try secrets.remove(name)
+        try secrets.add(key.text, for: name)
     }
 
     // MARK: - Backups that exist already
@@ -436,14 +441,14 @@ final class Setup: Sendable {
 
     // MARK: - Settings and keys
 
-    private var saved: SavedSettings { installation.saved }
+    var saved: SavedSettings { installation.saved }
 
     /// For the steps of a new setup, which is the way out if the settings are damaged.
     private func usableSettings() throws -> BackupSettings? {
         do { return try saved.current() } catch is DamagedSettings { return nil }
     }
 
-    private func savedKey() throws -> RecoveryKey {
+    func savedKey() throws -> RecoveryKey {
         guard let text = try installation.secrets.secret(for: SecretName.recoveryKey) else {
             throw MissingSecret.recoveryKey
         }
@@ -468,7 +473,7 @@ final class Setup: Sendable {
         }
     }
 
-    private static func secrets(_ keys: S3Keys?) throws -> [String: String] {
+    static func secrets(_ keys: S3Keys?) throws -> [String: String] {
         guard let keys, !keys.id.isEmpty, !keys.secret.isEmpty else {
             throw SetupProblem("Enter both keys from your storage provider.")
         }

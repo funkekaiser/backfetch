@@ -87,12 +87,15 @@
 
         private struct NoKey: Error {}
 
-        static func hostKey() throws -> SSHHostKey {
+        /// A server with another host key than the one in ``server(sizeLimit:)``.
+        static let otherServer = "nas.example.com"
+
+        static func hostKey(_ byte: UInt8 = 7) throws -> SSHHostKey {
             let type = "ssh-ed25519"
             // The key repeats its type: four bytes of length, then the name.
             var data = Data([0, 0, 0, UInt8(type.utf8.count)])
             data.append(Data(type.utf8))
-            data.append(Data(repeating: 7, count: 36))
+            data.append(Data(repeating: byte, count: 36))
             guard let key = SSHHostKey(rawValue: "\(type) \(data.base64EncodedString())") else {
                 throw NoKey()
             }

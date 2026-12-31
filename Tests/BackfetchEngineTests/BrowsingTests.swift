@@ -110,6 +110,28 @@ struct BrowsingTests {
         try await volume.stop()
     }
 
+    /// As after "Edit Login…".
+    @Test func anOpenVolumeFollowsTheBackupsToTheirNewAddress() async throws {
+        try test.setUp()
+        _ = try test.job.run()
+        let volume = try await destination.mountBackups()
+        try await volume.waitForAccess()
+        let time = try MadeUpBackups.newest(in: try #require(volume.folder))
+        let old = try #require(try await backend.settings()?.destinations.first?.destination)
+        guard case .folder(let folder) = old, folder.path.hasSuffix("repo") else {
+            Issue.record("Not on a disk")
+            return
+        }
+        try FileManager.default.moveItem(
+            atPath: test.scratch.path(of: "repo"), toPath: test.scratch.path(of: "moved"))
+        let new = Destination.folder(
+            try .init(volume: folder.volume, path: folder.path.dropLast(4) + "moved"))
+        try test.saved.change { $0.changeLogin(of: test.id, to: new, isInSecondPlace: false) }
+        #expect(
+            try readFile(time.appending(path: "Home Folder/one.txt")) == Data("one".utf8))
+        try await volume.stop()
+    }
+
     /// Finder only says that a file cannot be read. Backfetch knows why.
     @Test func saysThatDataIsDamaged() async throws {
         try test.setUp()

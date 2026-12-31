@@ -141,8 +141,9 @@ public struct LiveBackend: Backend {
 
     /// Only for a destination that is off the list. The folder last, because it is all that tells the next try.
     private func forget(_ id: UUID) throws {
-        let secrets = installation.secrets.entries(of: id)
-        for name in [SecretName.s3KeyID, SecretName.s3Secret] { try secrets.remove(name) }
+        for isSecond in [false, true] {
+            try installation.secrets.removeLogin(of: id, isSecond: isSecond)
+        }
         try saved.removeFolder(of: id)
     }
 
@@ -170,6 +171,9 @@ public struct LiveBackend: Backend {
     public func sshKeys(host: String, port: Int) async throws -> SSHKeys {
         try await setup.sshKeys(host: host, port: port)
     }
+
+    /// See ``Backend/sshKey()``.
+    public func sshKey() async throws -> String { try await setup.sshKey() }
 
     /// See ``Backend/prepare(_:)``.
     public func prepare(_ destination: NewDestination) async throws {

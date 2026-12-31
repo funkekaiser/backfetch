@@ -225,8 +225,22 @@ two setups can be open at the same time.
 shown as a problem until the new setup is finished, and are then kept under another name. In both cases the
 existing backup stays as it is, and the new one needs a folder of its own.
 
-**Typing the keys in again** replaces the saved ones only after the new ones have opened the repository of the
-settings. Entries that macOS no longer lets us read are removed and added again.
+**Typing the recovery key in again** replaces the saved one only after the new one has opened a repository in the list.
+An entry that macOS no longer lets us read is removed and added again.
+
+**"Edit Login…"** changes how to get to the same repository (`ChangedLogin.swift`), and never makes a new one:
+
+1. Take a share of `backup.lock`, so that no backup of this destination begins with one login and ends with the other. If one is
+   running or waiting, the change is refused.
+2. Open the repository with the new login and compare its ID. For a server, a folder of its own holds the new host key, so the
+   old one stays as it is.
+3. Let restic write a lock and remove it again. The login is refused only if the server or provider does not allow that. A full
+   server does not count, because the old login would not help there either.
+4. Put the new secrets into the free one of the two places in the Keychain.
+5. Save the settings with the new address and the place that counts now. Only this step decides.
+6. Remove the old secrets.
+
+A shared folder will need nothing else than one more case in `NewLogin`, with its password in the same two places.
 
 ## Restoring from an existing backup
 
@@ -366,6 +380,7 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | Each destination has its own job, instead of one that goes to all | whatever goes wrong with one, the others are started all the same, and each can be stopped alone |
 | Only one backup runs at a time | two would remove iCloud copies that the other is about to read, share the free space, and need twice the memory. Rules for that would be many, and one lock is one. The price: a long first upload makes the others wait |
 | One file with the settings and the list | what counts for all is there once, and one step decides whether a destination exists |
+| The login of a destination has two places in the Keychain, and the settings say which one counts | an entry cannot be replaced together with the settings in one step, and half a login would stop the backups |
 | `restore` never chooses a destination by itself | the user would not know from which backup the files are |
 | State in files instead of messages between programs | a backup must not depend on the app, and a file can still be read after a crash |
 | At login, launchd runs `open` and not the program itself | macOS may open the app again by itself, and there would be two |

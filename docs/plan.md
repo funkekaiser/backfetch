@@ -242,8 +242,8 @@ settings controls.
   higher, the menu has one quiet line, "New version available", with a link to it. Any failure is silent. Nothing is
   installed by itself.
 - **The log:** "Show Log" at the end of the settings opens a text file that helps to say what happened. It has a line for
-  the beginning and the end of each backup, check and clean-up, for problems, and for each start of the app, with the
-  versions of Backfetch and macOS. A beginning without an end means that it was cut off, for example by a power cut.
+  the beginning and the end of each backup, check and clean-up, for problems, for turning Backfetch off or on again, and for each start of the app, with
+  the versions of Backfetch and macOS. A beginning without an end means that it was cut off, for example by a power cut.
   Backfetch never sends the log to anybody.
   - It has no names of files, folders, servers or users, and no words of restic or macOS. Of an unknown error, only
     the name of its type or its number gets in. If there are only words, it says that the window has them. A location is

@@ -70,8 +70,10 @@ public struct LiveBackend: Backend {
             try SavedSettings.changing.withLock { _ in
                 guard var settings = try saved.current() else { throw NotSetUp() }
                 // First, so that no new backup starts, whatever goes wrong below. Also not one that is waiting.
+                let wasOff = settings.isTurnedOff == true
                 settings.isTurnedOff = true
                 try saved.save(settings)
+                if !wasOff { installation.log.write(.turnedOff) }
                 try Self.each(
                     settings.destinations.map { destination in
                         { try launchJobs.remove(destination.id) }
@@ -89,8 +91,10 @@ public struct LiveBackend: Backend {
                 let login = Result {
                     try launchJobs.setOpensAtLogin(settings.opensAtLogin ?? true)
                 }
+                let wasOff = settings.isTurnedOff == true
                 settings.isTurnedOff = nil
                 try saved.save(settings)
+                if wasOff { installation.log.write(.turnedOn) }
                 try Self.each(
                     settings.destinations.map { destination in
                         { try live(destination.id).startBackup() }

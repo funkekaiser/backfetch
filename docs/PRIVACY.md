@@ -34,8 +34,8 @@ Privacy & Security. Backfetch itself sends no reports.
 - Your settings, the choices of a setup that you have not finished, and the results of the last backups, in
   `~/Library/Application Support/Backfetch`. They can include the names of files that could not be backed up. For a server,
   the SSH key is there too.
-- A log of when backups, checks and clean-ups began, how they ended, and which problems there were, with the versions of
-  Backfetch and macOS. It is the file `log.txt` in the same folder, and "Show Log" at the end of the settings opens it. It
+- A log of when backups, checks and clean-ups began, how they ended, which problems there were, and when you turned
+  Backfetch off or on again, with the versions of Backfetch and macOS. It is the file `log.txt` in the same folder, and "Show Log" at the end of the settings opens it. It
   contains no names of files, folders, servers or users, and no keys. It never gets larger than 500 KB: the oldest lines
   go first. Backfetch never sends it to anybody. If you turn on "App data", it is also in your encrypted backups, like
   the rest of this folder except the SSH key.

@@ -318,6 +318,18 @@ struct LiveBackendTests {
 
     // MARK: - Settings
 
+    /// Otherwise days without a backup would look like a fault in the log.
+    @Test func theLogSaysWhenItWasTurnedOffAndOn() async throws {
+        try test.setUp()
+        for _ in 0..<2 { try await backend.turnOff() }
+        for _ in 0..<2 { try await backend.turnOn() }
+        let lines = try String(contentsOf: await backend.logFile(), encoding: .utf8)
+            .split(separator: "\n").compactMap { $0.split(separator: "  ").last }
+        #expect(
+            lines.filter { $0.contains("turned") }
+                == ["Backfetch was turned off.", "Backfetch was turned on again."])
+    }
+
     /// The app can be opened again meanwhile, and its hourly repair must not turn the backups on.
     @Test func turnedOffItStaysOffUntilItIsTurnedOn() async throws {
         await #expect(throws: NotSetUp.self) { try await self.backend.turnOff() }

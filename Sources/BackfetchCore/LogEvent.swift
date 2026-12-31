@@ -5,6 +5,10 @@ import Foundation
 public enum LogEvent: Equatable, Sendable {
     /// The menu bar app was opened.
     case appOpened(Versions)
+    /// The user has turned Backfetch off.
+    case turnedOff
+    /// The user has turned it on again.
+    case turnedOn
     /// A backup has its turn.
     case backupStarted(isRequested: Bool, Versions)
     /// A backup ended, or was not begun because its location was away.
@@ -98,6 +102,8 @@ public enum LogEvent: Equatable, Sendable {
     private var words: String {
         switch self {
         case .appOpened(let versions): "App opened. \(versions.words)."
+        case .turnedOff: "Backfetch was turned off."
+        case .turnedOn: "Backfetch was turned on again."
         case .backupStarted(let isRequested, let versions):
             "Backup started, \(isRequested ? "asked for by the user" : "automatic"). \(versions.words)."
         case .backupEnded(let end): end.words

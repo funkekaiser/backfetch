@@ -11,6 +11,9 @@ this by hand before each release. Use generated files, except where it says othe
       use. [Updating restic](../CONTRIBUTING.md#updating-restic) comes first if it has one.
 - [ ] `make spike` passes: restic can still read iCloud-only files, also when launchd starts it.
 - [ ] `README.md` and `docs/limits.md` describe what this version does and does not cover.
+- [ ] The pictures in `README.md` still look like the app. If not, run `make screenshots` and copy `menu-complete-light.png`
+      and `restore-one-light.png` from `build/screenshots` to `docs/images/menu-light.png` and `restore-light.png`, and the
+      same for `dark`.
 - [ ] `docs/PRIVACY.md` and the privacy page of the website are still true: does the app send or store anything new?
 
 Then tag the commit on `main`. The tag is the only place for the version:

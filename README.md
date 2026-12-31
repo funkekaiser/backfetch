@@ -16,6 +16,25 @@ in iCloud, and to tell you plainly whenever something could not be backed up.
 [Where to](#where-you-can-back-up-to) · [What it does not cover](#what-it-does-not-cover) · [Privacy](docs/PRIVACY.md) ·
 [Documentation](#documentation)
 
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-dark.png">
+        <img src="docs/images/menu-light.png" width="240" alt="The menu of Backfetch. It says that the last backup was complete, 2 hours ago. Below are Back Up Now, Browse Backups in Finder, Restore, Settings and Quit.">
+      </picture>
+    </td>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/restore-dark.png">
+        <img src="docs/images/restore-light.png" width="540" alt="The restore window. On the left is a list of backups with their dates, each complete or incomplete. On the right are the folders in the chosen backup, and a button to restore them into a new folder.">
+      </picture>
+    </td>
+  </tr>
+</table>
+
+The menu and the window for restoring files, with made-up data.
+
 ## Why
 
 macOS can move files to iCloud and leave only placeholders behind ("Optimize Mac Storage"). Backups can miss those files.

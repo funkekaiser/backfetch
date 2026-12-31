@@ -84,7 +84,7 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
                 + "try again.\n\nIf the folder is new, also check that its path is right. \(Self.serverPaths)"
         case .folderNotMade:
             "The server did not make the folder for the backups, and does not say why. \(Explanation.noHarm) Check that "
-                + "its path is right, and that the folder around it is there already.\n\n\(Self.serverPaths)"
+                + "its path is right, that the folder around it is there already, and that the server has free space.\n\n\(Self.serverPaths)"
         case .loginRefused:
             "The storage provider does not accept the access keys. \(Explanation.noHarm) Enter both keys "
                 + "again: if this location is set up already, click it in Settings, then “Edit Login…”.\n\nIf that does not help, they may not be allowed to use this "

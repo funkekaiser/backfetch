@@ -112,6 +112,49 @@ struct ChangedLoginTests {
         withExtendedLifetime((old, empty, new)) {}
     }
 
+    /// The same ID only shows that it is a copy, not that nothing is missing in it.
+    @Test func anIncompleteCopyIsNoticedWithTheNextBackup() async throws {
+        let content = Data((0..<3_000_000).map { _ in UInt8.random(in: 0...255) })
+        let file = "home/Documents/a.bin"
+        try scratch.write("small", to: "home/Documents/b.txt")
+        try content.write(to: scratch.url.appending(path: file))
+        let (old, before) = try await serve()
+        let id = try await finish(.sftp(before))
+        func backUp() throws -> Status {
+            try BackupJob(installation: fixture.installation(), id: id).run()
+        }
+        #expect(try backUp().lastAttempt?.outcome == .complete(vanished: []))
+        // The same login again proves nothing new, and needs no check.
+        try await fixture.setup().changeLogin(of: id, to: .sftp(before), key: nil)
+        let store = try fixture.saved.createStore(of: id)
+        let first = try #require(try store.read(Status.self, from: FileName.status))
+        #expect(!first.isTidyUpDue(now: .now))
+
+        let copy = scratch.path(of: "elsewhere/back up")
+        try FileManager.default.copyItem(atPath: scratch.path(of: "served/back up"), toPath: copy)
+        let packs = try FileManager.default.subpathsOfDirectory(atPath: copy + "/data")
+            .filter { $0.count > 64 }
+        let largest = try #require(
+            try packs.max {
+                let sizes = try [$0, $1].map {
+                    try FileManager.default.attributesOfItem(atPath: "\(copy)/data/\($0)")[.size]
+                        as? Int ?? 0
+                }
+                return sizes[0] < sizes[1]
+            })
+        try FileManager.default.removeItem(atPath: "\(copy)/data/\(largest)")
+
+        let (new, after) = try await serve("elsewhere")
+        try await fixture.setup().changeLogin(of: id, to: .sftp(after), key: nil)
+        let status = try backUp()
+        #expect(status.damage != nil)
+        guard case .incomplete = status.lastAttempt?.outcome else {
+            Issue.record("expected an incomplete backup, got \(status)")
+            return
+        }
+        withExtendedLifetime((old, new)) {}
+    }
+
     // MARK: Cloud storage
 
     private static let first = S3Keys(id: "first-id", secret: "first-secret")

@@ -29,6 +29,7 @@ extension Setup {
                     guard try self.saved.listed(id).1 == old,
                         try key != nil || self.savedKey().text == text
                     else { throw SetupProblem.loginChangedMeanwhile }
+                    if destination != old.destination { try self.makeCheckDue(for: id) }
                     if let key { try self.replaceKey(with: key) }
                     try self.save(secrets, destination, inPlaceOf: old)
                 }
@@ -63,6 +64,19 @@ extension Setup {
             throw SetupProblem.keyDoesNotFitWithLogin
         } catch is WrongRepository {
             throw SetupProblem.otherBackupsWithLogin
+        }
+    }
+
+    /// The ID shows that these are the same backups, but not that a copy on a new server has all of them. restic would rely
+    /// on what is missing, so the next backup is checked before it counts as complete.
+    private func makeCheckDue(for id: UUID) throws {
+        let store = try saved.createStore(of: id)
+        do {
+            guard var status = try store.read(Status.self, from: FileName.status) else { return }
+            status.makeTidyUpDue()
+            try store.write(status, to: FileName.status)
+        } catch is UnreadableFile {
+            // The next backup begins with an empty one, and then checks too.
         }
     }
 

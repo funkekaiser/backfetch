@@ -301,7 +301,8 @@ hides an outdated one behind a complete one.
 - **"Edit Login…" is only for getting to the same backups again,** when a server has another address, port, user or key, or cloud
   storage has other access keys. The new login is tried first, and only saved if it opens the same repository and may
   write there. Until then, and if anything goes wrong, the old one counts. The user has to confirm another host key. A backup
-  starts afterwards. If the printed recovery sheet now names the wrong server, the app says so. The folder and the bucket cannot be changed.
+  starts afterwards, unless Backfetch is turned off. After a change of the server, that backup is also checked, because a copy
+  on a new server can be incomplete. If the printed recovery sheet now names the wrong server, the app says so. The folder and the bucket cannot be changed.
 - **There is no change to another place.** Add the new one, wait for its first backup, and remove the old one. So there is never a time
   without backups. After removing one, its backups and the recovery key stay. The app asks first and says so. Without any
   destination, the menu says that nothing is backed up. One cannot be removed while files are being restored from it.
@@ -358,6 +359,8 @@ Besides those in [limits.md](limits.md):
   old backups while their server cannot be reached. Otherwise nobody could see the right key without a connection.
 - If the app is killed while a changed login is saved, the old or the new access keys can stay in the Keychain unused, until the
   next change or until the destination is removed.
+- "Back Up Now" has no effect if it is clicked while a changed login is being tried, which can take a minute with a slow
+  server. The app then says that the backup has not started, and the next hourly one makes up for it.
 - If the app is killed in the moment between saving the login of a new server and adding it to the list, that login stays in
   the Keychain, and nothing uses it.
 

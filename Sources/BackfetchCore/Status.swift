@@ -315,6 +315,9 @@ extension Status {
         if let nextTidyUp, nextTidyUp > now + Self.day { self.nextTidyUp = nil }
     }
 
+    /// Makes the tidy-up due, with its check. What is known about damage or a problem stays.
+    public mutating func makeTidyUpDue() { nextTidyUp = nil }
+
     /// Whether to warn that there is no recent complete backup. Also true if there is none at all, unless the first one
     /// has not waited for Wi-Fi that long yet.
     public func isCompleteBackupTooOld(now: Date) -> Bool {

@@ -371,6 +371,15 @@ struct StatusTests {
         #expect(!status.isTidyUpDue(now: now))
     }
 
+    /// Whatever is known about the backups from before can still be true.
+    @Test func aCheckThatIsAskedForHidesNothing() {
+        var status = due(daysAgo: 0.1, problem: "no")
+        status.damage = "pack x does not exist"
+        status.makeTidyUpDue()
+        #expect(status.isTidyUpDue(now: now))
+        #expect(status.tidyUpProblem == "no" && status.damage != nil)
+    }
+
     @Test func summarisesEachState() {
         #expect(Status().summary(now: now) == "No backup yet.")
         #expect(

@@ -487,13 +487,14 @@ private struct DiskStep: View {
 private struct FoldersStep: View {
     var model: SetupModel
 
-    /// Without Full Disk Access, macOS can refuse hundreds of them.
-    private static let shownFolders = 8
-
     private var needsFullDiskAccess: Bool { model.includesAppData }
+    /// Without Full Disk Access, macOS can refuse hundreds of them. Then one switch helps, and not one for each folder.
+    private var shownFolders: Int { needsFullDiskAccess ? 3 : 8 }
 
     var body: some View {
         if needsFullDiskAccess { fullDiskAccess } else { explanation }
+        // Above the answers, or a long list would push them out of the window.
+        if !model.isAskingForFolders || needsFullDiskAccess { buttons }
         if model.isAskingForFolders {
             Text(
                 "Please answer the questions of macOS. They appear one after the other. If you cancel, you can start again here."
@@ -502,12 +503,16 @@ private struct FoldersStep: View {
         } else {
             answers
         }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 10) {
             if needsFullDiskAccess {
                 Button("Open System Settings", action: model.openFullDiskAccess)
             }
-            if !model.isBusy {
+            if !model.isAskingForFolders {
                 Button(checkTitle) { model.start { await $0.askForFolders() } }
+                    .disabled(model.isBusy)
             }
         }
         .buttonStyle(.secondary)
@@ -558,20 +563,21 @@ private struct FoldersStep: View {
                 Security”, or leave the folder out. Otherwise no backup would be complete.
                 """)
             LinedGroup {
-                ForEach(model.blocked.prefix(Self.shownFolders), id: \.path) { folder in
+                ForEach(model.blocked.prefix(shownFolders), id: \.path) { folder in
                     GroupLine(
                         model.short(folder.path),
                         detail: folder.answer == .refused ? "Not allowed" : "Not answered yet",
                         isDense: true
                     ) {
-                        Button("Leave Out") { model.leaveOut(folder) }
+                        Button("Leave Out") { model.start { await $0.leaveOut(folder) } }
                             .buttonStyle(.small)
+                            .disabled(model.isBusy)
                             .accessibilityLabel("Leave out \(model.short(folder.path))")
                     }
                 }
-                if model.blocked.count > Self.shownFolders {
+                if model.blocked.count > shownFolders {
                     GroupLine(
-                        "And \(model.blocked.count - Self.shownFolders) more",
+                        "And \(model.blocked.count - shownFolders) more",
                         detail: model.includesAppData
                             ? "To back up without the data of apps, go back and turn off “App data”."
                             : nil, isDense: true)

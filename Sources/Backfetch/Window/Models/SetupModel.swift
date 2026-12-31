@@ -211,9 +211,7 @@ final class SetupModel {
             }
             if problem == nil, !Task.isCancelled { await enterNextStep() }
         case .files:
-            // macOS may open the app again on the next page. If this cannot be saved, the user has to choose again then,
-            // and the last page says what counts.
-            await perform { try? await self.backend.saveUnfinishedChoice(self.selection) }
+            await keepChoice()
             await enterNextStep()
         case .folders, .space:
             problem = nil
@@ -429,8 +427,8 @@ final class SetupModel {
     /// The folders that still stand in the way of a complete backup.
     var blocked: [FolderAccess] { selection.blocked(in: access ?? [], home: mac.home) }
 
-    func leaveOut(_ folder: FolderAccess) {
-        edit { try $0.leaveOut(folder.path, home: self.mac.home) }
+    func leaveOut(_ folder: FolderAccess) async {
+        await leaveOut(paths: [folder.path])
     }
 
     func pickItemsToLeaveOut() async {
@@ -454,7 +452,10 @@ final class SetupModel {
     }
 
     private func change(_ action: (inout Selection) throws -> Void) async {
-        guard !isBusy, edit(action), step == .space else { return }
+        // On its own page, the choice only counts with "Continue".
+        guard !isBusy, edit(action), step != .files else { return }
+        await keepChoice()
+        guard step == .space else { return }
         if !blocked.isEmpty {
             // One that macOS does not let us open is not left out any more.
             step = .folders
@@ -463,8 +464,14 @@ final class SetupModel {
         }
     }
 
+    /// Saves the choice for a setup that begins again, because macOS may open the app again on the page of the folders.
+    /// If that fails, the user has to choose again then, and the last page says what counts.
+    private func keepChoice() async {
+        guard asksForFiles else { return }
+        await perform { try? await self.backend.saveUnfinishedChoice(self.selection) }
+    }
+
     /// Returns whether anything is different now.
-    @discardableResult
     private func edit(_ action: (inout Selection) throws -> Void) -> Bool {
         var new = selection
         problem = nil

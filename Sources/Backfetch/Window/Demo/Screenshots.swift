@@ -153,7 +153,7 @@
             await server.next()
             await server.next()
             await server.askForFolders()
-            for blocked in server.blocked { server.leaveOut(blocked) }
+            for blocked in server.blocked { await server.leaveOut(blocked) }
             await server.next()
             try await save(server, "4-space")
             server.sizeLimit.gigabytes = "50"
@@ -196,7 +196,7 @@
             try await save(model, "3-folders")
             await model.askForFolders()
             try await save(model, "3-folders-refused")
-            for blocked in model.blocked { model.leaveOut(blocked) }
+            for blocked in model.blocked { await model.leaveOut(blocked) }
             try await save(model, "3-folders-left-out")
             await model.next()
             try await save(model, "5-sheet")
@@ -217,7 +217,7 @@
             while again.step != .check {
                 if again.step == .folders {
                     await again.askForFolders()
-                    for blocked in again.blocked { again.leaveOut(blocked) }
+                    for blocked in again.blocked { await again.leaveOut(blocked) }
                 }
                 await again.next()
             }
@@ -245,9 +245,7 @@
             allRefused.includesAppData = true
             await allRefused.next()
             await allRefused.askForFolders()
-            try await window(
-                SetupView(model: allRefused, close: {}, height: 1000), .setup,
-                "setup-3-app-data-all-refused", into: folder)
+            try await save(allRefused, "3-app-data-all-refused")
 
             let waiting = SetupModel(
                 backend: try DemoBackend(
@@ -270,7 +268,7 @@
             await many.next()
             await many.askForFolders()
             try await save(many, "3-folders-long")
-            for blocked in many.blocked { many.leaveOut(blocked) }
+            for blocked in many.blocked { await many.leaveOut(blocked) }
             await many.next()
             let shown = many.sheet?.key.groups ?? []
             await many.next()

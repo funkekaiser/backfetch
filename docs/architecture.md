@@ -208,8 +208,8 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
 6. **Turn on opening at login and the hourly backups to it,** which also starts the first one. If that fails, the user is told. Setup stays
    finished, and `DestinationBackend.repairBackgroundJob` tries again.
 
-If setup is broken off, it begins again with the destination, and shows the choice of what to back up as it was at the last
-"Continue" on that page. If that cannot be read, the page is as at the first time. An empty repository that the saved key opens is
+If setup is broken off, it begins again with the destination, and shows the choice of what to back up as it was last: with
+"Continue" on that page, or after a change on a later one. If that cannot be read, the page is as at the first time. An empty repository that the saved key opens is
 its own and is used again. Any other stays untouched and is refused.
 
 **Restoring from an existing backup** is the second choice on the first page, for a new Mac or damaged settings.

@@ -156,7 +156,7 @@ struct SetupModelTests {
         await model.askForFolders()
         #expect(model.blocked == [blocked])
         #expect(!model.canContinue)
-        model.leaveOut(blocked)
+        await model.leaveOut(blocked)
         #expect(model.canContinue)
         #expect(model.selection.leftOut == [blocked.path])
     }
@@ -233,7 +233,7 @@ struct SetupModelTests {
         #expect(first.selection == Selection())
         first.includesAppData = true
         await first.leaveOut(paths: [path("Movies")])
-        // Only "Continue" saves it.
+        // On this page, only "Continue" saves it.
         #expect(await backend.unfinishedChoice() == nil)
         let chosen = first.selection
         await first.next()
@@ -251,11 +251,42 @@ struct SetupModelTests {
         #expect(second.step == .folders && !second.canContinue)
     }
 
+    /// That is the page on which macOS may open the app again.
+    @Test func whatIsLeftOutOnThePageOfTheFoldersIsKeptToo() async {
+        let first = await model(at: .files)
+        first.includesAppData = true
+        await first.leaveOut(paths: [path("Movies")])
+        await first.next()
+        let mail = FolderAccess(path: path("Library/Mail"), answer: .refused)
+        await backend.set(access: [mail])
+        await first.askForFolders()
+        await first.leaveOut(mail)
+        #expect(first.step == .folders && first.canContinue)
+
+        let second = await model(at: .files)
+        #expect(second.selection == first.selection)
+        #expect(second.selection.leftOut.contains(mail.path))
+    }
+
+    /// Otherwise the backup would be smaller than what was chosen last.
+    @Test func whatIsIncludedAgainOnThePageOfTheDiskIsKeptToo() async {
+        let first = await modelWithASmallDisk()
+        await first.leaveOut(paths: [path("Movies")])
+        #expect(await backend.unfinishedChoice()?.leftOut == [path("Movies")])
+        await first.include([path("Movies")])
+        #expect(first.step == .space && first.selection == Selection())
+
+        let second = await model(at: .files)
+        #expect(second.selection == Selection())
+    }
+
     @Test func ifTheChoiceCannotBeSavedSetupGoesOn() async {
         let model = await model(at: .files)
         await backend.set(isFailing: true)
         await model.next()
         #expect(model.step == .folders && model.problem == nil)
+        await model.leaveOut(paths: [path("Movies")])
+        #expect(model.selection.leftOut == [path("Movies")] && model.problem == nil)
     }
 
     /// The settings have it, whatever a file from before says.
@@ -537,7 +568,7 @@ struct SetupModelTests {
         await backend.set(access: [refused])
         await backend.set(room: 0)
         await model.askForFolders()
-        model.leaveOut(refused)
+        await model.leaveOut(refused)
         await model.next()
         #expect(model.step == .space)
         await model.include([refused.path])
@@ -550,6 +581,7 @@ struct SetupModelTests {
         let model = await modelWithASmallDisk(current: settings)
         await model.leaveOut(paths: [path("Movies")])
         #expect(await backend.configuration == settings)
+        #expect(await backend.unfinishedChoice() == nil)
         let before = try #require(settings.selection)
         #expect(model.selection.leftOut == before.leftOut + [path("Movies")])
         // Only the settings change what counts for the others already.

@@ -5,10 +5,10 @@ import Testing
 struct FilesSizeTests {
     private let home = "/Users/example"
 
-    private func leavingOut(_ names: String..., scope: Selection.Scope = .myFiles) throws
+    private func leavingOut(_ names: String..., parts: Set<Selection.Part> = []) throws
         -> Selection
     {
-        var selection = Selection(scope: scope)
+        var selection = Selection(parts: parts)
         for name in names { try selection.leaveOut("\(home)/\(name)", home: home) }
         return selection
     }
@@ -42,7 +42,7 @@ struct FilesSizeTests {
         let size = measured(try leavingOut("Downloads"))
         // Backed up again, another choice, only a part of a folder, and one that was not measured.
         for other in [
-            try leavingOut("Movies"), Selection(), try leavingOut("Downloads", scope: .everything),
+            try leavingOut("Movies"), Selection(), try leavingOut("Downloads", parts: [.appData]),
             try leavingOut("Downloads", "Movies/Clips"), try leavingOut("Downloads", "New"),
         ] {
             #expect(size.applying(other) == nil)

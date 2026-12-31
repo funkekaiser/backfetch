@@ -311,6 +311,17 @@ final class SetupModel {
             """
     }
 
+    /// What is backed up and what is not, for the last page. If a choice got lost on the way, it shows here.
+    var choiceText: String {
+        var notBackedUp: [String] = []
+        if !includesAppData { notBackedUp.append("app data") }
+        if !selection.leftOut.isEmpty { notBackedUp.append("what you left out") }
+        return "Backed up: files\(includesAppData ? " and app data" : ""). "
+            + (notBackedUp.isEmpty
+                ? "" : "Not backed up: \(notBackedUp.joined(separator: " and ")). ")
+            + "You can change this in Settings. Photos that are only in iCloud are not included yet."
+    }
+
     // MARK: Destination
 
     /// Switches between opening backups that exist and beginning new ones.
@@ -382,12 +393,14 @@ final class SetupModel {
 
     // MARK: Files and folders
 
-    var scope: Selection.Scope {
-        get { selection.scope }
+    /// Mail, Messages and the data of other apps.
+    var includesAppData: Bool {
+        get { selection.includesAppData }
         set {
-            guard newValue != selection.scope else { return }
-            selection.scope = newValue
-            access = nil
+            guard newValue != includesAppData else { return }
+            selection.includesAppData = newValue
+            // Without it, the answers about all other folders are still good.
+            if newValue { access = nil }
             sizeLimit = SizeLimitForm()
         }
     }
@@ -395,7 +408,7 @@ final class SetupModel {
     /// Lets macOS ask about every folder, or looks again. If all can be opened, setup goes on by itself.
     func askForFolders() async {
         isAskingForFolders = true
-        await perform { self.access = try await self.backend.askForFolders(self.scope) }
+        await perform { self.access = try await self.backend.askForFolders(self.selection.parts) }
         // Before the next step, which can take a moment too.
         isAskingForFolders = false
         // Only after a check. Whoever goes back to this step stays there until they go on.
@@ -403,7 +416,7 @@ final class SetupModel {
     }
 
     /// The folders that still stand in the way of a complete backup.
-    var blocked: [FolderAccess] { selection.blocked(in: access ?? []) }
+    var blocked: [FolderAccess] { selection.blocked(in: access ?? [], home: mac.home) }
 
     func leaveOut(_ folder: FolderAccess) {
         edit { try $0.leaveOut(folder.path, home: self.mac.home) }

@@ -146,7 +146,7 @@ struct SetupTests {
         #expect(sheet.place.map(\.value).allSatisfy { $0.hasSuffix("/disk") })
         #expect(try fixture.settings() == nil)
 
-        let selection = Selection(scope: .everything)
+        let selection = Selection(parts: [.appData])
         _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: selection, sizeLimit: nil)
 
@@ -256,7 +256,7 @@ struct SetupTests {
         try #require(FileManager.default.createFile(atPath: sparse, contents: nil))
         try #require(truncate(sparse, 400_000_000_000) == 0)
         #expect(try await setup.filesSize(Selection()).bytes == 12)
-        #expect(try await setup.filesSize(Selection(scope: .everything)).bytes == 15)
+        #expect(try await setup.filesSize(Selection(parts: [.appData])).bytes == 15)
         var selection = Selection()
         try selection.leaveOut(scratch.path(of: "home/Documents"), home: scratch.path(of: "home"))
         #expect(try await setup.filesSize(selection).bytes == 7)
@@ -283,7 +283,7 @@ struct SetupTests {
         #expect(size.bytes == 30 && size.unmeasured.isEmpty)
         let mine = ["\(iCloud)/Films 11", "Library/Mobile Documents/iCloud~app 7", "Documents 5"]
         #expect(folders(size) == mine)
-        let all = try await setup.filesSize(Selection(scope: .everything))
+        let all = try await setup.filesSize(Selection(parts: [.appData]))
         #expect(all.bytes == 37 && Set(folders(all)) == Set(mine + ["Library/Mail 7"]))
 
         // Left out one after the other, it is the same as measured again.
@@ -353,7 +353,7 @@ struct SetupTests {
     /// Leaving something out counts for all, but only once the new destination is there.
     @Test func whatIsLeftOutWithAFurtherDestinationIsAddedForAll() async throws {
         let home = scratch.path(of: "home")
-        var first = Selection(scope: .everything)
+        var first = Selection(parts: [.appData])
         try first.leaveOut("\(home)/Downloads", home: home)
         try await fixture.finish(selection: first)
         let setup = fixture.setup()

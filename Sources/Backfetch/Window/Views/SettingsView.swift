@@ -10,7 +10,7 @@ struct SettingsView: View {
     var add: () -> Void
     /// Pictures show all of it. On the screen it scrolls.
     var height = 823.0
-    @State private var isShowingNeverBackedUp = false
+    @State private var isShowingNotBackedUp = false
     /// The destination that the user is asked about.
     @State private var removed: DestinationModel?
 
@@ -45,8 +45,8 @@ struct SettingsView: View {
         .frame(minHeight: 400, idealHeight: height, maxHeight: .infinity)
         // One that was just added or removed.
         .onChange(of: app.destinations.map(\.id), initial: true) { choice.update(app) }
-        .sheet(isPresented: $isShowingNeverBackedUp) {
-            NeverBackedUpView(model: model) { isShowingNeverBackedUp = false }
+        .sheet(isPresented: $isShowingNotBackedUp) {
+            NotBackedUpView(model: model) { isShowingNotBackedUp = false }
         }
         .sheet(item: $removed) { destination in
             RemoveDestinationView(app: app, destination: destination) { removed = nil }
@@ -74,22 +74,16 @@ struct SettingsView: View {
         return problems
     }
 
-    private var scope: Binding<Selection.Scope> {
-        Binding(get: { model.scope }, set: { new in Task { await model.setScope(new) } })
+    private var appData: Binding<Bool> {
+        Binding(
+            get: { model.includesAppData }, set: { new in Task { await model.setAppData(new) } })
     }
 
     @ViewBuilder private var sections: some View {
         section("What is backed up") {
             LinedGroup {
-                GroupLine("Back up") {
-                    MenuChoice(
-                        "Back up", selection: scope,
-                        options: Selection.Scope.allCases.map { (value: $0, title: $0.title) })
-                }
-                Text(model.scope.explanation).textStyle(.small)
-                    .foregroundStyle(Palette.secondaryText)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                if model.scope == .everything {
+                BackupChoices(appData: appData, isDense: true)
+                if model.includesAppData {
                     GroupLine("Full Disk Access") {
                         Button("Open System Settings", action: model.mac.openFullDiskAccess)
                             .buttonStyle(.small)
@@ -107,7 +101,7 @@ struct SettingsView: View {
                 "What is in this list is not backed up. A change counts from the next backup on. Older backups keep what is in them."
             )
             .textStyle(.small).foregroundStyle(Palette.secondaryText)
-            Button("What is never backed up?") { isShowingNeverBackedUp = true }
+            Button("What is not backed up?") { isShowingNotBackedUp = true }
                 .buttonStyle(.textLink)
         }
         section("Backup locations") {
@@ -212,34 +206,8 @@ struct SettingsView: View {
     }
 }
 
-extension Selection.Scope {
-    /// As the user sees it.
-    var title: String {
-        switch self {
-        case .myFiles: "My files"
-        case .everything: "Everything"
-        }
-    }
-
-    /// What is in it.
-    var explanation: String {
-        switch self {
-        case .myFiles:
-            """
-            Your whole home folder: Desktop, Documents, Pictures, all of iCloud Drive and more. Not included \
-            are Mail, Messages, Safari and other data that apps keep for themselves.
-            """
-        case .everything:
-            """
-            Your whole home folder, also with Mail, Messages, Safari and the data of all apps. For this, macOS \
-            wants you to give Backfetch “Full Disk Access”.
-            """
-        }
-    }
-}
-
 /// The built-in exclusions and the gaps.
-struct NeverBackedUpView: View {
+struct NotBackedUpView: View {
     var model: SettingsModel
     var close: () -> Void
 
@@ -257,19 +225,21 @@ struct NeverBackedUpView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("What is never backed up?").textStyle(.title).accessibilityAddTraits(.isHeader)
+            Text("What is not backed up?").textStyle(.title).accessibilityAddTraits(.isHeader)
+            if !model.includesAppData {
+                section("Turned off in Settings") {
+                    Notes(
+                        [
+                            "App data: Mail, Messages, Notes, Safari, iPhone backups and the data of other apps."
+                        ], color: Palette.text)
+                }
+            }
             section("Not possible yet") {
                 Notes(
                     [
                         "Other disks, and folders outside your home folder.",
                         "Photos that are only in iCloud. Photos on this Mac are backed up.",
-                    ]
-                        + (model.scope == .everything
-                            ? []
-                            : [
-                                "Mail, Messages, Safari and other data that apps keep in the Library folder."
-                            ]),
-                    color: Palette.text)
+                    ], color: Palette.text)
             }
             section("Left out on purpose") {
                 Lined {

@@ -186,11 +186,11 @@
             try await save(model, "1-disk-chosen")
             await model.next()
             try await save(model, "2-files")
-            model.scope = .everything
+            model.includesAppData = true
             await model.next()
-            try await save(model, "3-everything")
+            try await save(model, "3-app-data")
             await model.back()
-            model.scope = .myFiles
+            model.includesAppData = false
             await model.next()
             try await save(model, "3-folders")
             await model.askForFolders()
@@ -227,10 +227,10 @@
             let refused = SetupModel(backend: backend, mac: mac)
             refused.pickFolder()
             await refused.next()
-            refused.scope = .everything
+            refused.includesAppData = true
             await refused.next()
             await refused.askForFolders()
-            try await save(refused, "3-everything-refused")
+            try await save(refused, "3-app-data-refused")
 
             let waiting = SetupModel(
                 backend: try DemoBackend(
@@ -562,14 +562,14 @@
             }
 
             let shared = SettingsModel(app)
-            try await dialog(NeverBackedUpView(model: shared, close: {}), "never")
+            try await dialog(NotBackedUpView(model: shared, close: {}), "not-backed-up")
             shared.isEnteringKey = true
             shared.typedKey = "abcd-efgh"
             await shared.saveKey()
             try await dialog(KeyView(model: shared), "key")
             try await dialog(
                 KeyView(model: SettingsModel(try await model(.five))), "key-several")
-            try await save(view(app) { await $0.setScope(.everything) }, "-everything")
+            try await save(view(app) { await $0.setAppData(true) }, "-app-data")
             try await save(
                 view(try await model(.complete)) {
                     await $0.include(Set($0.leftOut))
@@ -606,7 +606,7 @@
                 paths: (1...9).map {
                     "\(DemoData.home)/Documents/A folder with a name that is far too long for one line of this window \($0)"
                 })
-            let asking = Task { await many.setScope(.everything) }
+            let asking = Task { await many.setAppData(true) }
             while !many.isAskingForFolders { await Task.yield() }
             try await save(
                 SettingsView(model: many, choice: DestinationChoice(), add: {}),

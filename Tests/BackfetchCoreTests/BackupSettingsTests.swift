@@ -19,7 +19,7 @@ struct BackupSettingsTests {
     }
 
     private func settings(_ destinations: SavedDestination...) -> BackupSettings {
-        var settings = BackupSettings(host: "mac", selection: Selection(scope: .everything))
+        var settings = BackupSettings(host: "mac", selection: Selection(parts: [.appData]))
         for destination in destinations { settings.add(destination) }
         return settings
     }
@@ -68,7 +68,7 @@ struct BackupSettingsTests {
         #expect(settings.destinations.map(\.sizeLimit) == [nil, 5])
         for destination in settings.destinations {
             let backup = settings.configuration(for: destination)
-            #expect(backup.host == "mac" && backup.selection == Selection(scope: .everything))
+            #expect(backup.host == "mac" && backup.selection == Selection(parts: [.appData]))
             #expect(backup.destination == destination.destination)
             #expect(backup.repositoryID == destination.repositoryID)
             #expect(backup.sizeLimit == destination.sizeLimit)

@@ -12,7 +12,9 @@ struct SettingsModelTests {
         try selection.leaveOut("/Users/a/\u{FC}", home: "/Users/a")
         let left = FolderAccess(path: "/Users/a/\u{FC}/b", answer: .refused)
         let other = FolderAccess(path: "/Users/a/u\u{308}/b", answer: .refused)
-        let blocked = selection.blocked(in: [left, other]).map { Array($0.path.utf8) }
+        let blocked = selection.blocked(in: [left, other], home: "/Users/a").map {
+            Array($0.path.utf8)
+        }
         #expect(blocked == [Array(other.path.utf8)])
     }
 
@@ -44,39 +46,47 @@ struct SettingsModelTests {
         #expect(model.leftOut == before && model.problem == "It did not work.")
     }
 
-    @Test func switchesBetweenMyFilesAndEverything() async throws {
+    @Test func turnsAppDataOnAndOff() async throws {
         let model = SettingsModel(try await app(DemoData.destinations(1)))
         let leftOut = model.leftOut
-        #expect(model.scope == .myFiles)
+        #expect(!model.includesAppData)
         // In a folder that is left out, so it does not matter.
         let ignored = FolderAccess(path: "\(leftOut[0])/a", answer: .refused)
         await backend.set(access: [ignored])
-        await model.setScope(.everything)
-        #expect(model.scope == .everything && model.leftOut == leftOut && model.problem == nil)
-        #expect(await backend.configuration?.selection?.scope == .everything)
+        await model.setAppData(true)
+        #expect(model.includesAppData && model.leftOut == leftOut && model.problem == nil)
+        #expect(await backend.configuration?.selection?.parts == [.appData])
         #expect(await backend.calls.last == .askForFolders)
 
+        // Then less is opened than before, so there is nothing to ask.
+        let asked = await backend.calls.count { $0 == .askForFolders }
+        await model.setAppData(false)
+        #expect(!model.includesAppData && model.problem == nil)
+        #expect(await backend.calls.count { $0 == .askForFolders } == asked)
+
         await backend.set(
-            access: [ignored, .init(path: "\(mac.home)/Documents", answer: .refused)])
-        await model.setScope(.myFiles)
-        #expect(model.scope == .myFiles)
-        #expect(model.problem?.words.contains("“~/Documents”") == true)
+            access: [ignored, .init(path: "\(mac.home)/Library/Mail", answer: .refused)])
+        await model.setAppData(true)
+        #expect(model.includesAppData)
+        #expect(model.problem?.words.contains("“~/Library/Mail”") == true)
+        await model.setAppData(false)
+        #expect(model.problem == nil)
 
         await backend.set(isWaitingForAnswer: true)
-        let change = Task { await model.setScope(.everything) }
+        let change = Task { await model.setAppData(true) }
         while !model.isAskingForFolders { await Task.yield() }
-        while await backend.calls.count < 6 { await Task.yield() }
+        while await backend.calls.count(where: { $0 == .askForFolders }) < 3 { await Task.yield() }
         model.stopAsking()
         await change.value
-        #expect(model.scope == .everything && model.problem == nil && !model.isBusy)
+        #expect(model.includesAppData && model.problem == nil && !model.isBusy)
     }
 
     @Test func aChoiceThatIsNotSavedIsNotShown() async throws {
         let app = try await app(DemoData.destinations(1))
         await backend.set(isFailing: true)
         let model = SettingsModel(app)
-        await model.setScope(.everything)
-        #expect(model.scope == .myFiles && model.problem == "It did not work.")
+        await model.setAppData(true)
+        #expect(!model.includesAppData && model.problem == "It did not work.")
         await model.setOpensAtLogin(false)
         #expect(model.opensAtLogin && model.problem == "It did not work.")
         await backend.set(isFailing: false)
@@ -161,7 +171,7 @@ struct SettingsModelTests {
     @Test func theLimitIsSuggestedForWhatIsBackedUpNow() async throws {
         let app = try await app([DemoData.server(sizeLimit: 1)])
         let model = DestinationSettings(app.one, in: app)
-        let changed = Selection(scope: .everything)
+        let changed = Selection(parts: [.appData])
         try await backend.change(changed)
         model.editSizeLimit()
         while model.isMeasuring { await Task.yield() }

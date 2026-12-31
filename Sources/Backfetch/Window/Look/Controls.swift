@@ -246,89 +246,18 @@ private func neighbour<Value: Equatable>(of value: Value, in values: [Value], by
     return values[old + step]
 }
 
-/// One of a few options with explanations, below each other. Keyboard: the arrow keys. For VoiceOver it is the
-/// control of macOS.
-struct RadioChoice<Value: Hashable>: View {
-    var label: LocalizedStringKey
-    @Binding var selection: Value
-    var options: [(value: Value, title: String, detail: String)]
-    @FocusState private var focused: Value?
-
-    init(
-        _ label: LocalizedStringKey, selection: Binding<Value>,
-        options: [(value: Value, title: String, detail: String)]
-    ) {
-        self.label = label
-        _selection = selection
-        self.options = options
-    }
-
-    var body: some View {
-        LinedGroup {
-            ForEach(options, id: \.value) { option in
-                Button {
-                    selection = option.value
-                } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        mark(isChosen: option.value == selection).padding(.top, 3)
-                        text(option.title, option.detail)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 14)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(BareButton())
-                .focused($focused, equals: option.value)
-            }
-        }
-        .onMoveCommand { direction in
-            switch direction {
-            case .up: move(by: -1)
-            case .down: move(by: 1)
-            default: break
-            }
-        }
-        .accessibilityRepresentation {
-            Picker(label, selection: $selection) {
-                ForEach(options, id: \.value) { text($0.title, $0.detail).tag($0.value) }
-            }
-            .pickerStyle(.radioGroup)
-        }
-    }
-
-    private func text(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).textStyle(.strong)
-            Text(detail).textStyle(.body).foregroundStyle(Palette.secondaryText)
-        }
-    }
-
-    private func mark(isChosen: Bool) -> some View {
-        Circle().fill(Palette.paper)
-            .overlay {
-                Circle().strokeBorder(isChosen ? Palette.accent : Palette.border)
-                if isChosen { Circle().fill(Palette.accent).padding(3) }
-            }
-            .frame(width: 16, height: 16)
-    }
-
-    private func move(by step: Int) {
-        guard let new = neighbour(of: selection, in: options.map(\.value), by: step) else {
-            return
-        }
-        selection = new
-        focused = new
-    }
-}
-
 /// A box to tick in front of a sentence. The tick of macOS is white, which is hard to see on our colour in dark
 /// mode.
 struct TickBoxStyle: ToggleStyle {
+    /// Whether it fills a line of a ``LinedGroup``, with the box beside the first line of the text.
+    var isLine = false
+
     func makeBody(configuration: ToggleStyleConfiguration) -> some View {
-        TickBox(configuration: configuration)
+        TickBox(isLine: isLine, configuration: configuration)
     }
 
     private struct TickBox: View {
+        var isLine: Bool
         var configuration: ToggleStyleConfiguration
         @Environment(\.isEnabled) private var isEnabled
 
@@ -336,11 +265,12 @@ struct TickBoxStyle: ToggleStyle {
             Button {
                 configuration.isOn.toggle()
             } label: {
-                HStack(spacing: 10) {
-                    box
+                HStack(alignment: isLine ? .top : .center, spacing: isLine ? 12 : 10) {
+                    box.padding(.top, isLine ? 3 : 0)
                     configuration.label
                         .foregroundStyle(isEnabled ? Palette.text : Palette.secondaryText)
                 }
+                .padding(.horizontal, isLine ? 16 : 0).padding(.vertical, isLine ? 12 : 0)
                 .contentShape(Rectangle())
             }
             .buttonStyle(BareButton())
@@ -369,39 +299,45 @@ extension ToggleStyle where Self == TickBoxStyle {
     static var tickBox: TickBoxStyle { TickBoxStyle() }
 }
 
-/// One of a few options, in a menu that opens at the end of a line.
-struct MenuChoice<Value: Hashable>: View {
-    var label: LocalizedStringKey
-    @Binding var selection: Value
-    var options: [(value: Value, title: String)]
-
-    init(
-        _ label: LocalizedStringKey, selection: Binding<Value>,
-        options: [(value: Value, title: String)]
-    ) {
-        self.label = label
-        _selection = selection
-        self.options = options
-    }
+/// A line of a ``LinedGroup`` that can be ticked, with an explanation.
+struct TickLine: View {
+    var title: String
+    var detail: String
+    /// Nil for something that cannot be turned off.
+    var isOn: Binding<Bool>?
+    /// Smaller, where a window has much to show.
+    var isDense = false
 
     var body: some View {
-        let chosen = options.first { $0.value == selection }?.title ?? ""
-        Menu {
-            Picker(label, selection: $selection) {
-                ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+        if let isOn {
+            Toggle(isOn: isOn) { text }.toggleStyle(TickBoxStyle(isLine: true))
+        } else {
+            // No box, because there is nothing to click.
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Palette.accent)
+                    .frame(width: 16, height: 16).padding(.top, 3)
+                    .accessibilityHidden(true)
+                text
             }
-            .pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack(spacing: 8) {
-                Text(chosen)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 10, weight: .semibold)).frame(width: 12)
-            }
-            .padding(.trailing, -4)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
         }
-        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.small).fixedSize()
-        .accessibilityLabel(label)
-        .accessibilityValue(chosen)
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: isDense ? 0 : 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).textStyle(isDense ? .body : .strong)
+                if isOn == nil {
+                    Spacer(minLength: 0)
+                    Text("Always").textStyle(.small).foregroundStyle(Palette.secondaryText)
+                }
+            }
+            Text(detail).textStyle(isDense ? .small : .body)
+                .foregroundStyle(Palette.secondaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

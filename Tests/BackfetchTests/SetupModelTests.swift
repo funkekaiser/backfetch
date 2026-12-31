@@ -202,10 +202,43 @@ struct SetupModelTests {
         #expect(model.step == .files)
         // What was left out stays left out.
         await model.leaveOut(paths: ["\(mac.home)/Movies"])
-        model.scope = .everything
+        model.includesAppData = true
         #expect(model.selection.leftOut == ["\(mac.home)/Movies"])
         await model.next()
         #expect(model.step == .folders && !model.canContinue)
+    }
+
+    /// Less is opened then, and what was refused in there is no gap any more.
+    @Test func turningAppDataOffAsksNothing() async {
+        let model = await model(at: .files)
+        model.includesAppData = true
+        await model.next()
+        let mail = FolderAccess(path: "\(mac.home)/Library/Mail", answer: .refused)
+        await backend.set(access: [mail])
+        await model.askForFolders()
+        #expect(model.step == .folders && model.blocked == [mail])
+        await model.back()
+        model.includesAppData = false
+        await model.next()
+        #expect(model.step == .folders && model.blocked.isEmpty && model.canContinue)
+        await model.back()
+        model.includesAppData = true
+        await model.next()
+        #expect(!model.canContinue)
+    }
+
+    @Test func theLastPageSaysWhatIsBackedUpAndWhatNot() async {
+        let model = await model(at: .files)
+        #expect(model.choiceText.hasPrefix("Backed up: files. Not backed up: app data. You can"))
+        #expect(model.choiceText.contains("only in iCloud are not included yet"))
+        await model.leaveOut(paths: ["\(mac.home)/Movies"])
+        #expect(model.choiceText.contains("Not backed up: app data and what you left out."))
+        model.includesAppData = true
+        #expect(
+            model.choiceText.hasPrefix(
+                "Backed up: files and app data. Not backed up: what you left out. You can"))
+        await model.include(["\(mac.home)/Movies"])
+        #expect(model.choiceText.hasPrefix("Backed up: files and app data. You can"))
     }
 
     @Test func theKeyDoesNotStayAfterPrinting() async {
@@ -628,12 +661,12 @@ struct SetupModelTests {
         let model = await modelAtSizeLimit()
         model.sizeLimit.gigabytes = "7"
         for _ in 0..<2 { await model.back() }
-        model.scope = .everything
+        model.includesAppData = true
         await backend.set(filesSize: 10_000_000_000)
         await model.next()
         await model.askForFolders()
         #expect(model.step == .space && model.sizeLimit.gigabytes == "20")
-        #expect(await backend.calls.last == .filesSize(Selection(scope: .everything)))
+        #expect(await backend.calls.last == .filesSize(Selection(parts: [.appData])))
 
         for _ in 0..<3 { await model.back() }
         #expect(model.step == .destination)
@@ -647,7 +680,7 @@ struct SetupModelTests {
         await model.next()
         #expect(
             await backend.calls.last
-                == .finishSetup(typed, Selection(scope: .everything), sizeLimit: nil))
+                == .finishSetup(typed, Selection(parts: [.appData]), sizeLimit: nil))
     }
 
     /// Measures what is backed up now, which this setup does not ask about.
@@ -656,7 +689,7 @@ struct SetupModelTests {
         let model = SetupModel(backend: backend, mac: mac, current: old)
         // Changed in the settings window since then.
         var settings = old
-        settings.selection?.scope = .everything
+        settings.selection?.parts = [.appData]
         await backend.set(settings)
         fillInStorage(model)
         await model.next()

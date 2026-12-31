@@ -74,8 +74,10 @@ public protocol Backend: Sendable {
     /// Reads and downloads no files. Can take minutes, because the user has to answer. Call it again to look at
     /// what has changed in System Settings.
     ///
+    /// - Parameter parts: what is backed up in addition to the files. What the user has left out does not matter: it can
+    ///   be taken back later.
     /// - Returns: every folder that was tried, also those that cannot be opened.
-    func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess]
+    func askForFolders(_ parts: Set<Selection.Part>) async throws -> [FolderAccess]
 
     /// How many bytes the files take up that would be backed up. Those that are only in iCloud count with their full
     /// size, and nothing is read or downloaded. Can take minutes.

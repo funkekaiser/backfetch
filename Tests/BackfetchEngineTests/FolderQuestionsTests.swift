@@ -30,15 +30,15 @@ struct FolderQuestionsTests {
 
     /// The answers by path, relative to the home folder.
     private func ask(
-        _ scope: Selection.Scope = .myFiles, system: FileSystem = .real, limit: TimeInterval = 60
+        _ parts: Set<Selection.Part> = [], system: FileSystem = .real, limit: TimeInterval = 60
     ) throws -> [String: FolderAccess.Answer] {
         let result = try FolderQuestions(home: home, system: system, limit: limit)
-            .ask(scope, shouldStop: { nil })
+            .ask(parts, shouldStop: { nil })
         return Dictionary(
             uniqueKeysWithValues: result.map { (String($0.path.dropFirst(home.count)), $0.answer) })
     }
 
-    private static let myFiles: Set = [
+    private static let files: Set = [
         "", "/.ssh", "/Desktop", "/Library", "/Library/Mobile Documents",
         "/Library/Mobile Documents/iCloud~app", "/Music", "/Music/Music", "/Pictures",
         "/Pictures/Photos Library.photoslibrary",
@@ -46,9 +46,9 @@ struct FolderQuestionsTests {
 
     @Test func opensEveryFolderThatMacOSMayProtect() throws {
         let answers = try ask()
-        #expect(Set(answers.keys) == Self.myFiles)
+        #expect(Set(answers.keys) == Self.files)
         #expect(answers.values.allSatisfy { $0 == .allowed })
-        #expect(try Set(ask(.everything).keys) == Self.myFiles.union(["/Library/Mail"]))
+        #expect(try Set(ask([.appData]).keys) == Self.files.union(["/Library/Mail"]))
     }
 
     /// `errors` are the results of opening these folders.
@@ -94,7 +94,7 @@ struct FolderQuestionsTests {
         defer { release.signal() }
         let answers = try ask(system: system, limit: 0.2)
         #expect(answers["/Desktop"] == .unanswered)
-        #expect(Set(answers.keys) == Self.myFiles)
+        #expect(Set(answers.keys) == Self.files)
         #expect(answers.values.count { $0 != .allowed } == 1)
     }
 
@@ -108,7 +108,7 @@ struct FolderQuestionsTests {
         defer { release.signal() }
         #expect(throws: RepositoryError.restic(.stopped, reason: "cancelled")) {
             try FolderQuestions(home: home, system: system).ask(
-                .myFiles, shouldStop: { "cancelled" })
+                [], shouldStop: { "cancelled" })
         }
     }
 }

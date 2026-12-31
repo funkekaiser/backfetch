@@ -100,7 +100,7 @@ struct DestinationListTests {
 
     /// What is backed up is decided once. Setup asks again only if there is nothing to go by.
     @Test func theSelectionOfALaterSetupDoesNotCount() async throws {
-        let selection = Selection(scope: .everything)
+        let selection = Selection(parts: [.appData])
         try await fixture.finish(on: disk(0), selection: selection)
         try await fixture.finish(on: disk(1), selection: Selection())
         #expect(try fixture.settings()?.selection == selection)
@@ -357,6 +357,8 @@ struct DestinationListTests {
 
     @Test(arguments: [
         "damaged", "{}", #"{"destination":{},"host":"a","repositoryID":"abc","sources":[]}"#, nil,
+        // A choice of what is backed up that is not known here.
+        #"{"destinations":[],"host":"a","sources":[],"exclusions":[],"selection":{"leftOut":[],"parts":["other"]}}"#,
     ])
     func damagedSettingsAreNeverNotSetUp(content: String?) async throws {
         let ids = try await addThree()

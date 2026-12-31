@@ -30,7 +30,7 @@ struct SavedFilesTests {
         let settings = try read("config-2", as: BackupSettings.self)
         #expect(settings.host == "mac" && settings.sources.isEmpty && settings.exclusions.isEmpty)
         #expect(settings.isTurnedOff == true && settings.opensAtLogin == false)
-        #expect(settings.selection?.scope == .everything)
+        #expect(settings.selection?.parts == [.appData])
         #expect(settings.selection?.leftOut == ["/Users/example/Movies"])
 
         let all = settings.destinations

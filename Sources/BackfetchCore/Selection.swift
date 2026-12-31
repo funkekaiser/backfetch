@@ -1,21 +1,28 @@
 /// What the user has chosen to back up. ``sourcesAndExclusions(home:library:)`` applies it at every start, so a
 /// new folder is included by itself.
 public struct Selection: Codable, Equatable, Sendable {
-    /// How much of the home folder.
-    public enum Scope: String, Codable, Sendable, CaseIterable {
-        /// "My files": the home folder with hidden files, and of `~/Library` only the iCloud folders.
-        case myFiles
-        /// "Everything": the whole home folder. Needs Full Disk Access.
-        case everything
+    /// What can be turned on in addition to the files. These are always backed up: the home folder with hidden files, and
+    /// of `~/Library` only the iCloud folders.
+    public enum Part: String, Codable, Sendable, CaseIterable {
+        /// The rest of `~/Library`. Needs Full Disk Access.
+        case appData
     }
 
-    /// How much of the home folder.
-    public var scope: Scope
+    /// What is turned on. Settings in which this is missing, or has a value that is not known, cannot be read. Otherwise a
+    /// backup could become smaller without a word.
+    public var parts: Set<Part>
     /// Files and folders that the user has left out, as full paths.
     public private(set) var leftOut: [String] = []
 
     /// Creates a selection that leaves nothing out.
-    public init(scope: Scope = .myFiles) { self.scope = scope }
+    public init(parts: Set<Part> = []) { self.parts = parts }
+
+    /// Always in the same order, so that the file only changes if the choice does.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Part.allCases.filter(parts.contains), forKey: .parts)
+        try container.encode(leftOut, forKey: .leftOut)
+    }
 
     /// Leaves out a file or a folder with everything in it, from the next backup on.
     ///
@@ -62,7 +69,7 @@ public struct Selection: Codable, Equatable, Sendable {
             throw InvalidConfiguration("“\(home)” is not a plain full path.")
         }
         var exclusions: [Exclusion] = []
-        if scope == .myFiles {
+        if !parts.contains(.appData) {
             // A name that cannot be excluded alone is backed up.
             exclusions = library.filter { $0 != ICloudFolder.name }
                 .compactMap { try? Self.exclusion(for: "\(home)/Library/\($0)") }
@@ -92,9 +99,9 @@ public struct Selection: Codable, Equatable, Sendable {
         func isIn(_ folder: String) -> Bool {
             Exclusion(rawValue: "\(home)/Library/\(folder)")?.matches(path) == true
         }
-        if scope == .myFiles, isIn("*"), !isIn(ICloudFolder.name) {
+        if !parts.contains(.appData), isIn("*"), !isIn(ICloudFolder.name) {
             return
-                "It is in the Library folder, which is only backed up if “Everything” is chosen in the settings."
+                "It is in the Library folder, which is only backed up if “App data” is turned on in the settings."
         }
         return nil
     }

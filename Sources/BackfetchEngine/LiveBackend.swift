@@ -175,8 +175,8 @@ public struct LiveBackend: Backend {
     }
 
     /// See ``Backend/askForFolders(_:)``.
-    public func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
-        try await setup.askForFolders(scope)
+    public func askForFolders(_ parts: Set<Selection.Part>) async throws -> [FolderAccess] {
+        try await setup.askForFolders(parts)
     }
 
     /// See ``Backend/filesSize(_:)``.

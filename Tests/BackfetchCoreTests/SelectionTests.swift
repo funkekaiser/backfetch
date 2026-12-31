@@ -33,9 +33,34 @@ struct SelectionTests {
             ("Library/Mail/a", false, true), ("Library/.hidden", false, true),
             ("Library/Preferences/a", false, true),
         ] as [(String, Bool, Bool)])
-    func appliesTheChoice(path: String, inMyFiles: Bool, inEverything: Bool) throws {
-        #expect(try isBackedUp(path, Selection(scope: .myFiles)) == inMyFiles)
-        #expect(try isBackedUp(path, Selection(scope: .everything)) == inEverything)
+    func appliesTheChoice(path: String, inFiles: Bool, withAppData: Bool) throws {
+        #expect(try isBackedUp(path, Selection()) == inFiles)
+        #expect(try isBackedUp(path, Selection(parts: [.appData])) == withAppData)
+    }
+
+    private func read(_ json: String) throws -> Selection {
+        try JSONDecoder().decode(Selection.self, from: Data(json.utf8))
+    }
+
+    /// A choice that is not understood must not make the backup smaller without a word.
+    @Test func aChoiceThatIsMissingOrNotKnownCannotBeRead() throws {
+        for json in [
+            #"{"leftOut": []}"#, #"{"leftOut": [], "scope": "everything"}"#,
+            #"{"leftOut": [], "parts": ["appData", "photos"]}"#,
+            #"{"leftOut": [], "parts": "appData"}"#, #"{"parts": []}"#,
+        ] {
+            #expect(throws: DecodingError.self, "\(json)") { try read(json) }
+        }
+        #expect(try read(#"{"leftOut": [], "parts": []}"#) == Selection())
+        let twice = try read(#"{"leftOut": [], "parts": ["appData", "appData"]}"#)
+        #expect(twice == Selection(parts: [.appData]))
+    }
+
+    @Test func partsAreSavedInAFixedOrder() throws {
+        let all = Selection(parts: Set(Selection.Part.allCases))
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(all))
+        let parts = (saved as? [String: Any])?["parts"] as? [String]
+        #expect(parts == Selection.Part.allCases.map(\.rawValue))
     }
 
     @Test func saysWhySomethingIsLeftOut() throws {
@@ -44,7 +69,7 @@ struct SelectionTests {
         for (path, words) in [
             ("Movies", "in the settings"), ("Movies/a", "in the settings"),
             (".Trash/a", "thrown away"),
-            ("Library/CloudStorage/Dropbox/a", "Dropbox"), ("Library/Mail/a", "“Everything”"),
+            ("Library/CloudStorage/Dropbox/a", "Dropbox"), ("Library/Mail/a", "“App data”"),
         ] {
             let reason = selection.reasonLeftOut("\(home)/\(path)", home: home)
             #expect(reason?.contains(words) == true, "\(path): \(reason ?? "")")
@@ -55,7 +80,7 @@ struct SelectionTests {
         ] {
             #expect(selection.reasonLeftOut("\(home)/\(path)", home: home) == nil)
         }
-        selection.scope = .everything
+        selection.parts = [.appData]
         #expect(selection.reasonLeftOut("\(home)/Library/Mail/a", home: home) == nil)
     }
 
@@ -76,8 +101,8 @@ struct SelectionTests {
     }
 
     @Test func leavesOutAndTakesBack() throws {
-        for scope in Selection.Scope.allCases {
-            var selection = Selection(scope: scope)
+        for parts in [[], [.appData]] as [Set<Selection.Part>] {
+            var selection = Selection(parts: parts)
             try selection.leaveOut("\(home)/Movies/", home: home)
             try selection.leaveOut("\(home)/Movies", home: home)
             #expect(selection.leftOut == ["\(home)/Movies"])

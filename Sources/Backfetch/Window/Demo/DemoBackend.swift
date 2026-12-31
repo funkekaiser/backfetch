@@ -139,7 +139,7 @@
                 }
         }
 
-        func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
+        func askForFolders(_ parts: Set<Selection.Part>) async throws -> [FolderAccess] {
             try await Task.sleep(for: answerDelay ?? delay)
             return access
         }

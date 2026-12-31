@@ -17,7 +17,7 @@ struct FolderQuestions {
 
     /// In the order in which they were opened. What is left out of every backup is not opened either.
     func ask(
-        _ scope: Selection.Scope, shouldStop: () -> String?
+        _ parts: Set<Selection.Part>, shouldStop: () -> String?
     ) throws -> [FolderAccess] {
         let library = "\(home)/Library"
         // The media libraries, the iCloud folders of apps, and the data of apps.
@@ -36,7 +36,7 @@ struct FolderQuestions {
             else { continue }
             result.append(FolderAccess(path: path, answer: answer))
             let next = folders.filter {
-                path != library || scope == .everything || $0 == ICloudFolder.name
+                path != library || parts.contains(.appData) || $0 == ICloudFolder.name
             }
             .map { "\(path)/\($0)" }
             .filter { folder in !exclusions.contains { $0.matches(folder) } }

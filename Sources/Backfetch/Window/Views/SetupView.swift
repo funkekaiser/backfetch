@@ -104,7 +104,9 @@ struct SetupView: View {
         case .check: CheckStep(model: model)
         case .done:
             if model.problem == nil {
-                DoneStep(isFurther: model.isFurther, text: model.firstBackupText)
+                DoneStep(
+                    isFurther: model.isFurther, text: model.firstBackupText,
+                    choice: model.choiceText)
             }
             if let reminder = model.reminder { ProblemText(reminder) }
         }
@@ -322,27 +324,42 @@ private struct FilesStep: View {
     @Bindable var model: SetupModel
 
     var body: some View {
-        RadioChoice(
-            "What should be backed up?", selection: $model.scope,
-            options: Selection.Scope.allCases.map {
-                ($0, $0 == .myFiles ? "\($0.title) (recommended)" : $0.title, $0.explanation)
-            })
+        LinedGroup { BackupChoices(appData: $model.includesAppData) }
         LeaveOutSection(
             model: model,
             remark: "What is in this list is not backed up. You can change it later, in Settings.")
         Notes(
-            "Files that are only in iCloud are included. Backfetch fetches them for the backup.",
-            "Other disks, other cloud services and photos that are only in iCloud are not included yet."
+            "Not included yet: photos that are only in iCloud, other disks, and other cloud services such as Dropbox."
         )
     }
 }
 
-/// The list of what is left out, under its own title.
+/// The list of what is left out, under its own title. Only one line as long as nothing is.
 private struct LeaveOutSection: View {
     var model: SetupModel
     var remark: LocalizedStringKey?
 
     var body: some View {
+        if model.selection.leftOut.isEmpty {
+            LinedGroup {
+                GroupLine("Leave out", detail: "Nothing is left out.") {
+                    Button("Choose…") { model.start { await $0.pickItemsToLeaveOut() } }
+                        .buttonStyle(.small)
+                        .accessibilityLabel("Choose files and folders to leave out")
+                }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                let files = urls.filter(\.isFileURL)
+                model.start { await $0.leaveOut(files) }
+                return !files.isEmpty
+            }
+            .disabled(model.isBusy)
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Leave out").textStyle(.sectionTitle).accessibilityAddTraits(.isHeader)
             LeaveOutList(
@@ -470,7 +487,7 @@ private struct DiskStep: View {
 private struct FoldersStep: View {
     var model: SetupModel
 
-    private var needsFullDiskAccess: Bool { model.scope == .everything }
+    private var needsFullDiskAccess: Bool { model.includesAppData }
 
     var body: some View {
         if needsFullDiskAccess { fullDiskAccess } else { explanation }
@@ -500,7 +517,7 @@ private struct FoldersStep: View {
 
     @ViewBuilder private var explanation: some View {
         Text(
-            "macOS protects your files and asks you about them, one place after the other. Click “Allow” each time."
+            "macOS protects your files and asks you about them, one place after the other. Allow access each time."
         )
         .textStyle(.body)
         // Lower when the answers come below it.
@@ -508,18 +525,20 @@ private struct FoldersStep: View {
         LinedGroup {
             GroupLine("Desktop, Documents and Downloads", isDense: isDense)
             GroupLine("iCloud Drive and the files that apps keep in iCloud", isDense: isDense)
-            GroupLine("Music, films and photos", isDense: isDense)
+            GroupLine("Music, movies and pictures", isDense: isDense)
         }
         remark("Backfetch only opens the folders now. It does not read or download any files yet.")
     }
 
     @ViewBuilder private var fullDiskAccess: some View {
-        Text("For “Everything”, Backfetch needs Full Disk Access:").textStyle(.body)
+        Text("For “App data”, Backfetch needs Full Disk Access:").textStyle(.body)
         LinedGroup {
             GroupLine("1. Open System Settings with the button below.")
             GroupLine(
-                "2. Turn on Backfetch in the list. macOS asks for Touch ID or your password.",
-                detail: "If it is not in the list, click “\(checkTitle)” first, or add it with +.")
+                "2. Turn on Backfetch in the list. macOS may ask for Touch ID or your password.",
+                detail:
+                    "If macOS lets you choose, give access to everything, not only to some folders. If Backfetch is not in the list, click “\(checkTitle)” first, or add it with +."
+            )
             GroupLine(
                 "3. Come back here and click “\(checkTitle)”.")
         }
@@ -691,6 +710,8 @@ private struct CheckStep: View {
 private struct DoneStep: View {
     var isFurther: Bool
     var text: String
+    /// What is backed up and what is not.
+    var choice: String
 
     var body: some View {
         Text(text).textStyle(.body)
@@ -698,6 +719,7 @@ private struct DoneStep: View {
             isFurther
                 ? "Backfetch backs up to one location after the other. If another backup is running, this one waits for its turn."
                 : "After that, Backfetch backs up every hour by itself.",
+            LocalizedStringKey(choice),
             "The dog in the menu bar shows how things are. It asks for you if something is wrong.")
     }
 }

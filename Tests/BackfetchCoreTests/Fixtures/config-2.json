@@ -60,7 +60,9 @@
     "leftOut" : [
       "/Users/example/Movies"
     ],
-    "scope" : "everything"
+    "parts" : [
+      "appData"
+    ]
   },
   "sources" : [
 

@@ -228,8 +228,8 @@ struct RealProgramTests {
         // The other choice counts from the next backup on.
         try program.write("mail", to: "../home/Library/Mail/new")
         let settings = SettingsModel(app)
-        #expect(settings.opensAtLogin && settings.scope == .myFiles)
-        await settings.setScope(.everything)
+        #expect(settings.opensAtLogin && !settings.includesAppData)
+        await settings.setAppData(true)
         await settings.setOpensAtLogin(false)
         #expect(settings.problem == nil)
         let first = try program.status()?.lastSnapshot

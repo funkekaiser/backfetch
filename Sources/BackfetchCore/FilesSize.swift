@@ -41,7 +41,7 @@ public struct FilesSize: Equatable, Sendable {
 
     /// The same after more of ``folders`` were left out, or nil if that has to be measured again.
     public func applying(_ new: Selection) -> FilesSize? {
-        guard new.scope == selection.scope, selection.leftOut.allSatisfy(new.leftOut.contains)
+        guard new.parts == selection.parts, selection.leftOut.allSatisfy(new.leftOut.contains)
         else { return nil }
         var result = self
         for path in new.leftOut where !selection.leftOut.contains(path) {

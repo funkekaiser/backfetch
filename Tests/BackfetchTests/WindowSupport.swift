@@ -186,7 +186,7 @@ actor TestBackend: Backend, StoredBackups {
         SSHKeys(ours: "ssh-ed25519 ours", server: try DemoData.hostKey())
     }
     func prepare(_ destination: NewDestination) throws { try note(.prepare(destination)) }
-    func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
+    func askForFolders(_ parts: Set<Selection.Part>) async throws -> [FolderAccess] {
         try note(.askForFolders)
         if isWaitingForAnswer { try await Task.sleep(for: .seconds(600)) }
         return access

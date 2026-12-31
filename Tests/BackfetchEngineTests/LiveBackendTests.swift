@@ -135,10 +135,10 @@ struct LiveBackendTests {
         try test.saved.save(settings)
         try await destination.setSizeLimit(5)
         try await backend.setOpensAtLogin(false)
-        try await backend.change(Selection(scope: .everything))
+        try await backend.change(Selection(parts: [.appData]))
         settings.setSizeLimit(5, of: test.id)
         settings.opensAtLogin = false
-        settings.selection = Selection(scope: .everything)
+        settings.selection = Selection(parts: [.appData])
         #expect(try await backend.settings() == settings)
     }
 
@@ -183,7 +183,7 @@ struct LiveBackendTests {
         let login = scratch.path(of: "LaunchAgents/app.backfetch.login.plist")
         #expect(FileManager.default.fileExists(atPath: login))
         try await fixture.backend().setOpensAtLogin(false)
-        try await fixture.backend().change(Selection(scope: .everything))
+        try await fixture.backend().change(Selection(parts: [.appData]))
         try launchd.forget(label)
         try await repair()
         #expect(launchd.calls(of: "bootstrap").count == 4)
@@ -347,7 +347,7 @@ struct LiveBackendTests {
         try test.setUp()
         for round in 0..<30 {
             let isOn = round % 2 == 0
-            let selection = Selection(scope: isOn ? .everything : .myFiles)
+            let selection = Selection(parts: isOn ? [.appData] : [])
             async let first: Void = backend.change(selection)
             async let second: Void = backend.setOpensAtLogin(isOn)
             _ = try await (first, second)
@@ -361,7 +361,7 @@ struct LiveBackendTests {
         #expect(try await backend.settings() == nil)
         try test.setUp()
         let old = try test.configuration()
-        var selection = Selection(scope: .everything)
+        var selection = Selection(parts: [.appData])
         try selection.leaveOut("/home/Movies", home: "/home")
         try await backend.change(selection)
         let new = try test.configuration()

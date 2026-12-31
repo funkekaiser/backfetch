@@ -64,7 +64,7 @@ struct ConfigurationTests {
     }
 
     @Test func aSelectionHasToBeAppliedAndIsKept() throws {
-        var selection = Selection(scope: .everything)
+        var selection = Selection(parts: [.appData])
         try selection.leaveOut("/Users/example/Movies", home: "/Users/example")
         let saved = Configuration(
             destination: .folder(try .init(volume: UUID(), path: "backup")),

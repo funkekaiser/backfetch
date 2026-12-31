@@ -73,8 +73,8 @@ final class Setup: Sendable {
         try await onOwnThread { try self.prepare(destination, shouldStop: $0) }
     }
 
-    func askForFolders(_ scope: Selection.Scope) async throws -> [FolderAccess] {
-        try await onOwnThread { [questions] in try questions.ask(scope, shouldStop: $0) }
+    func askForFolders(_ parts: Set<Selection.Part>) async throws -> [FolderAccess] {
+        try await onOwnThread { [questions] in try questions.ask(parts, shouldStop: $0) }
     }
 
     func filesSize(_ selection: Selection) async throws -> FilesSize {

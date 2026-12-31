@@ -157,7 +157,7 @@
             _ selection: Selection, isComplete: Bool = true, hasLongNames: Bool = false
         ) -> FilesSize {
             let all = FilesSize(
-                selection: Selection(scope: selection.scope), bytes: filesSize,
+                selection: Selection(parts: selection.parts), bytes: filesSize,
                 folders: [
                     (hasLongNames ? longName : "Movies", 41_300),
                     ("Library/Mobile Documents/com~apple~CloudDocs/Film", 22_800),

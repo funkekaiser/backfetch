@@ -35,19 +35,21 @@ final class SettingsModel {
 
     // MARK: What is backed up
 
-    var scope: Selection.Scope { settings?.selection?.scope ?? .myFiles }
+    /// Mail, Messages and the data of other apps.
+    var includesAppData: Bool { settings?.selection?.includesAppData ?? false }
 
-    /// Saves the choice, then lets macOS ask its questions now and not during a backup.
-    func setScope(_ scope: Selection.Scope) async {
-        guard settings != nil, scope != self.scope else { return }
-        await change { $0.scope = scope }
-        guard problem == nil else { return }
+    /// Saves the choice. If more is backed up now, macOS then asks its questions, and not only during a backup.
+    func setAppData(_ isOn: Bool) async {
+        guard settings != nil, isOn != includesAppData else { return }
+        await change { $0.includesAppData = isOn }
+        guard problem == nil, isOn else { return }
         isAskingForFolders = true
         defer { isAskingForFolders = false }
         let task = Task {
             await perform {
-                let access = try await self.app.backend.askForFolders(scope)
-                let blocked = self.settings?.selection?.blocked(in: access) ?? []
+                let access = try await self.app.backend.askForFolders([.appData])
+                let blocked =
+                    self.settings?.selection?.blocked(in: access, home: self.mac.home) ?? []
                 if !blocked.isEmpty {
                     throw CannotOpen(paths: blocked.map { self.mac.short($0.path) })
                 }
@@ -174,11 +176,14 @@ final class SettingsModel {
 }
 
 extension Selection {
+    var includesAppData: Bool {
+        get { parts.contains(.appData) }
+        set { if newValue { parts.insert(.appData) } else { parts.remove(.appData) } }
+    }
+
     /// The folders that stand in the way of a complete backup.
-    func blocked(in access: [FolderAccess]) -> [FolderAccess] {
-        access.filter { folder in
-            folder.answer != .allowed && !leftOut.contains(where: folder.path.isInside)
-        }
+    func blocked(in access: [FolderAccess], home: String) -> [FolderAccess] {
+        access.filter { $0.answer != .allowed && reasonLeftOut($0.path, home: home) == nil }
     }
 }
 

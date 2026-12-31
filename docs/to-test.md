@@ -43,6 +43,9 @@ The words in setup are chosen so that they are true either way. Make them exact 
 - [ ] macOS opens Backfetch again: setup shows the choice again, with "App data" on and what was left out.
 - [ ] With Full Disk Access, whether macOS still refuses some folders in `~/Library`. Each would hold up setup until it is left
       out. If it is the same ones on every Mac, they belong in the list of what is always left out.
+- [ ] With access to single folders only: whether setup notices that iPhone backups (`Application Support/MobileSync`) or the
+      data of an app (`Containers/<app>/Data`) are refused. Setup does not open these two, so probably only the first backup
+      says that it is incomplete.
 - [ ] Whether the folder of the Notes app can be read (`Group Containers/group.com.apple.notes`). If so, "Notes" can be named
       among the app data in setup and settings.
 - [ ] Real clicks and the keyboard: the box for "App data" in setup and settings, "Choose…" next to "Leave out", and

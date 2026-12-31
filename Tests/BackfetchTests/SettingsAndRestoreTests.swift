@@ -178,6 +178,17 @@ struct SettingsModelTests {
         #expect(await backend.calls.last == .filesSize(changed))
     }
 
+    @Test func theNameInTheLogIsShown() async throws {
+        let app = try await app(DemoData.destinations(2))
+        for (destination, kind) in zip(app.destinations, ["Disk", "Server"]) {
+            let line = LogEvent.checkStarted.line(
+                at: .now, in: .current,
+                location: LogLocation(id: destination.id, destination.saved.destination))
+            #expect(destination.nameInLog.hasPrefix("\(kind) "))
+            #expect(line.contains("  \(destination.nameInLog): "))
+        }
+    }
+
     @Test func aLimitCanBeSavedWhileTheFilesAreMeasured() async throws {
         let app = try await app([DemoData.server(sizeLimit: nil)])
         await backend.set(isMeasuringForEver: true)

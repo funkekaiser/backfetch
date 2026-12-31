@@ -127,13 +127,14 @@ public enum LogEvent: Equatable, Sendable {
             Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day()
                 .dateTimeSeparator(.space).time(includingFractionalSeconds: false)
                 .timeZone(separator: .omitted))
-        return "\(time)  \(location.map { "\($0.words): " } ?? "")\(words)\n"
+        return "\(time)  \(location.map { "\($0.name): " } ?? "")\(words)\n"
     }
 }
 
 /// Which backup location a line is about. Its name can be that of a server, so it gets a made-up one.
 public struct LogLocation: Equatable, Sendable {
-    fileprivate var words: String
+    /// Such as "Disk 3F2A".
+    public let name: String
 
     /// - Parameters:
     ///   - id: made up when it was added. Its first characters are enough to tell a few apart.
@@ -146,7 +147,7 @@ public struct LogLocation: Equatable, Sendable {
             case .s3: "Cloud storage"
             case nil: "Location"
             }
-        words = "\(kind) \(id.uuidString.prefix(4))"
+        name = "\(kind) \(id.uuidString.prefix(4))"
     }
 }
 

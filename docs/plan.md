@@ -247,7 +247,8 @@ settings controls.
   Backfetch never sends the log to anybody.
   - It has no names of files, folders, servers or users, and no words of restic or macOS. Of an unknown error, only
     the name of its type or its number gets in. If there are only words, it says that the window has them. A location is
-    called, for example, "Disk 3F2A", because its name can be that of a server.
+    called, for example, "Disk 3F2A", because its name can be that of a server. Its details in the settings say which
+    name that is.
   - It has at most 500 KB: if a line does not fit, the older half goes.
   - A log that cannot be written never disturbs a backup.
 - **Credits:** the end of the settings leads to everything the app is made with, restic first, with all licences, and to

@@ -78,6 +78,8 @@ final class DestinationModel: Identifiable {
     }
 
     var name: String { saved.name }
+    /// See ``LogLocation/name``.
+    var nameInLog: String { LogLocation(id: id, saved.destination).name }
 
     // MARK: Reading the state
 

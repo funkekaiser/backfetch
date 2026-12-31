@@ -71,6 +71,8 @@ struct DestinationDetails: View {
                         .buttonStyle(.small)
                 }
             }
+            Text("Called “\(destination.nameInLog)” in the log").textStyle(.small)
+                .foregroundStyle(Palette.secondaryText).textSelection(.enabled)
         }
         .disabled(model.isBusy)
         .sheet(

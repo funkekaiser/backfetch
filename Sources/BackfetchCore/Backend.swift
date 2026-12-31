@@ -69,6 +69,13 @@ public protocol Backend: Sendable {
     /// destination is in the list.
     func prepare(_ destination: NewDestination) async throws
 
+    /// What was chosen to be backed up in a setup that was not finished, for example because macOS has opened the app
+    /// again. Nil if there is nothing, or if it cannot be used. Then the user has to choose again.
+    func unfinishedChoice() async -> Selection?
+
+    /// Saves that choice. ``finishSetup(keyGroups:selection:sizeLimit:)`` removes it again. No backup ever uses it.
+    func saveUnfinishedChoice(_ selection: Selection) async throws
+
     /// Opens the folders that macOS protects, so that it asks its questions now and not during a backup.
     ///
     /// Reads and downloads no files. Can take minutes, because the user has to answer. Call it again to look at

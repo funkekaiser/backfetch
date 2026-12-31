@@ -139,6 +139,10 @@
                 }
         }
 
+        func unfinishedChoice() -> Selection? { nil }
+
+        func saveUnfinishedChoice(_ selection: Selection) {}
+
         func askForFolders(_ parts: Set<Selection.Part>) async throws -> [FolderAccess] {
             try await Task.sleep(for: answerDelay ?? delay)
             return access

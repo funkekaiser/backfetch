@@ -69,6 +69,8 @@ final class SetupModel {
     var s3 = S3Form()
     /// What is backed up.
     private(set) var selection = Selection()
+    /// Whether ``selection`` has what an earlier setup has saved, if there is anything.
+    private var hasEarlierChoice = false
     /// What is left out at the other destinations already, which only the settings can change.
     private var leftOutBefore: [String] = []
     /// What macOS said about the folders, or nil before it was asked.
@@ -196,6 +198,10 @@ final class SetupModel {
                 // They belong to the place.
                 self.sizeLimit = SizeLimitForm()
                 self.room = nil
+                if self.asksForFiles, !self.hasEarlierChoice {
+                    self.selection = await self.backend.unfinishedChoice() ?? self.selection
+                    self.hasEarlierChoice = true
+                }
                 // No other page would show it, and another place may have room for everything.
                 if !self.asksForFiles {
                     for path in self.selection.leftOut where self.canInclude(path) {
@@ -204,7 +210,12 @@ final class SetupModel {
                 }
             }
             if problem == nil, !Task.isCancelled { await enterNextStep() }
-        case .files, .folders, .space:
+        case .files:
+            // macOS may open the app again on the next page. If this cannot be saved, the user has to choose again then,
+            // and the last page says what counts.
+            await perform { try? await self.backend.saveUnfinishedChoice(self.selection) }
+            await enterNextStep()
+        case .folders, .space:
             problem = nil
             await enterNextStep()
         case .sheet:

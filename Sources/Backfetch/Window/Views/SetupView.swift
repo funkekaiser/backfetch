@@ -543,7 +543,7 @@ private struct FoldersStep: View {
                 "3. Come back here and click “\(checkTitle)”.")
         }
         remark(
-            "macOS may want to reopen Backfetch. Setup then begins again, and you choose again what to leave out."
+            "macOS may want to reopen Backfetch. Setup then begins again, but your choice of what to back up is kept."
         )
     }
 

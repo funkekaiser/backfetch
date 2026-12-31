@@ -144,6 +144,43 @@ struct LiveBackendTests {
 
     // MARK: - Setup
 
+    @Test func theChoiceOfAnUnfinishedSetupIsKeptUntilItIsFinished() async throws {
+        let fixture = try SetupFixture()
+        let home = fixture.scratch.path(of: "home")
+        #expect(await fixture.backend().unfinishedChoice() == nil)
+        var choice = Selection(parts: [.appData])
+        try choice.leaveOut("\(home)/Movies", home: home)
+        try await fixture.backend().saveUnfinishedChoice(choice)
+        // Another start of the app. It is no settings.
+        let backend = fixture.backend()
+        #expect(await backend.unfinishedChoice() == choice)
+        #expect(try await backend.settings() == nil)
+
+        try await backend.prepare(.folder(fixture.disk))
+        try await backend.finishSetup(
+            keyGroups: fixture.groups(), selection: choice, sizeLimit: nil)
+        #expect(await backend.unfinishedChoice() == nil)
+        #expect(try !fixture.store.has(FileName.unfinishedChoice))
+        #expect(try await backend.settings()?.selection == choice)
+    }
+
+    /// Then the user chooses again.
+    @Test(
+        arguments: [
+            "damaged", #"{"leftOut": []}"#, #"{"leftOut": [], "parts": ["other"]}"#,
+            // Not from this home folder, and one that would take iCloud Drive along.
+            #"{"leftOut": ["/Users/other/Movies"], "parts": ["appData"]}"#,
+            #"{"leftOut": ["HOME/Library"], "parts": ["appData"]}"#,
+        ])
+    func anUnfinishedChoiceThatCannotBeUsedCountsAsNone(content: String) async throws {
+        let fixture = try SetupFixture()
+        let text = content.replacing("HOME", with: fixture.scratch.path(of: "home"))
+        try Data(text.utf8).write(
+            to: fixture.store.folder.appending(path: FileName.unfinishedChoice))
+        #expect(await fixture.backend().unfinishedChoice() == nil)
+        #expect(try await fixture.backend().settings() == nil)
+    }
+
     /// The settings are saved by then, so setup cannot be done again.
     @Test func ifTheJobCannotBeInstalledTheNextStartOfTheAppRepairsIt() async throws {
         let fixture = try SetupFixture()

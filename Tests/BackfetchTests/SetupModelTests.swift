@@ -227,6 +227,48 @@ struct SetupModelTests {
         #expect(!model.canContinue)
     }
 
+    /// macOS may open the app again after it has got Full Disk Access.
+    @Test func aSetupThatBeginsAgainKeepsTheChoice() async {
+        let first = await model(at: .files)
+        #expect(first.selection == Selection())
+        first.includesAppData = true
+        await first.leaveOut(paths: [path("Movies")])
+        // Only "Continue" saves it.
+        #expect(await backend.unfinishedChoice() == nil)
+        let chosen = first.selection
+        await first.next()
+
+        let second = await model(at: .files)
+        #expect(second.selection == chosen)
+        // A change here is not undone by going back to the first page and on again.
+        second.includesAppData = false
+        await second.back()
+        await second.next()
+        #expect(second.step == .files && !second.includesAppData)
+        #expect(second.selection.leftOut == chosen.leftOut)
+        // Still asked for, although the choice was made before.
+        await second.next()
+        #expect(second.step == .folders && !second.canContinue)
+    }
+
+    @Test func ifTheChoiceCannotBeSavedSetupGoesOn() async {
+        let model = await model(at: .files)
+        await backend.set(isFailing: true)
+        await model.next()
+        #expect(model.step == .folders && model.problem == nil)
+    }
+
+    /// The settings have it, whatever a file from before says.
+    @Test func aFurtherDestinationIgnoresAnUnfinishedChoice() async throws {
+        let settings = try BackupSettings.madeUp(DemoData.destinations(1))
+        await backend.set(settings)
+        await backend.set(unfinishedChoice: Selection(parts: [.appData]))
+        let model = SetupModel(backend: backend, mac: mac, current: settings)
+        model.pickFolder()
+        await model.next()
+        #expect(model.step == .sheet && model.selection == settings.selection)
+    }
+
     @Test func theLastPageSaysWhatIsBackedUpAndWhatNot() async {
         let model = await model(at: .files)
         #expect(model.choiceText.hasPrefix("Backed up: files. Not backed up: app data. You can"))

@@ -8,4 +8,6 @@ public enum FileName {
     public static let progress = "progress.json"
     /// The ``SheetReminder``.
     public static let sheetReminder = "sheet-reminder.json"
+    /// The ``Selection`` of a setup that is not finished. Never used for a backup.
+    static let unfinishedChoice = "unfinished-choice.json"
 }

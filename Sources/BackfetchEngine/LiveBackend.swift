@@ -174,6 +174,25 @@ public struct LiveBackend: Backend {
         try await setup.prepare(destination)
     }
 
+    /// See ``Backend/unfinishedChoice()``.
+    public func unfinishedChoice() async -> Selection? {
+        guard
+            let saved = try? installation.root.read(
+                Selection.self, from: FileName.unfinishedChoice)
+        else { return nil }
+        // By the same rules as a click, because it could be from another account with another home folder.
+        var choice = Selection(parts: saved.parts)
+        for path in saved.leftOut {
+            guard (try? choice.leaveOut(path, home: installation.home)) != nil else { return nil }
+        }
+        return choice
+    }
+
+    /// See ``Backend/saveUnfinishedChoice(_:)``.
+    public func saveUnfinishedChoice(_ selection: Selection) async throws {
+        try installation.root.write(selection, to: FileName.unfinishedChoice)
+    }
+
     /// See ``Backend/askForFolders(_:)``.
     public func askForFolders(_ parts: Set<Selection.Part>) async throws -> [FolderAccess] {
         try await setup.askForFolders(parts)
@@ -199,6 +218,8 @@ public struct LiveBackend: Backend {
     ) async throws -> UUID {
         let id = try await setup.finishSetup(
             keyGroups: keyGroups, selection: selection, sizeLimit: sizeLimit)
+        // The settings have it now. If it stays, only another setup without any settings would show it.
+        try? installation.root.remove(FileName.unfinishedChoice)
         beginYear()
         try await onOwnThread { _ in
             do {

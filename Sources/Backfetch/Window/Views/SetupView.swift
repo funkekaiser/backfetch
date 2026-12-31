@@ -487,6 +487,9 @@ private struct DiskStep: View {
 private struct FoldersStep: View {
     var model: SetupModel
 
+    /// Without Full Disk Access, macOS can refuse hundreds of them.
+    private static let shownFolders = 8
+
     private var needsFullDiskAccess: Bool { model.includesAppData }
 
     var body: some View {
@@ -555,7 +558,7 @@ private struct FoldersStep: View {
                 Security”, or leave the folder out. Otherwise no backup would be complete.
                 """)
             LinedGroup {
-                ForEach(model.blocked, id: \.path) { folder in
+                ForEach(model.blocked.prefix(Self.shownFolders), id: \.path) { folder in
                     GroupLine(
                         model.short(folder.path),
                         detail: folder.answer == .refused ? "Not allowed" : "Not answered yet",
@@ -565,6 +568,13 @@ private struct FoldersStep: View {
                             .buttonStyle(.small)
                             .accessibilityLabel("Leave out \(model.short(folder.path))")
                     }
+                }
+                if model.blocked.count > Self.shownFolders {
+                    GroupLine(
+                        "And \(model.blocked.count - Self.shownFolders) more",
+                        detail: model.includesAppData
+                            ? "To back up without the data of apps, go back and turn off “App data”."
+                            : nil, isDense: true)
                 }
             }
         }

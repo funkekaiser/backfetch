@@ -17,7 +17,9 @@ struct FolderQuestionsTests {
         for folder in [
             ".Trash", ".ssh", "Desktop/deep", "Music/Music",
             "Pictures/Photos Library.photoslibrary",
-            "Library/Mail", "Library/Caches", "Library/Mobile Documents/iCloud~app/Documents",
+            "Library/Mail", "Library/Caches", "Library/Containers/com.example.app/Data",
+            "Library/Group Containers/group.example",
+            "Library/Mobile Documents/iCloud~app/Documents",
         ] {
             try FileManager.default.createDirectory(
                 at: scratch.url.appending(path: "home/\(folder)"), withIntermediateDirectories: true
@@ -48,7 +50,23 @@ struct FolderQuestionsTests {
         let answers = try ask()
         #expect(Set(answers.keys) == Self.files)
         #expect(answers.values.allSatisfy { $0 == .allowed })
-        #expect(try Set(ask([.appData]).keys) == Self.files.union(["/Library/Mail"]))
+        let appData = [
+            "/Library/Mail", "/Library/Containers", "/Library/Containers/com.example.app",
+            "/Library/Group Containers", "/Library/Group Containers/group.example",
+        ]
+        #expect(try Set(ask([.appData]).keys) == Self.files.union(appData))
+    }
+
+    /// macOS can let us list them all and still refuse some. Otherwise only the first backup would show it.
+    @Test func namesARefusedFolderOfASingleApp() throws {
+        let system = system(["com.example.app": EPERM, "group.example": EPERM])
+        let refused = try ask([.appData], system: system).filter { $0.value != .allowed }
+        #expect(
+            refused == [
+                "/Library/Containers/com.example.app": .refused,
+                "/Library/Group Containers/group.example": .refused,
+            ])
+        #expect(try ask(system: system).values.allSatisfy { $0 == .allowed })
     }
 
     /// `errors` are the results of opening these folders.

@@ -23,6 +23,8 @@ struct FolderQuestions {
         // The media libraries, the iCloud folders of apps, and the data of apps.
         let deeper =
             [home, library, "\(home)/\(ICloudFolder.all)"]
+            // Only reached with the data of apps. macOS can refuse each one of these alone.
+            + ["Containers", "Group Containers"].map { "\(library)/\($0)" }
             + ["Movies", "Music", "Pictures"].map { "\(home)/\($0)" }
         let exclusions = DefaultExclusion.all(home: home).map(\.exclusion)
 

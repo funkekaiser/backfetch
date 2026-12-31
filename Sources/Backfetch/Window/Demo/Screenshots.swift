@@ -187,6 +187,7 @@
             await model.next()
             try await save(model, "2-files")
             model.includesAppData = true
+            try await save(model, "2-files-app-data")
             await model.next()
             try await save(model, "3-app-data")
             await model.back()
@@ -231,6 +232,22 @@
             await refused.next()
             await refused.askForFolders()
             try await save(refused, "3-app-data-refused")
+            let allRefused = SetupModel(
+                backend: try DemoBackend(
+                    scene: .notSetUp, delay: .zero,
+                    access: (1...240).map {
+                        .init(
+                            path: "\(mac.home)/Library/Containers/com.example.app\($0)",
+                            answer: .refused)
+                    }), mac: mac)
+            allRefused.pickFolder()
+            await allRefused.next()
+            allRefused.includesAppData = true
+            await allRefused.next()
+            await allRefused.askForFolders()
+            try await window(
+                SetupView(model: allRefused, close: {}, height: 1000), .setup,
+                "setup-3-app-data-all-refused", into: folder)
 
             let waiting = SetupModel(
                 backend: try DemoBackend(

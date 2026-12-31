@@ -72,6 +72,48 @@ struct SSHSetupTests {
     }
 }
 
+/// The SFTP server that Linux servers have too. Without a login, it needs no network.
+@Suite(.ownThreads)
+struct SFTPFolderTests {
+    private let scratch: Scratch
+
+    init() throws { scratch = try Scratch() }
+
+    private func repository(at path: String) -> Repository {
+        var restic = scratch.restic()
+        restic.repository = "sftp:x:\(path)"
+        restic.options = ["-o", "sftp.command=/usr/libexec/sftp-server"]
+        return Repository(restic: restic)
+    }
+
+    private func cause(_ body: () throws -> Void) -> KnownCause? {
+        #expect(throws: RepositoryError.self, performing: body)?.knownCause
+    }
+
+    @Test func aFolderThatCannotBeUsedIsExplained() throws {
+        try FileManager.default.createDirectory(
+            at: scratch.url.appending(path: "closed"), withIntermediateDirectories: true)
+        chmod(scratch.path(of: "closed"), 0o500)
+        defer { chmod(scratch.path(of: "closed"), 0o700) }
+        #expect(
+            cause { _ = try repository(at: scratch.path(of: "closed/mac")).create() }
+                == .folderRefused)
+        // Nobody can make a folder there, on a Mac as on a Synology.
+        #expect(cause { _ = try repository(at: "/volume1/mac").create() } == .folderNotMade)
+
+        let place = scratch.path(of: "open/mac")
+        let repository = repository(at: place)
+        _ = try repository.create()
+        chmod(place + "/locks", 0o500)
+        #expect(cause { try repository.check() } == .folderRefused)
+        chmod(place + "/locks", 0o700)
+        chmod(place, 0)
+        #expect(cause { _ = try repository.open() } == .folderRefused)
+        chmod(place, 0o700)
+        #expect(throws: Never.self) { try repository.open() }
+    }
+}
+
 @Suite(.ownThreads, .enabled(if: Rclone.path != nil, Rclone.missing))
 struct SFTPDestinationTests {
     private let scratch: Scratch

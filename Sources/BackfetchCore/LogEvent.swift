@@ -244,6 +244,8 @@ public enum LogProblem: Equatable, Sendable {
             case .noSession: "The connection to the server ended at once."
             case .sshKeyRefused: "The server does not accept the SSH key."
             case .otherServerKey: "The server shows another key than before."
+            case .folderRefused: "The server does not give access to the backup folder."
+            case .folderNotMade: "The server did not make the backup folder."
             case .loginRefused: "The storage provider does not accept the access keys."
             case .noSpace: "There is not enough space, at the location or on this Mac."
             case .damagedData: "A part of the stored backups could not be read."

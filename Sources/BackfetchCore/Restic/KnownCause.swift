@@ -9,6 +9,11 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
     case sshKeyRefused
     /// The server has another key than the one that the user has confirmed.
     case otherServerKey
+    /// An SFTP server does not let this user into the folder, or not change something in it.
+    case folderRefused
+    /// An SFTP server did not make the folder for a new repository, and gave no reason. OpenSSH also says it like that if
+    /// the folder around it is missing and cannot be made.
+    case folderNotMade
     /// The storage provider does not accept the access keys.
     case loginRefused
     /// A disk is full, or there is no more space at the location. Nobody knows which.
@@ -31,6 +36,13 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
         } else if says("Permission denied (") {
             // ssh lists there what the server would have accepted. A file that cannot be opened has no brackets.
             self = .sshKeyRefused
+        } else if reason.contains(#/(^|: )(MkdirAll|OpenFile|Open|Lstat) .+: permission denied/#) {
+            // Only restic's code for SFTP writes these words with capitals. On a disk it is "open …: permission denied".
+            self = .folderRefused
+        } else if reason.contains(
+            #/create repository at .+: MkdirAll .+: (sftp: "Failure"|mkdir .+: not a directory)/#)
+        {
+            self = .folderNotMade
         } else if says(
             "The Access Key Id you provided does not exist",
             "The request signature we calculated does not match", "Access Denied")
@@ -67,6 +79,13 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
                 + "Ask whoever runs the server: it was set up anew, or somebody else is in its place.\n\n"
                 + "If they confirm the new key, add this server again as a new backup location in Settings, with another "
                 + "folder."
+        case .folderRefused:
+            "The server does not give Backfetch access to the backup folder, or to something in it. "
+                + "\(Explanation.noHarm) Check on the server that the user of Backfetch may read and write there, then "
+                + "try again.\n\nIf the folder is new, also check that its path is right. \(Self.serverPaths)"
+        case .folderNotMade:
+            "The server did not make the folder for the backups, and does not say why. \(Explanation.noHarm) Check that "
+                + "its path is right, and that the folder around it is there already.\n\n\(Self.serverPaths)"
         case .loginRefused:
             "The storage provider does not accept the access keys. \(Explanation.noHarm) Enter both keys "
                 + "again: if this location is set up already, click it in Settings.\n\nIf that does not help, they may not be allowed to use this "
@@ -80,6 +99,9 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
                 + "affected. To be safe, add another backup location in Settings."
         }
     }
+
+    private static let serverPaths =
+        "Over SFTP, some servers show other paths than elsewhere: on a Synology, leave out “/volume1”."
 }
 
 extension Explanation {

@@ -42,6 +42,24 @@ struct ExplanationTests {
             ("user@example.org: Permission denied (publickey,password).", .sshKeyRefused),
             ("Host key verification failed.", .otherServerKey),
             (
+                "create repository at sftp://me@nas.local:22//a/mac failed: MkdirAll /a/mac/locks: permission denied",
+                .folderRefused
+            ),
+            (
+                "unable to create lock in backend: OpenFile /a/locks/4c-restic-temp-9c: permission denied",
+                .folderRefused
+            ),
+            ("unable to open config file: Lstat /a/config: permission denied", .folderRefused),
+            ("config cannot be loaded: Open /a/config: permission denied", .folderRefused),
+            (
+                "create repository at sftp://me@nas.local:22//volume1/mac failed: MkdirAll /volume1/mac/snapshots: "
+                    + "sftp: \"Failure\" (SSH_FX_FAILURE)", .folderNotMade
+            ),
+            (
+                "create repository at sftp://me@nas.local:22//a/x failed: MkdirAll /a/x/index: mkdir /a: not a directory",
+                .folderNotMade
+            ),
+            (
                 "Stat: The Access Key Id you provided does not exist in our records.",
                 .loginRefused
             ),
@@ -61,6 +79,9 @@ struct ExplanationTests {
     @Test(
         arguments: [
             "read /Volumes/Disk/data/00/a: input/output error", "open /a: permission denied",
+            "create repository at local:/a failed: mkdir /a: permission denied",
+            // The disk of the server can be full.
+            "OpenFile /a/data/00/b: sftp: \"Failure\" (SSH_FX_FAILURE)",
             "operation timed out", "Connection closed by 127.0.0.1 port 22", "killed", nil,
         ])
     func anUnknownCauseIsCalledUnknown(reason: String?) {

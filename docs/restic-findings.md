@@ -179,6 +179,10 @@ A disk mounted normally under `/Volumes` is safe from the second row: restic exi
   uses the user's SSH agent unless the config says `IdentitiesOnly yes`. restic looks for `ssh` in
   `PATH`. ssh reads its configuration file again for every command, and a `ProxyCommand` in it can run
   any program, so we pass all settings as arguments.
+- **SFTP, a folder that cannot be used:** tested with the SFTP server of macOS (OpenSSH). A folder whose parents are missing
+  is made with them. If they cannot be made, `init` says `sftp: "Failure"`, and `permission denied` if the user may not write
+  there. restic writes `MkdirAll`, `OpenFile`, `Open` and `Lstat` in front of these, and small letters for a disk. A refused SSH
+  key is `Permission denied (`, with a bracket. Not tested: a Synology.
 - **S3:** without a region, wrong keys or a missing bucket are retried for up to 15 minutes. With one
   they fail at once. Empty keys fall back to `~/.aws/credentials`. `init` creates a missing bucket.
 - **Names in clear:** each file in `keys/` of a repository has the name of the user account and of the Mac that made the

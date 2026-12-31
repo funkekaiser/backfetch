@@ -193,7 +193,8 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
    backup, a read-only disk, the empty mount point of a disk that is gone. Save a new recovery key in the Keychain, or
    take the one that is there, then create the repository.
 2. **Ask for the folders,** one after the other, each with a limit of 60 seconds. This can be cancelled and begun
-   again. The settings do the same after a change between "My files" and "Everything".
+   again. With "App data", that includes the folder of each app in `Containers` and `Group Containers`, because macOS can
+   refuse single ones. The settings do the same when "App data" is turned on. Turning it off asks nothing.
 3. **Compare the files with a disk,** or **ask for the size limit** of a server or cloud storage. For a disk,
    `Backend.roomOnDisk` is the free space minus the margin of `FullDisk`. If everything was measured and fits, setup goes
    on by itself. `FilesSize` has the size of each folder that could be left out, so that leaving out one of them needs no
@@ -207,7 +208,8 @@ The steps are those of `Backend`. `Setup` does them, and `SetupModel` leads thro
 6. **Turn on opening at login and the hourly backups to it,** which also starts the first one. If that fails, the user is told. Setup stays
    finished, and `DestinationBackend.repairBackgroundJob` tries again.
 
-If setup is broken off, it begins again with the destination. An empty repository that the saved key opens is
+If setup is broken off, it begins again with the destination, and shows the choice of what to back up as it was at the last
+"Continue" on that page. If that cannot be read, the page is as at the first time. An empty repository that the saved key opens is
 its own and is used again. Any other stays untouched and is refused.
 
 **Restoring from an existing backup** is the second choice on the first page, for a new Mac or damaged settings.
@@ -359,7 +361,7 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | Only a snapshot with a label can be removed | if anything goes wrong before that, it is kept too long and not lost |
 | One program for app, job and Terminal | macOS ties Keychain items and folder permissions to a program |
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) reads the Terminal commands | by Apple, Apache 2.0, no further packages. Help, errors and unknown options are easy to get wrong |
-| "My files" excludes the other folders in `~/Library` one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
+| Without "App data", the other folders in `~/Library` are excluded one by one | an exclusion of `~/Library` takes everything in it along, also the iCloud folders, even if those are a source of their own. 120 exclusions made no difference for restic with 200,000 files |
 | The home folder is the source, not each folder in it | restic reports a source that disappears as missing, and files directly in the home folder come and go |
 | Each destination has its own job, instead of one that goes to all | whatever goes wrong with one, the others are started all the same, and each can be stopped alone |
 | Only one backup runs at a time | two would remove iCloud copies that the other is about to read, share the free space, and need twice the memory. Rules for that would be many, and one lock is one. The price: a long first upload makes the others wait |
@@ -385,7 +387,7 @@ folder (SMB), hidden from Finder. It never uses or ejects one of the user.
 | `sheet-reminder.json` has only the date when the user last had the recovery sheet, and none between the notification and the answer | one notification is enough, also after a restart. A date in the future is left as it is: to correct it while the clock is wrong would bring the question back again and again |
 | What is kept is not a setting | nobody can set it yet, and wrong numbers would remove backups |
 | Finder gets a Services item, not an extension | an extension is a second, sandboxed program, and Apple means Finder extensions for folders that are synced |
-| A setup that was broken off leaves no file with its state | the Keychain and the repository itself say enough, and a file could contradict them |
+| A setup that was broken off leaves no file with its state, only one with the choice of what to back up (`unfinished-choice.json`) | the Keychain and the repository itself say enough, and a file could contradict them. The choice is nowhere else, and macOS may open the app again in the middle of setup. No backup uses that file |
 | Half a repository without its `config` file is refused | it can be left over from setup, or be a damaged backup |
 | Files that must be read in full are taken out of a copy of the parent with `restic rewrite` | restic cannot read only some files again, and `--force` would read, and download, all of them. The copy contains less than its original, so removing it loses nothing |
 | `--force` if there is no parent | otherwise restic chooses one itself, maybe one that is not ours |

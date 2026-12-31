@@ -32,6 +32,22 @@ New features add their own lines here when they are built.
       "Done" work with the keyboard too, and the links open.
 - [ ] "Show Log" next to it opens the log in TextEdit. After some days, it says what happened, and contains nothing private.
 
+## "App data" and Full Disk Access
+
+The words in setup are chosen so that they are true either way. Make them exact once this is known.
+
+- [ ] Turning on Full Disk Access on macOS 15, 26 and 27: what macOS asks, whether it offers access to single folders only, and
+      which button gives access to everything. Then name that button in step 2 of the page.
+- [ ] "Check Now" before Full Disk Access is on: how many questions macOS asks, now that the folder of each app is opened,
+      how long it takes, and whether Backfetch is in the list afterwards.
+- [ ] macOS opens Backfetch again: setup shows the choice again, with "App data" on and what was left out.
+- [ ] With Full Disk Access, whether macOS still refuses some folders in `~/Library`. Each would hold up setup until it is left
+      out. If it is the same ones on every Mac, they belong in the list of what is always left out.
+- [ ] Whether the folder of the Notes app can be read (`Group Containers/group.com.apple.notes`). If so, "Notes" can be named
+      among the app data in setup and settings.
+- [ ] Real clicks and the keyboard: the box for "App data" in setup and settings, "Choose…" next to "Leave out", and
+      dropping a folder on that line. VoiceOver reads "Files", "Always" and the box with its state.
+
 ## Finder: "Show Earlier Versions in Backfetch"
 
 With made-up files and `Backfetch.app` in Applications. The try-out app does not have this item.
@@ -91,7 +107,7 @@ With made-up files and `Backfetch.app` in Applications. The try-out app does not
       backups. So far, only an automatic test with a stand-in for the Keychain has done this.
 - [ ] Whether macOS asks before another program reads the backups that are open in Finder.
 - [ ] A Mac with 8 GB of memory. One first backup of 3 GB took up to 1 GB of it.
-- [ ] Reading the files of "My files" without Full Disk Access. Opening the folders works.
+- [ ] Reading all files without "App data" and without Full Disk Access. Opening the folders works.
 - [ ] A download from iCloud that fails or hangs, and a power cut during a backup.
 - [ ] Every window with VoiceOver.
 - [ ] Somebody who does not know the app sets it up without help.

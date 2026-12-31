@@ -56,9 +56,18 @@ Store, whose sandbox conflicts with backing up the whole home folder.
 
 ## Backups
 
-**What:** *My files* (default) is the home folder without `~/Library`, but with iCloud Drive and the iCloud
-folders of apps. *Everything* adds the rest of `~/Library` and needs Full Disk Access. macOS shows alarming
-warnings about that, so it is not the default. There is one list of folders to leave out, empty at the
+**What:** *Files* are always backed up: the home folder without `~/Library`, but with iCloud Drive and the iCloud
+folders of apps. *App data* adds the rest of `~/Library` and needs Full Disk Access. macOS shows alarming
+warnings about that, so it is off at the start.
+
+- Files cannot be turned off, because a backup without them would look complete and be nearly empty.
+- App data is one choice and not one for each app. That would need a list of folders, and if Apple moved one, its data would
+  be missing without a word.
+- If the settings lack this choice, or have one that is not known, they count as damaged.
+- Until photos that are only in iCloud can be backed up, there is no choice for them. The setup, its last page and "What is
+  not backed up?" say that they are not included yet.
+
+There is one list of folders to leave out, empty at the
 start. Setup shows it before the first backup, and the settings have it later. Leaving out a folder does not remove it
 from older backups, and the app says so.
 

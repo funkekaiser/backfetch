@@ -25,14 +25,13 @@ restic does the hard part: it stores, encrypts and checks the backups. Many than
 
 ## What it will back up
 
-The app offers two choices:
-
 | | What is in it |
 |---|---|
-| **My files**<br>the default | Your home folder with hidden files, but without `~/Library`. The exception is iCloud Drive and the iCloud folders of apps, which are in there and are included. |
-| **Everything**<br>optional | Also the rest of `~/Library`, with Mail, Messages, Safari and app data. This needs Full Disk Access. |
+| **Files**<br>always | Your home folder with hidden files, but without `~/Library`. The exception is iCloud Drive and the iCloud folders of apps, which are in there and are included. |
+| **App data**<br>off unless you turn it on | The rest of `~/Library`, with Mail, Messages, Safari, iPhone backups and the data of other apps. This needs Full Disk Access. You get the files back, but some apps may not be able to use them again. |
 
-You can leave out files and folders, also before the first backup. Other disks and folders outside your home folder are not included.
+You can leave out files and folders, also before the first backup. Photos that are only in iCloud, other disks and folders
+outside your home folder are not included.
 
 ## Looking into your backups
 
@@ -72,6 +71,7 @@ have the same key. If you remove one, the backups there stay. When you restore, 
 - **It is a backup, not an archive.** Most backups are removed over time. Backfetch keeps the last one of each of the last
   24 hours and 30 days that have one, and of every week. When space runs out, the oldest ones go first.
 - **Photos that are only in iCloud,** if Photos is set to "Optimize Mac Storage".
+- **Data of apps, unless you turn it on.** That includes iPhone backups, and mail and notes that are only on this Mac.
 - **Other cloud services** such as Dropbox, Google Drive or OneDrive.
 - **Files that are only in iCloud and too large for the free space on this Mac.** They are left out and named.
 - **Most files that change while they are being read.** The copy can be a mixture of old and new, and Backfetch reports

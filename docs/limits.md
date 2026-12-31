@@ -47,6 +47,14 @@ hotspot. It may not notice that with some phones, or with a VPN, and then backs 
   originals are not files on this Mac.
 - **Other cloud services** such as Dropbox, Google Drive or OneDrive (`~/Library/CloudStorage`).
 
+## Data of apps
+
+- **While "App data" is off, as it is at the start:** mail and notes that are only on this Mac, messages, Safari, backups of
+  an iPhone, and all else that apps keep in `~/Library`. What apps keep in iCloud Drive or in their own iCloud folder is
+  backed up.
+- **While it is on, you get files back, not working apps.** Some apps may not be able to use their files again, and it was
+  not tried with any. Do not count on it for saved passwords.
+
 ## Files that change while they are being read
 
 The copy can then be a mixture of old and new. Backfetch checks this only for disk images, encrypted containers and the
@@ -127,7 +135,7 @@ message. The next backup has it, if it is in its place then.
 
 ## Places that are always left out
 
-These places in the home folder are left out with either choice, "My files" or "Everything":
+These places in the home folder are left out, whether "App data" is on or off:
 
 | Left out | Why |
 |---|---|

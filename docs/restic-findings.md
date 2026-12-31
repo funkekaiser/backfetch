@@ -267,7 +267,7 @@ Tested on macOS 27.3.1 with small apps signed with a self-signed certificate.
   (-25293). If it has read the key before, it could sometimes still read it. An app that was only moved gets the key.
   macOS tells the cases apart: the check of the running program says -67034 (replaced) or 100002 (removed). Tested with an
   app without a certificate.
-- **Folders:** without Full Disk Access, app and job could open every folder of "My files", about 180,000,
+- **Folders:** without Full Disk Access, app and job could open every folder that is backed up without "App data", about 180,000,
   including iCloud Drive, the iCloud folders of other apps, Music and the photo library. Only `~/.Trash` was
   refused. The questions came once, in the app's name, and none came from the job. The permissions survive
   an update. The photo library needs the hardened runtime entitlement for Photos and a text for the

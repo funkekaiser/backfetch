@@ -35,7 +35,7 @@ Touch ID or the password of your Mac.
 Making the first two harder still is planned before the first release. What helps already:
 
 - Only install programs that you trust, and keep macOS up to date.
-- Choose "My files", and do not give Backfetch Full Disk Access unless you need "Everything".
+- Do not give Backfetch Full Disk Access unless you need "App data", which is off at the start.
 - Eject the backups in Finder when you are done.
 - Use storage keys that only work for one bucket, and a server account that can only reach the backup folder.
 - Have a second backup location, best a disk that is not always connected.

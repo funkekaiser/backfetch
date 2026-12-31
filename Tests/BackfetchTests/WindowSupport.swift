@@ -183,11 +183,14 @@ actor TestBackend: Backend, StoredBackups {
 
     // MARK: Setup
 
+    /// Instead of the one that belongs to the address.
+    private var hostKey: SSHHostKey?
+    func set(hostKey: SSHHostKey) { self.hostKey = hostKey }
     func sshKeys(host: String, port: Int) throws -> SSHKeys {
         if isFailing { throw Failure() }
         return SSHKeys(
             ours: sshKey(),
-            server: try DemoData.hostKey(host == DemoData.otherServer ? 8 : 7))
+            server: try hostKey ?? DemoData.hostKey(host == DemoData.otherServer ? 8 : 7))
     }
     func sshKey() -> String { "ssh-ed25519 ours" }
     func prepare(_ destination: NewDestination) throws { try note(.prepare(destination)) }

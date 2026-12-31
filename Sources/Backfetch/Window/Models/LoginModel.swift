@@ -25,6 +25,8 @@ final class LoginModel {
     private(set) var isSheetOutdated = false
     private(set) var isBusy = false
     private(set) var problem: Explanation?
+    /// Whether that is certain after a ``problem`` with saving.
+    private(set) var isOldLoginSaved = false
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let show: (LoginModel?) -> Void
@@ -61,6 +63,11 @@ final class LoginModel {
 
     // MARK: Saving
 
+    var whatHappens: String {
+        "Backfetch tries the new login first. It is only saved if it leads to the same backups"
+            + (destination.isTurnedOff ? "." : ", and then a backup starts.")
+    }
+
     var canSave: Bool {
         if isBusy { return false }
         return switch destination.saved.destination {
@@ -77,7 +84,9 @@ final class LoginModel {
         guard canSave else { return }
         isBusy = true
         problem = nil
-        let old = destination.saved.destination
+        isOldLoginSaved = false
+        let before = destination.saved
+        let old = before.destination
         do {
             let key = trimmed(typedKey).isEmpty ? nil : try RecoveryKey(typed: typedKey)
             guard let login = try await newLogin(for: old) else {
@@ -92,8 +101,13 @@ final class LoginModel {
             }
             forget()
         } catch {
+            // Not certain: also the last step can fail after the new settings count.
+            let settings = try? await app.backend.settings()
             isBusy = false
-            if !Task.isCancelled { problem = app.mac.explain(error) }
+            if !Task.isCancelled {
+                isOldLoginSaved = settings?[id: before.id] == before
+                problem = app.mac.explain(error)
+            }
             return
         }
         // It is saved. So this goes on even if the page was closed at the last moment.
@@ -114,17 +128,13 @@ final class LoginModel {
         case .s3: return .s3(S3Keys(id: trimmed(s3KeyID), secret: trimmed(s3Secret)))
         case .sftp(let old):
             let port = try server.portNumber()
-            var hostKey = old.hostKey
-            if let newServerKey, isServerConfirmed {
-                // Not asked for again: somebody else could answer now.
-                hostKey = newServerKey
-            } else {
-                let shown = try await app.backend.sshKeys(host: server.address.host, port: port)
-                try Task.checkCancellation()
-                if shown.server != hostKey {
-                    newServerKey = shown.server
-                    return nil
-                }
+            // Each time, because it can have changed again, or somebody else can answer now.
+            let hostKey = try await app.backend.sshKeys(host: server.address.host, port: port)
+                .server
+            try Task.checkCancellation()
+            if hostKey != old.hostKey, hostKey != newServerKey || !isServerConfirmed {
+                newServerKey = hostKey
+                return nil
             }
             return .sftp(
                 try .init(

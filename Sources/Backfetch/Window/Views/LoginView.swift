@@ -22,11 +22,14 @@ struct LoginView: View {
                     recoveryKey
                 }
                 .disabled(model.isBusy)
-                Text(
-                    "Backfetch tries the new login first. It is only saved if it leads to the same backups, and then a backup starts."
-                )
-                .textStyle(.small).foregroundStyle(Palette.secondaryText)
-                if let problem = model.problem { ProblemText(problem) }
+                Text(model.whatHappens)
+                    .textStyle(.small).foregroundStyle(Palette.secondaryText)
+                if let problem = model.problem {
+                    ProblemText(problem)
+                    if model.isOldLoginSaved {
+                        Text("The old login is still saved.").textStyle(.body)
+                    }
+                }
                 buttons
             }
             .task { await model.loadOurKey() }

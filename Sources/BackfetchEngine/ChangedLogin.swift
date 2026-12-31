@@ -110,26 +110,25 @@ extension Setup {
     }
 }
 
+/// The page itself says whether the old login is still saved.
 extension SetupProblem {
-    private static let oldLoginStays = "Nothing was changed, and the old login is still saved."
-
     static let otherKindOfLogin = SetupProblem(
-        "This login is for another kind of backup location. \(oldLoginStays) Close this window and try again."
+        "This login is for another kind of backup location. Close this window and try again."
     )
 
     static let loginChangedMeanwhile = SetupProblem(
         "The settings were changed meanwhile, so the new login was not saved. Please try again.")
 
     static let noBackupsWithLogin = SetupProblem(
-        "Your backups are not in the place that this login leads to. \(oldLoginStays) Check what you have entered. The backups "
+        "Your backups are not in the place that this login leads to. Check what you have entered. The backups "
             + "have to be in the same folder as before.\n\nOn a server, a folder that does not begin with “/” is in the home "
             + "folder of the user. So for another user, it is another folder.")
 
     static let keyDoesNotFitWithLogin = SetupProblem(
-        "There are backups in the place that this login leads to, but the recovery key does not open them. \(oldLoginStays) "
+        "There are backups in the place that this login leads to, but the recovery key does not open them. "
             + "Check what you have entered.")
 
     static let otherBackupsWithLogin = SetupProblem(
-        "There are other backups in the place that this login leads to. \(oldLoginStays) Check what you have entered."
+        "There are other backups in the place that this login leads to. Check what you have entered."
     )
 }

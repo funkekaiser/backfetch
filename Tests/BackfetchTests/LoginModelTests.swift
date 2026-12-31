@@ -100,6 +100,53 @@ struct LoginModelTests {
             ])
     }
 
+    /// It can change once more after the user has confirmed one.
+    @Test func eachNewHostKeyHasToBeConfirmed() async throws {
+        let (_, model) = try await open(DemoData.server())
+        for number in [8, 9] as [UInt8] {
+            await backend.set(hostKey: try DemoData.hostKey(number))
+            await model.save()
+            #expect(try model.newServerKey == DemoData.hostKey(number) && !model.canSave)
+            model.isServerConfirmed = true
+        }
+        // The server has its old one again.
+        await backend.set(hostKey: try hostKey)
+        await model.save()
+        #expect(
+            await backend.calls == [
+                .changeLogin(try server("backup.example.com"), nil), .backUpNow,
+            ])
+    }
+
+    @Test func turnedOffNoBackupIsPromised() async throws {
+        let (settings, model) = try await open(DemoData.cloud())
+        #expect(model.whatHappens.contains("a backup starts"))
+        await backend.set(.turnedOff(Status()))
+        await settings.destination.refresh()
+        #expect(!model.whatHappens.contains("a backup starts"))
+        (model.s3KeyID, model.s3Secret) = ("id", "secret")
+        await model.save()
+        #expect(await backend.calls.count == 1)
+    }
+
+    /// An error can also come after the new login counts.
+    @Test func saysThatTheOldLoginIsSavedOnlyIfItIs() async throws {
+        let (settings, model) = try await open(DemoData.server())
+        await backend.set(failing: [settings.id])
+        await model.save()
+        #expect(model.problem != nil && model.isOldLoginSaved)
+        model.server.user = "berta"
+        guard case .sftp(let new) = try server("backup.example.com", user: "berta") else { return }
+        var changed = try #require(await backend.configuration)
+        changed.changeLogin(of: settings.id, to: .sftp(new), isInSecondPlace: false)
+        await backend.set(changed)
+        await model.save()
+        #expect(model.problem != nil && !model.isOldLoginSaved)
+        await backend.set(cannotReadSettings: true)
+        await model.save()
+        #expect(model.problem != nil && !model.isOldLoginSaved)
+    }
+
     @Test func theSheetStaysRightIfNothingOnItHasChanged() async throws {
         let (settings, model) = try await open(DemoData.server())
         await model.save()

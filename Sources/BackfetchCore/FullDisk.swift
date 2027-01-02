@@ -154,10 +154,17 @@ public enum FullDisk: Equatable, Sendable {
         "The backup disk is full, and because of the damage, Backfetch does not remove old backups to make room. "
         + "Change nothing in the backup folder yourself. \(makeSpace)"
 
+    /// The full disk that a text for the user is about, or nil if it is about something else.
+    init?(explainedBy text: String) {
+        let disk = [Self.backupDisk, .mac].first {
+            [$0.explanation, $0.cleanUpExplanation, $0.unfinishedCleanUpExplanation].contains(text)
+        }
+        guard let disk else { return nil }
+        self = disk
+    }
+
     /// Whether a text for the user says that the backup disk is full, so that nobody reads it twice.
     public static func isAboutBackupDisk(_ text: String) -> Bool {
-        let disk = Self.backupDisk
-        return [disk.explanation, disk.cleanUpExplanation, disk.unfinishedCleanUpExplanation]
-            .contains(text)
+        Self(explainedBy: text) == .backupDisk
     }
 }

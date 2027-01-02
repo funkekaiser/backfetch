@@ -26,7 +26,7 @@ struct FolderQuestions {
             // Only reached with the data of apps. macOS can refuse each one of these alone.
             + ["Containers", "Group Containers"].map { "\(library)/\($0)" }
             + ["Movies", "Music", "Pictures"].map { "\(home)/\($0)" }
-        let exclusions = DefaultExclusion.all(home: home).map(\.exclusion)
+        let selection = Selection(parts: parts)
 
         var result: [FolderAccess] = []
         var waiting = [home]
@@ -37,11 +37,8 @@ struct FolderQuestions {
                     path, isListed: isDeeper, shouldStop: shouldStop)
             else { continue }
             result.append(FolderAccess(path: path, answer: answer))
-            let next = folders.filter {
-                path != library || parts.contains(.appData) || $0 == ICloudFolder.name
-            }
-            .map { "\(path)/\($0)" }
-            .filter { folder in !exclusions.contains { $0.matches(folder) } }
+            let next = folders.map { "\(path)/\($0)" }
+                .filter { selection.reasonLeftOut($0, home: home) == nil }
             if isDeeper { waiting += next.sorted(by: >) }
         }
         return result

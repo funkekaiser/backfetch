@@ -229,10 +229,7 @@ public enum LogProblem: Equatable, Sendable {
 
     /// Recognises what a status says about a failed backup.
     public init(reason: String, details: String?) {
-        if let disk = [FullDisk.backupDisk, .mac].first(where: { disk in
-            [disk.explanation, disk.cleanUpExplanation, disk.unfinishedCleanUpExplanation]
-                .contains(reason)
-        }) {
+        if let disk = FullDisk(explainedBy: reason) {
             self = .full(disk)
         } else if reason.hasPrefix(BackupWatch.stoodStill) {
             self = .stoodStill

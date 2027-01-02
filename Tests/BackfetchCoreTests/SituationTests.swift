@@ -266,7 +266,7 @@ struct SituationTests {
     private static let damage =
         """
         The last check found damage in your stored backups, so some files may not be restorable from them. The files \
-        on this Mac are not affected. To be safe, add another backup location in Settings.
+        on this Mac are not affected. If this is your only backup location, add another one in Settings.
         """
     private static let damageDetails = damage + " Old backups are being kept. "
 

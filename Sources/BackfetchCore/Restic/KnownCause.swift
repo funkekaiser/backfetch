@@ -22,6 +22,9 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
     /// A part of the stored backups is not what was saved. It can also have come to harm on its way here.
     case damagedData
 
+    /// A file with stored data is not there. It is gone, or the whole location is.
+    case missingData
+
     /// Nil if the words could mean something else too.
     public init?(in reason: String) {
         func says(_ words: String...) -> Bool { words.contains { reason.contains($0) } }
@@ -31,6 +34,9 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
             " is damaged: ", "invalid data returned", "ciphertext verification failed")
         {
             self = .damagedData
+        } else if reason.contains(#/\/data\/[0-9a-f]{2}\/[0-9a-f]{64}: no such file or directory/#)
+        {
+            self = .missingData
         } else if says("Host key verification failed") {
             self = .otherServerKey
         } else if says("Permission denied (") {
@@ -93,9 +99,12 @@ public enum KnownCause: Equatable, Sendable, CaseIterable {
             "There is not enough space, at this backup location or on this Mac. \(Explanation.noHarm) "
                 + "Free up some space on this Mac, or get more at the location, but change nothing in the backup "
                 + "folder yourself."
+        case .missingData:
+            "Backfetch could not find a part of your stored backups. If the disk was disconnected, connect it and try again. "
+                + "Otherwise the backups are damaged: try an older one, or one in another location."
         case .damagedData:
             "Backfetch could not read a part of your stored backups, which may be damaged. The files on this Mac are not "
-                + "affected. To be safe, add another backup location in Settings."
+                + "affected. If this is your only backup location, add another one in Settings."
         }
     }
 

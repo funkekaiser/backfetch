@@ -152,7 +152,8 @@ public enum FullDisk: Equatable, Sendable {
     /// The same while there is damage. Then no old backup is removed.
     static let explanationWithDamage =
         "The backup disk is full, and because of the damage, Backfetch does not remove old backups to make room. "
-        + "Change nothing in the backup folder yourself. \(makeSpace)"
+        + "Change nothing in the backup folder yourself. \(makeSpace) If there is nothing else on it, add a larger disk in "
+        + "Settings."
 
     /// The full disk that a text for the user is about, or nil if it is about something else.
     init?(explainedBy text: String) {

@@ -5,6 +5,8 @@ import SwiftUI
 struct RestoreSource {
     /// Nil for other backups than those of this Mac.
     var name: String?
+    /// Whether the last check has found damage there.
+    var isDamaged = false
     /// Whether the name is needed to tell several apart.
     var isOneOfSeveral = false
     /// Goes back to the question from which destination to restore, where other backups can be opened too. Nil if these
@@ -52,6 +54,7 @@ struct RestoreWindow: View {
 
     private var source: RestoreSource {
         var source = RestoreSource(name: choice.source?.name)
+        source.isDamaged = choice.source?.isDamaged == true
         if !choice.isForOthers {
             source.isOneOfSeveral = app.hasSeveral
             source.chooseAnother = { choice.chooseAgain() }
@@ -259,7 +262,13 @@ struct RestoreView: View {
                     Text("Looking for something you deleted? Choose an older backup.")
                         .textStyle(.small).foregroundStyle(Palette.secondaryText)
                 }
-                if let problem = model.listProblem { ProblemText(problem) }
+                if let problem = model.listProblem {
+                    ProblemText(problem)
+                } else if source.isDamaged {
+                    ProblemText(
+                        "The last check found damage in these backups. If a file cannot be restored, try an older backup or "
+                            + "another location.")
+                }
                 if let snapshot = model.snapshot, !snapshot.isComplete {
                     ProblemText(
                         "This backup is incomplete. Something you look for may be missing here but be in another one."

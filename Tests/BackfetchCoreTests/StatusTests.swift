@@ -155,7 +155,7 @@ struct StatusTests {
         #expect(
             status.summary(now: now) == """
                 The last check found damage in your stored backups, so some files may not be restorable from them. \
-                The files on this Mac are not affected. To be safe, add another backup location in Settings. Old \
+                The files on this Mac are not affected. If this is your only backup location, add another one in Settings. Old \
                 backups are being kept. The last backup is incomplete (1 hour ago). Not backed up properly: “/1”, “/2”, \
                 “/3” and 2 more. “Show Missed Files…” in the Backfetch menu says why, and what you can do. There is no complete backup yet. Old backups are not being removed: no \
                 space. The next try is in 24 hours at the earliest.
@@ -287,7 +287,7 @@ struct StatusTests {
     @Test func aStoppedBackupIsNotCalledFailed() {
         let words = """
             The last backup was stopped before it was finished (2 hours ago). This happens, for example, when the Mac \
-            is switched off. The backups made before are still there, and Backfetch starts the next one by itself.
+            is switched off. Any backups made before are still there, and Backfetch starts the next one by itself.
             """
         let stopped = Status.Outcome.stopped
         let all = "\(words) Last complete backup: 5 hours ago."

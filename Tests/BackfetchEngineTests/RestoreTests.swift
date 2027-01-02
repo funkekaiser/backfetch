@@ -293,6 +293,15 @@ struct RestoreTests {
         #expect(!FileManager.default.fileExists(atPath: target.path))
     }
 
+    @Test func saysThatStoredDataIsGone() throws {
+        try scratch.writeRandomFile("source/big", megabytes: 20)
+        let id = try backUp()
+        try FileManager.default.removeItem(atPath: largestPack())
+        let result = try repository.restore([source], from: id, into: target)
+        let why = try #require(result.explanation)
+        #expect(why.words.contains(KnownCause.missingData.words), "\(why)")
+    }
+
     @Test func reportsAFileThatIsDamagedInTheRepository() throws {
         // Of several parts, so that restic writes those that are intact.
         try scratch.writeRandomFile("source/big", megabytes: 20)
@@ -317,16 +326,20 @@ struct RestoreTests {
                 atPath: source + "/plain", andPath: incomplete.path + source + "/plain"))
     }
 
-    private func damageTheLargestPack() throws {
+    private func largestPack() throws -> String {
         let data = scratch.url.appending(path: "repo/data").path
         let packs = try FileManager.default.subpathsOfDirectory(atPath: data).map {
             data + "/" + $0
         }
-        let largest = try #require(
+        return try #require(
             try packs.max {
                 try FileManager.default.attributesOfItem(atPath: $0)[.size] as? Int ?? 0
                     < FileManager.default.attributesOfItem(atPath: $1)[.size] as? Int ?? 0
             })
+    }
+
+    private func damageTheLargestPack() throws {
+        let largest = try largestPack()
         #expect(chmod(largest, 0o600) == 0)
         let handle = try #require(FileHandle(forWritingAtPath: largest))
         // In the large file, so that the small one stays intact even if it is in the same pack.

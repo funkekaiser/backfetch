@@ -83,6 +83,13 @@ If the first line reports an error, stop here and don't go on with the repair.
 
 ## 5. Save again what is still on your Mac
 
+This needs some free space on the backup disk. If it is full, the cause can be backups that failed because of that: while there is
+damage, nobody can remove what they have left there. So first move other files off the disk. If there are none, it is
+best to stop here and use a new location, as in step 2.
+
+Otherwise go on with step 6. Backfetch can make room again once a check has found no damage, but then also files that are still
+on your Mac are cut out of the old backups. The new backups have them.
+
 Turn Backfetch on, wait until the backup is finished, and turn it off again. It notices which files are missing from the
 backups and stores them again. It can call this backup incomplete and name these files, and it still says that the
 backups are damaged. Both are normal here.

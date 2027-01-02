@@ -252,6 +252,7 @@ public enum LogProblem: Equatable, Sendable {
             case .folderNotMade: "The server did not make the backup folder."
             case .loginRefused: "The storage provider does not accept the access keys."
             case .noSpace: "There is not enough space, at the location or on this Mac."
+            case .missingData: "A part of the stored backups is not there."
             case .damagedData: "A part of the stored backups could not be read."
             }
         case .full(.backupDisk): "The backup disk is full."

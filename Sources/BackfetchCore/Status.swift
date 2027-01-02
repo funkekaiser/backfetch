@@ -584,7 +584,7 @@ extension Status {
     /// What matters most while there is ``damage``.
     public static let damageWarning =
         "The last check found damage in your stored backups, so some files may not be restorable from them. The files "
-        + "on this Mac are not affected. To be safe, add another backup location in Settings."
+        + "on this Mac are not affected. If this is your only backup location, add another one in Settings."
 
     /// Why a server or cloud storage waits. Said in the past, because nobody looks at the connection in between.
     public static let waitingForWiFi =
@@ -618,7 +618,7 @@ extension Status {
         case .stopped:
             return
                 "The last backup was stopped before it was finished (\(age)). This happens, for example, when the Mac "
-                + "is switched off. The backups made before are still there, and Backfetch starts the next one by itself."
+                + "is switched off. Any backups made before are still there, and Backfetch starts the next one by itself."
         case .failed(let reason, _):
             let why =
                 isDamaged

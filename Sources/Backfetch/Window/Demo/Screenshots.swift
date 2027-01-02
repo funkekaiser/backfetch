@@ -747,6 +747,9 @@
             let damaged = RestoreModel(backups: DemoBackups(part: .damaged), mac: mac)
             await damaged.load()
             try await save(damaged, "damaged-backup")
+            try await window(
+                RestoreView(model: model, source: .init(name: "Backup Disk", isDamaged: true)),
+                .restore, "restore-after-damage", into: folder)
 
             let missing = RestoreModel(backups: DemoBackups(part: .diskMissing), mac: mac)
             await missing.load()

@@ -25,7 +25,7 @@ struct NotStarted: DetailedError {
 /// The user has turned Backfetch off.
 struct TurnedOff: Error, CustomStringConvertible {
     var description: String {
-        "Backfetch is turned off, so nothing is being backed up. Open Backfetch to turn it on again."
+        "Backfetch is turned off, so nothing is being backed up. You can turn it on again in Backfetch."
     }
 }
 

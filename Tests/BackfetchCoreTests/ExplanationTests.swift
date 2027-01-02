@@ -68,6 +68,10 @@ struct ExplanationTests {
                 "config or key 01820e5c is damaged: ciphertext verification failed", .damagedData
             ),
             ("LoadRaw(<index/1b91b01e3f>): invalid data returned", .damagedData),
+            (
+                "ReadFull(<data/ab>): open /a/data/ab/abababababababababababababababababababababababababababababababab: no such file or directory",
+                .missingData
+            ),
         ] as [(String, KnownCause)])
     func aCauseIsOnlyNamedIfItIsCertain(reason: String, cause: KnownCause) {
         #expect(KnownCause(in: reason) == cause)
@@ -93,11 +97,16 @@ struct ExplanationTests {
         #expect(why.words.contains(Explanation.mayBeHarmed))
     }
 
+    /// Then nobody can promise that all is well.
+    private static func isAboutDamage(_ cause: KnownCause) -> Bool {
+        cause == .damagedData || cause == .missingData
+    }
+
     @Test func eachCauseSaysThatTheBackupsAreSafeAndWhatToDo() {
         for cause in KnownCause.allCases {
-            #expect(cause.words.contains(Explanation.noHarm) == (cause != .damagedData))
+            #expect(cause.words.contains(Explanation.noHarm) == (!Self.isAboutDamage(cause)))
             #expect(
-                ["Check ", "Ask ", "Free up ", "add another backup location"].contains(
+                ["Check ", "Ask ", "Free up ", "only backup location", "try an older one"].contains(
                     where: cause.words.contains), "\(cause)")
         }
     }
@@ -135,7 +144,7 @@ struct ExplanationTests {
             ]
             + full.flatMap { [$0.cleanUpExplanation, $0.unfinishedCleanUpExplanation] }
         for text in texts { #expect(Explanation(text).sentencesInBrief <= 3, "\(text)") }
-        for cause in KnownCause.allCases where cause != .damagedData {
+        for cause in KnownCause.allCases where !Self.isAboutDamage(cause) {
             #expect(Explanation(cause.words).brief.contains(Explanation.noHarm))
         }
     }

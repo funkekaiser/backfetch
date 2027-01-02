@@ -223,6 +223,10 @@ final class Setup: Sendable {
                 if settings.selection == nil, !leftOut.isEmpty {
                     throw SetupProblem.cannotLeaveOutMore
                 }
+                // All destinations have the same choice, so a new one cannot bring its own.
+                guard settings.selection?.parts ?? [] == empty.selection?.parts ?? [] else {
+                    throw SetupProblem.otherChoiceMeanwhile
+                }
                 for path in leftOut {
                     try settings.selection?.leaveOut(path, home: installation.home)
                 }

@@ -35,6 +35,10 @@ struct SetupProblem: DetailedError, Equatable {
         "The recovery key was changed meanwhile, so nothing was saved. Please try again."
     )
 
+    static let otherChoiceMeanwhile = SetupProblem(
+        "Nothing was saved, because what to back up was set differently in the settings meanwhile. Close this window, "
+            + "check the choice in Settings, and add the location again.")
+
     static let savedKeyDoesNotFit = SetupProblem(
         "The recovery key in the keychain does not open the backups in this location, so it is not shown. "
             + "Your recovery sheet has the right one. Enter it again in Settings.")

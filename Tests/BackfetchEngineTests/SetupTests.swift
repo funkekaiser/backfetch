@@ -363,7 +363,14 @@ struct SetupTests {
         await #expect(throws: RecoveryKey.WrongGroups.self) {
             try await setup.finishSetup(keyGroups: [:], selection: more, sizeLimit: nil)
         }
+        // The choice itself can have been changed meanwhile. Setup must not say that something else counts.
+        await #expect(throws: SetupProblem.otherChoiceMeanwhile) {
+            try await setup.finishSetup(
+                keyGroups: fixture.groups(), selection: more, sizeLimit: nil)
+        }
         #expect(try fixture.settings()?.selection == first)
+        #expect(try fixture.settings()?.destinations.count == 1)
+        more.parts = [.appData]
         _ = try await setup.finishSetup(
             keyGroups: fixture.groups(), selection: more, sizeLimit: nil)
         try first.leaveOut("\(home)/Movies", home: home)

@@ -785,8 +785,8 @@ struct VolumeTests {
             #expect(try MadeUpBackups.names(in: folder) == days && !volume.areSomeDamaged)
             for id in ids.reversed() {
                 let file = backups.scratch.url.appending(path: "repo/snapshots/\(id)")
-                try FileManager.default.removeItem(at: file)
-                try Data("damaged".utf8).write(to: file)
+                // In one step. Between two, the backup would be gone, and the volume is right not to show it then.
+                try Data("damaged".utf8).write(to: file, options: .atomic)
                 try? FileManager.default.removeItem(at: backups.runner.cacheDirectory)
                 try await waitUntil(seconds: 150) {
                     _ = try MadeUpBackups.names(in: folder)

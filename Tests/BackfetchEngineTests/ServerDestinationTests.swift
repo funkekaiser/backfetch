@@ -102,15 +102,15 @@ struct SFTPFolderTests {
         #expect(cause { _ = try repository(at: "/volume1/mac").create() } == .folderNotMade)
 
         let place = scratch.path(of: "open/mac")
-        let repository = repository(at: place)
-        _ = try repository.create()
+        let made = repository(at: place)
+        _ = try made.create()
         chmod(place + "/locks", 0o500)
-        #expect(cause { try repository.check() } == .folderRefused)
+        #expect(cause { try made.check() } == .folderRefused)
         chmod(place + "/locks", 0o700)
         chmod(place, 0)
-        #expect(cause { _ = try repository.open() } == .folderRefused)
+        #expect(cause { _ = try made.open() } == .folderRefused)
         chmod(place, 0o700)
-        #expect(throws: Never.self) { try repository.open() }
+        #expect(throws: Never.self) { try made.open() }
     }
 }
 

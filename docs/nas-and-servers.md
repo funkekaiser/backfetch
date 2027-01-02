@@ -231,8 +231,8 @@ fingerprint again.
 The folder cannot be changed there. If you move the backups to a new server, put them in a folder with the same path. Without a
 `/` at the beginning, this path is counted from the home folder of the user, so for another user it is another folder.
 
-**Keep the old server until a backup to the new one has ended without a warning.** Something can be missing in a copy, and
-Backfetch only notices that when it checks the backups after that backup. Restore a few files as a test too.
+**Keep the old server until Backfetch has checked the backups on the new one.** Something can be missing in a copy. The check
+comes right after the next backup, and the log in the settings then says “Check ended: no damage found.” Restore a few files as a test too.
 
 Your printed recovery sheet still names the old server afterwards. Print a new one.
 

@@ -375,7 +375,7 @@ struct StatusTests {
     @Test func aCheckThatIsAskedForHidesNothing() {
         var status = due(daysAgo: 0.1, problem: "no")
         status.damage = "pack x does not exist"
-        status.makeTidyUpDue()
+        status.requireCheck()
         #expect(status.isTidyUpDue(now: now))
         #expect(status.tidyUpProblem == "no" && status.damage != nil)
     }

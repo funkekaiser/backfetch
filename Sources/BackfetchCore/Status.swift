@@ -81,6 +81,9 @@ public struct Status: Codable, Equatable, Sendable {
     /// When the next tidy-up is due: a check for damage and, only if there is none, the removal of old
     /// backups. Nil if it is due now.
     public private(set) var nextTidyUp: Date?
+    /// Whether the backups have to be checked because the server is another one. True until a check has found no damage.
+    /// Otherwise nil, as in a status from an older version.
+    private var isCheckNeeded: Bool?
     /// What the last check found, or nil if all was well. While there is damage, no backup counts as
     /// complete, because it may rely on data that is gone, and nothing is removed.
     public var damage: String?
@@ -227,6 +230,7 @@ extension Status {
     /// Takes note of a check that found no damage.
     public mutating func recordCleanCheck() {
         damage = nil
+        isCheckNeeded = nil
         if tidyUpProblemKind == .suspectedDamage { forgetTidyUpProblem() }
     }
 
@@ -271,7 +275,8 @@ extension Status {
     /// there before stays.
     ///
     /// - Parameters:
-    ///   - isDamageSuspected: then the next backup tries it again, and not only the one a day later.
+    ///   - isDamageSuspected: then the next backup tries it again, and not only the one a day later. The same after
+    ///     ``requireCheck()``.
     ///   - sizeLimit: the current one.
     public mutating func recordStoppedTidyUp(
         now: Date, isDamageSuspected: Bool = false, sizeLimit: Int64? = nil
@@ -287,7 +292,7 @@ extension Status {
         }
         planTidyUp(
             now: now, problem: problem.map { Explanation($0, details: tidyUpDetails) }, kind: kind,
-            inDays: isDamageSuspected ? 0 : 1, sizeLimit: sizeLimit)
+            inDays: isDamageSuspected || isCheckNeeded == true ? 0 : 1, sizeLimit: sizeLimit)
     }
 
     /// Takes note that a hotspot has cut off the tidy-up. It stays due, and that is no problem, unless none could end for
@@ -315,8 +320,12 @@ extension Status {
         if let nextTidyUp, nextTidyUp > now + Self.day { self.nextTidyUp = nil }
     }
 
-    /// Makes the tidy-up due, with its check. What is known about damage or a problem stays.
-    public mutating func makeTidyUpDue() { nextTidyUp = nil }
+    /// Makes the tidy-up due, with its check. If that is stopped, it stays due. What is known about damage or a problem
+    /// stays.
+    public mutating func requireCheck() {
+        nextTidyUp = nil
+        isCheckNeeded = true
+    }
 
     /// Whether to warn that there is no recent complete backup. Also true if there is none at all, unless the first one
     /// has not waited for Wi-Fi that long yet.

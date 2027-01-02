@@ -134,17 +134,17 @@ struct LoginModelTests {
         let (settings, model) = try await open(DemoData.server())
         await backend.set(failing: [settings.id])
         await model.save()
-        #expect(model.problem != nil && model.isOldLoginSaved)
+        #expect(model.problem != nil && model.isNewLoginUnsaved)
         model.server.user = "berta"
         guard case .sftp(let new) = try server("backup.example.com", user: "berta") else { return }
         var changed = try #require(await backend.configuration)
         changed.changeLogin(of: settings.id, to: .sftp(new), isInSecondPlace: false)
         await backend.set(changed)
         await model.save()
-        #expect(model.problem != nil && !model.isOldLoginSaved)
+        #expect(model.problem != nil && !model.isNewLoginUnsaved)
         await backend.set(cannotReadSettings: true)
         await model.save()
-        #expect(model.problem != nil && !model.isOldLoginSaved)
+        #expect(model.problem != nil && !model.isNewLoginUnsaved)
     }
 
     @Test func theSheetStaysRightIfNothingOnItHasChanged() async throws {

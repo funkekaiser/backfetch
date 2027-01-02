@@ -26,7 +26,7 @@ final class LoginModel {
     private(set) var isBusy = false
     private(set) var problem: Explanation?
     /// Whether that is certain after a ``problem`` with saving.
-    private(set) var isOldLoginSaved = false
+    private(set) var isNewLoginUnsaved = false
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let show: (LoginModel?) -> Void
@@ -84,7 +84,7 @@ final class LoginModel {
         guard canSave else { return }
         isBusy = true
         problem = nil
-        isOldLoginSaved = false
+        isNewLoginUnsaved = false
         let before = destination.saved
         let old = before.destination
         do {
@@ -105,7 +105,7 @@ final class LoginModel {
             let settings = try? await app.backend.settings()
             isBusy = false
             if !Task.isCancelled {
-                isOldLoginSaved = settings?[id: before.id] == before
+                isNewLoginUnsaved = settings?[id: before.id] == before
                 problem = app.mac.explain(error)
             }
             return

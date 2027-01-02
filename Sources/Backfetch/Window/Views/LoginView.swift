@@ -26,8 +26,8 @@ struct LoginView: View {
                     .textStyle(.small).foregroundStyle(Palette.secondaryText)
                 if let problem = model.problem {
                     ProblemText(problem)
-                    if model.isOldLoginSaved {
-                        Text("The old login is still saved.").textStyle(.body)
+                    if model.isNewLoginUnsaved {
+                        Text("The new login was not saved.").textStyle(.body)
                     }
                 }
                 buttons

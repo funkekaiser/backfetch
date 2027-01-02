@@ -237,7 +237,8 @@ An entry that macOS no longer lets us read is removed and added again.
 3. Let restic write a lock and remove it again. The login is refused only if the server or provider does not allow that. A full
    server does not count, because the old login would not help there either.
 4. If the address, port, user or host key is another one, make the clean-up with its check due. The ID also fits a copy in which
-   data is missing, and restic would rely on that data. So the next backup is checked before it counts as complete.
+   data is missing, and restic would rely on that data. So the backups are checked right after the next one. If that check is stopped, the backup after it
+   checks again. Until a check has found the damage, a backup that relies on missing data counts as complete.
 5. Put the new secrets into the free one of the two places in the Keychain.
 6. Save the settings with the new address and the place that counts now. Only this step decides.
 7. Remove the old secrets.

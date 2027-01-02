@@ -1,6 +1,7 @@
 import BackfetchCore
 import BackfetchTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import BackfetchEngine
@@ -120,8 +121,16 @@ struct ChangedLoginTests {
         try content.write(to: scratch.url.appending(path: file))
         let (old, before) = try await serve()
         let id = try await finish(.sftp(before))
-        func backUp() throws -> Status {
-            try BackupJob(installation: fixture.installation(), id: id).run()
+        func backUp(stoppingCheck: Bool = false) throws -> Status {
+            let isChecking = Mutex(false)
+            return try BackupJob(installation: fixture.installation(), id: id)
+                .run(
+                    onProgress: { progress in
+                        if progress.phase == .checking { isChecking.withLock { $0 = true } }
+                    },
+                    shouldStop: {
+                        stoppingCheck && isChecking.withLock { $0 } ? "stopped" : nil
+                    })
         }
         #expect(try backUp().lastAttempt?.outcome == .complete(vanished: []))
         // The same login again proves nothing new, and needs no check.
@@ -146,6 +155,10 @@ struct ChangedLoginTests {
 
         let (new, after) = try await serve("elsewhere")
         try await fixture.setup().changeLogin(of: id, to: .sftp(after), key: nil)
+        // Stopping the check does not put it off until tomorrow.
+        let stopped = try backUp(stoppingCheck: true)
+        #expect(stopped.damage == nil && stopped.tidyUpProblem != nil)
+        #expect(stopped.isTidyUpDue(now: .now))
         let status = try backUp()
         #expect(status.damage != nil)
         guard case .incomplete = status.lastAttempt?.outcome else {

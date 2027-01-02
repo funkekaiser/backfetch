@@ -264,7 +264,9 @@ public struct BackupJob: Sendable {
                 .notingCutOff(now: now)
         } catch is UnreadableFile {
             let record = try? store.read(Status.CheckRecord.self, from: FileName.status)
-            let status = record.map(Status.init) ?? Status()
+            var status = record.map(Status.init) ?? Status()
+            // It may have said that a check is needed.
+            status.requireCheck()
             try store.keepCopy(of: FileName.status, now: now)
             // Now, because this run could be cut short.
             try store.write(status, to: FileName.status)

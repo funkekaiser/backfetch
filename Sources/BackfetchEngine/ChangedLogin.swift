@@ -68,7 +68,7 @@ extension Setup {
     }
 
     /// The ID shows that these are the same backups, but not that a copy on a new server has all of them. restic would rely
-    /// on what is missing, so they are checked right after the next backup, and after each one until a check could finish.
+    /// on what is missing, so they are checked right after the next backup. If that check is stopped, the backup after it checks again.
     private func makeCheckDue(for id: UUID) throws {
         let store = try saved.createStore(of: id)
         do {
@@ -110,14 +110,14 @@ extension Setup {
     }
 }
 
-/// The page itself says if the new login was not saved.
+/// The page itself also says that the new login was not saved, if that is certain.
 extension SetupProblem {
     static let otherKindOfLogin = SetupProblem(
         "This login is for another kind of backup location. Close this window and try again."
     )
 
     static let loginChangedMeanwhile = SetupProblem(
-        "The settings were changed meanwhile. Please try again.")
+        "The settings were changed meanwhile, so the new login was not saved. Please try again.")
 
     static let noBackupsWithLogin = SetupProblem(
         "Your backups are not in the place that this login leads to. Check what you have entered. The backups "

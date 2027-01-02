@@ -380,6 +380,21 @@ struct StatusTests {
         #expect(status.tidyUpProblem == "no" && status.damage != nil)
     }
 
+    /// Only a check without damage ends it. Until then, nothing puts it off without a word.
+    @Test func aCheckThatIsNeededStaysDueUntilItIsClean() {
+        var status = due(daysAgo: 0.1)
+        status.requireCheck()
+        status.recordTidyUpCutOffByHotspot(now: now)
+        #expect(status.isTidyUpDue(now: now))
+        status.recordStoppedTidyUp(now: now)
+        #expect(status.isTidyUpDue(now: now))
+        status.postponeTidyUp(now: now)
+        #expect(status.isTidyUpDue(now: now))
+        status.recordCleanCheck()
+        status.postponeTidyUp(now: now)
+        #expect(!status.isTidyUpDue(now: now))
+    }
+
     @Test func summarisesEachState() {
         #expect(Status().summary(now: now) == "No backup yet.")
         #expect(

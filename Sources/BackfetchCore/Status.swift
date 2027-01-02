@@ -81,7 +81,8 @@ public struct Status: Codable, Equatable, Sendable {
     /// When the next tidy-up is due: a check for damage and, only if there is none, the removal of old
     /// backups. Nil if it is due now.
     public private(set) var nextTidyUp: Date?
-    /// Whether the backups have to be checked because the server is another one. True until a check has found no damage.
+    /// Whether the backups have to be checked because the server is another one, or because nobody knows any more whether it
+    /// is. True until a check has found no damage.
     /// Otherwise nil, as in a status from an older version.
     private var isCheckNeeded: Bool?
     /// What the last check found, or nil if all was well. While there is damage, no backup counts as
@@ -252,8 +253,10 @@ extension Status {
         nextTidyUp = now + days * Self.day
     }
 
-    /// Plans the next tidy-up for tomorrow. A problem of the last one stays.
-    public mutating func postponeTidyUp(now: Date) { nextTidyUp = now + Self.day }
+    /// Plans the next tidy-up for tomorrow, or leaves it due after ``requireCheck()``. A problem of the last one stays.
+    public mutating func postponeTidyUp(now: Date) {
+        nextTidyUp = isCheckNeeded == true ? nil : now + Self.day
+    }
 
     /// Whether more space would solve the ``tidyUpProblem``.
     public var isTidyUpShortOfSpace: Bool { tidyUpProblemKind == .space }

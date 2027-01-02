@@ -99,11 +99,16 @@ struct DestinationListTests {
     }
 
     /// What is backed up is decided once. Setup asks again only if there is nothing to go by.
-    @Test func theSelectionOfALaterSetupDoesNotCount() async throws {
+    @Test func aLaterSetupCannotChangeTheSelection() async throws {
         let selection = Selection(parts: [.appData])
         try await fixture.finish(on: disk(0), selection: selection)
-        try await fixture.finish(on: disk(1), selection: Selection())
-        #expect(try fixture.settings()?.selection == selection)
+        await #expect(throws: SetupProblem.otherChoiceMeanwhile) {
+            try await fixture.finish(on: disk(1), selection: Selection())
+        }
+        #expect(try listed().count == 1)
+        // The empty repository of the setup before is used again.
+        try await fixture.finish(on: disk(1), selection: selection)
+        #expect(try fixture.settings()?.selection == selection && listed().count == 2)
         for id in try listed() { try await open().remove(id) }
         try await fixture.finish(on: disk(2), selection: Selection())
         #expect(try fixture.settings()?.selection == Selection())

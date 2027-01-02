@@ -114,8 +114,8 @@ public protocol Backend: Sendable {
     ///   - keyGroups: what the user has typed from the printed sheet, by the numbers that
     ///     ``RecoveryKey/randomGroups()`` gave. If one is wrong, this throws ``RecoveryKey/WrongGroups``, and
     ///     nothing is saved.
-    ///   - selection: what to back up. All destinations have the same. So if there are others, only what it leaves out
-    ///     counts, and that is then left out at all of them.
+    ///   - selection: what to back up. All destinations have the same. So if there are others, this throws if it has
+    ///     other parts than they do, and what it leaves out is then left out at all of them.
     ///   - sizeLimit: how many bytes the backups may take there. Ignored for a disk.
     /// - Returns: the ID of the new destination.
     @discardableResult
